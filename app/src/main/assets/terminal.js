@@ -29,12 +29,18 @@ function bindTerminalInput(term) {
         preview.textContent = '';
     }
 
+    function commitText(text) {
+        if (!text) return;
+        if (/[\r\n]/.test(text)) term.paste(text);
+        else term.input(text);
+    }
+
     function composition(event) {
         if (event.target !== editor) return;
         event.stopPropagation();
         if (event.type === 'compositionend') {
             clearPreview();
-            if (event.data) term.input(event.data);
+            commitText(event.data);
             return;
         }
         preview.hidden = false;
@@ -59,6 +65,17 @@ function bindTerminalInput(term) {
         if (event.clipboardData) event.preventDefault();
     }, true);
 
+    // WebView can split one IME commit at each newline into multiple input
+    // events with empty data for the breaks. Paste the intact text once.
+    editor.addEventListener('beforeinput', event => {
+        if (hardwareKey || !preview.hidden || event.isComposing || !event.cancelable) return;
+        if (event.inputType !== 'insertText' && event.inputType !== 'insertReplacementText') return;
+        if (/[\r\n]/.test(event.data)) {
+            event.preventDefault();
+            term.paste(event.data);
+        }
+    });
+
     term.element.addEventListener('input', event => {
         if (event.target !== editor || hardwareKey) return;
         event.stopPropagation();
@@ -67,8 +84,7 @@ function bindTerminalInput(term) {
         switch (event.inputType) {
             case 'insertText':
             case 'insertReplacementText':
-                if (/[\r\n]/.test(text)) term.paste(text);
-                else if (text) term.input(text);
+                commitText(text);
                 break;
             case 'insertFromPaste':
                 if (text) term.paste(text);

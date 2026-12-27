@@ -1,6 +1,12 @@
 'use strict';
 
 (() => {
+    // Leave the static upgrade instructions in place if xterm failed to parse
+    // or the WebView lacks features needed by the terminal and host forms.
+    if (typeof window.Terminal !== 'function' || !window.FitAddon || typeof FitAddon.FitAddon !== 'function' ||
+        typeof window.WeakRef !== 'function' || typeof Element.prototype.replaceChildren !== 'function' ||
+        typeof Object.fromEntries !== 'function') return;
+
     const $ = selector => document.querySelector(selector);
     const bar = $('#bar');
     const content = $('#content');
@@ -623,5 +629,6 @@
         }
     };
 
+    content.replaceChildren();
     post('init');
 })();
