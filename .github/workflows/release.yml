@@ -65,28 +65,32 @@ jobs:
           if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
             test "$(git rev-list -1 "refs/tags/v$VERSION")" = "$SOURCE"
           fi
-          git checkout --detach "$SOURCE"
+          mkdir "$RUNNER_TEMP/source"
+          git archive "$SOURCE" | tar -x -C "$RUNNER_TEMP/source"
 
       - name: Test and rebuild the selected source
+        working-directory: ${{ runner.temp }}/source
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease
 
       - name: Compute APK payload digest
         id: payload
         env:
-          APK: app/build/outputs/apk/release/app-release-unsigned.apk
+          APK: ${{ runner.temp }}/source/app/build/outputs/apk/release/app-release-unsigned.apk
         run: &payload |
           python3 - <<'PY'
           import hashlib
           import os
           from zipfile import ZipFile
 
-          # APK v3 signs outside the ZIP entries. Compare every name and file.
+          # apksigner adds these JAR signature entries after the unsigned build.
+          signatures = {"META-INF/RELEASE.SF", "META-INF/RELEASE.RSA", "META-INF/MANIFEST.MF"}
           digest = hashlib.sha256()
           with ZipFile(os.environ["APK"]) as apk:
               names = apk.namelist()
               if len(set(names)) != len(names):
                   raise SystemExit("Duplicate APK entries")
-              for name in sorted(names):
+              for name in sorted(set(names) - signatures):
+                  print(name, hashlib.sha256(apk.read(name)).hexdigest())
                   digest.update(hashlib.sha256(name.encode()).digest())
                   digest.update(hashlib.sha256(apk.read(name)).digest())
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -167,7 +171,13 @@ jobs:
           gh api "$endpoint" > release.json
           digest=$(jq -cS '[.tag_name,.target_commitish,.prerelease,.body,.name,(.assets | map([.id,.name,.digest,.state]))]' release.json | sha256sum)
           test "${digest%% *}" = "$VERIFIED"
-          test "$(gh api "$api/commits/v$VERSION" --jq .sha)" = "$SOURCE"
+          tag="refs/tags/v$VERSION"
+          refs=$(gh api "$api/git/matching-refs/tags/v$VERSION")
+          if ! jq -e --arg tag "$tag" 'any(.[]; .ref == $tag)' <<< "$refs"; then
+            jq -e .draft release.json
+            gh api -X POST "$api/git/refs" -f ref="$tag" -f sha="$SOURCE" --silent
+          fi
+          test "$(gh api "$api/git/ref/tags/v$VERSION" --jq .object.sha)" = "$SOURCE"
           if jq -e .draft release.json; then
             gh api -X PATCH "$endpoint" -F draft=false --jq .html_url
           fi
