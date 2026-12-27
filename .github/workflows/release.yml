@@ -1,0 +1,147 @@
+name: Android release
+run-name: ${{ inputs.publish && 'Publish' || 'Verify' }} v${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the v prefix
+        type: string
+        required: true
+      source:
+        description: Full commit SHA of the tested source on main
+        type: string
+        required: true
+      sha256:
+        description: SHA-256 of the signed APK tested on Android
+        type: string
+        required: true
+      release_id:
+        description: Numeric ID of the staged GitHub release
+        type: string
+        required: true
+      publish:
+        description: Publish after verification
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: android-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  SOURCE: ${{ inputs.source }}
+  SHA256: ${{ inputs.sha256 }}
+  RELEASE_ID: ${{ inputs.release_id }}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      metadata: ${{ steps.assets.outputs.metadata }}
+    steps:
+      - name: Validate inputs
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $SOURCE =~ ^[a-f0-9]{40}$ ]]
+          [[ $SHA256 =~ ^[a-f0-9]{64}$ ]]
+          [[ $RELEASE_ID =~ ^[1-9][0-9]*$ ]]
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm source and tag
+        run: |
+          git merge-base --is-ancestor "$SOURCE" "$GITHUB_SHA"
+          if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+            test "$(git rev-list -1 "refs/tags/v$VERSION")" = "$SOURCE"
+          fi
+          git checkout --detach "$SOURCE"
+
+      - name: Download the exact release assets
+        id: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          apk="herdr-pocket-$VERSION.apk"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > release.json
+          jq -e --arg apk "$apk" '
+            .tag_name == ("v" + env.VERSION) and .target_commitish == env.SOURCE
+            and .prerelease == false and (.assets | length == 2)
+            and all(.assets[]; .state == "uploaded")
+            and any(.assets[]; .name == $apk and .digest == ("sha256:" + env.SHA256))
+          ' release.json
+          for file in "$apk" "$apk.sha256"; do
+            id=$(jq -er --arg file "$file" '.assets[] | select(.name == $file) | .id' release.json)
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$file"
+          done
+          printf '%s  %s\n' "$SHA256" "$apk" | cmp - "$apk.sha256"
+          sha256sum -c "$apk.sha256"
+          digest=$(jq -cS '[.tag_name,.target_commitish,.prerelease,.body,.name,(.assets | map([.id,.name,.digest,.state]))]' release.json | sha256sum)
+          echo "metadata=${digest%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify package and release signing identity
+        shell: bash
+        run: |
+          apk="$RUNNER_TEMP/herdr-pocket-$VERSION.apk"
+          zipalign -c -P 16 4 "$apk"
+          apksigner verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signer"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/signer"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 0cac8a92f16ffe8e82f431ce4b17ec2e275dc1f11bbebb16e5e1949cc31caea6' "$RUNNER_TEMP/signer"
+          aapt dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='dev.pocket.console' " "$RUNNER_TEMP/badging" | grep -F "versionName='$VERSION'"
+
+      - name: Run unit tests and reproduce the APK contents
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          signed = Path(os.environ["RUNNER_TEMP"]) / f"herdr-pocket-{os.environ['VERSION']}.apk"
+          unsigned = "app/build/outputs/apk/release/app-release-unsigned.apk"
+          with ZipFile(unsigned) as built, ZipFile(signed) as tested:
+              if sorted(built.namelist()) != sorted(tested.namelist()):
+                  raise SystemExit("APK file lists differ")
+              for name in built.namelist():
+                  if built.read(name) != tested.read(name):
+                      raise SystemExit(f"APK entry differs: {name}")
+          PY
+
+  publish:
+    needs: verify
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish only the verified release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED: ${{ needs.verify.outputs.metadata }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          endpoint="$api/releases/$RELEASE_ID"
+          gh api "$endpoint" > release.json
+          digest=$(jq -cS '[.tag_name,.target_commitish,.prerelease,.body,.name,(.assets | map([.id,.name,.digest,.state]))]' release.json | sha256sum)
+          test "${digest%% *}" = "$VERIFIED"
+          test "$(gh api "$api/commits/v$VERSION" --jq .sha)" = "$SOURCE"
+          if jq -e .draft release.json; then
+            gh api -X PATCH "$endpoint" -F draft=false --jq .html_url
+          fi
+          gh api "$api/releases/tags/v$VERSION" --jq .id | grep -Fx "$RELEASE_ID"
