@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.1/herdr-pocket-0.1.1.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.1 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.1/herdr-pocket-0.1.1.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.1/herdr-pocket-0.1.1.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.2 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.1.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.1.apk
+sha256sum -c herdr-pocket-0.1.2.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.2.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.1)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.0 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.2)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.1 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -45,11 +45,34 @@ apksigner verify --print-certs herdr-pocket-0.1.1.apk
 3. 点「保存并连接」。首次连接时，先向服务器管理员核对主机密钥指纹，确认一致后再信任。应用会保存指纹，若指纹发生变化则阻止连接。
 4. 若服务器要求两步验证，请按提示输入一次性验证码或批准推送请求。登录后，选择已有会话或点「新建终端」。
 
+## 按工作区查找会话，置顶智能体
+
+打开已连接的主机，查看它的 Herdr 工作区。每个工作区把相关标签页放在一起。例如，你可以在同一项目里，从智能体写代码的会话切换到运行测试的终端。
+
+在「所有工作区」中查找项目。要新建工作区，点「新建工作区」，输入名称并点「创建」，即可打开第一个终端。
+
+点终端顶部的标签页，在同一工作区内切换终端。再点当前标签页可选择分屏。
+
+点智能体旁的图钉，即可在「已置顶」中找到它。连接到同一 Herdr Core 实例的其他客户端也能看到置顶状态。再点一次图钉即可取消置顶。
+
+## 浏览和复制终端输出
+
+| 操作 | 手势或按键 |
+| --- | --- |
+| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容，或点「回到最新」。 |
+| 在全屏程序中翻页 | 若程序开启了鼠标跟踪，滑动会发送滚轮事件。在未开启鼠标跟踪的备用屏幕上，可点 PgUp、PgDn，或开启「滑动翻页」，下滑翻到上一页，上滑翻到下一页。 |
+| 复制几行文字 | 长按起始字符，拖动选中文字，再点「复制」。点「取消」可清除选区。 |
+| 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（•••）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |
+
 ## 切换应用时保持 SSH 连接
 
-「后台 SSH 连接」默认关闭。如需启用，请打开「设置 → 后台 SSH 连接」，按提示允许通知。如果通知被阻止，点「通知设置」，允许 Herdr Pocket 和「SSH 连接」通知渠道显示通知，再返回应用设置，重新开启「后台 SSH 连接」。
+首次连接时，如果 Android 请求通知权限，请点「允许」。允许通知后，「后台 SSH 连接」默认开启。登录过程中切到验证器获取一次性验证码时，应用会尽量保持连接。请在服务器的验证请求过期前返回。在数字验证码输入框里，可直接粘贴带分组空格的 6 至 8 位验证码。
 
-所有在线连接共用一个 Android 前台服务。通知只显示连接数量。点「返回应用」可回到 Herdr Pocket，点「全部断开」会关闭所有 SSH 连接。如果网络中断导致连接断开，请点「重新连接」继续远程会话。
+所有 SSH 连接共用一条通知，显示连接数量。点「返回应用」回到 Herdr Pocket，或点「全部断开」关闭所有 SSH 连接。
+
+如果你手动关闭「后台 SSH 连接」或拒绝通知，应用会记住你的选择。你仍可以在应用内使用 SSH。之后如需开启，请前往「设置 → 后台 SSH 连接」。若提示通知受限，点「通知设置」，允许 Herdr Pocket 和「SSH 连接」通知渠道显示通知，再返回应用开启「后台 SSH 连接」。
+
+如果登录验证超时，请重新登录。如果网络中断导致连接断开，请等网络恢复后点「重新连接」，按提示完成认证。只要远程主机上的终端仍在运行，就能继续原来的会话。
 
 ## 无法读取本机数据时
 
