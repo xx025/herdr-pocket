@@ -1,26 +1,42 @@
 # Herdr Pocket
 
-独立开发的 Android 客户端。通过 SSH 连接运行 Herdr Core 的电脑，在手机上查看会话、切换终端和输入命令。
+[简体中文](README.zh-CN.md) · [Releases](https://github.com/xx025/herdr-pocket/releases)
 
-运行环境需要 Android 9 或更高版本及较新的 WebView。若启动时提示版本过旧，请更新 Android System WebView 后重新打开应用。部分 Android 9 设备需更新 Chrome。
+Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH to resume a remote session, switch between terminals, or start a new shell from your phone.
 
-## 连接主机
+The **v0.1.0 interface is in Simplified Chinese**. The steps below include the labels you’ll see in the app.
 
-1. 安装 [Releases](https://github.com/xx025/herdr-pocket/releases) 中的 APK。可用 `sha256sum` 核对下载文件与发布页的 SHA-256。
-2. 确认手机能访问电脑的 SSH 服务，登录账号可运行 `herdr-core connect` 或 `hc connect`。
-3. 点「添加主机」，填写地址、端口、用户名和认证方式。支持私钥、密码和交互式认证。若 SSH 找不到命令，填写可执行文件的绝对路径。
-4. 首次连接时与电脑上的 SSH 主机密钥指纹核对，确认一致后再信任。选择已有会话或新建终端。
+## Install and verify
 
-## 本地构建
+You need Android 9 or later and a recent Android System WebView. If the app displays an update prompt, update WebView and reopen Herdr Pocket. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-安装 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0，设置 `JAVA_HOME` 和 `ANDROID_HOME`。在项目根目录运行以下命令。
+Download `herdr-pocket-0.1.0.apk` and its `.sha256` file from [GitHub Releases](https://github.com/xx025/herdr-pocket/releases). Run these commands in the download directory. The second command requires Android SDK Build Tools.
 
 ```sh
-./gradlew clean :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+sha256sum -c herdr-pocket-0.1.0.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.0.apk
 ```
 
-Gradle Wrapper 固定为 8.11.1。调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。发布包位于 `app/build/outputs/apk/release/app-release-unsigned.apk`，安装前需使用 Android SDK 的 `apksigner` 和自己的密钥签名。
+Check that the checksum passes and the signer certificate SHA-256 matches the fingerprint in the release notes. Open the APK on your phone to install it.
 
-## 第三方组件
+## Connect to a host
 
-[随 APK 分发的许可](app/src/main/assets/vendor/) 涵盖 JSch、Bouncy Castle、xterm.js、FitAddon、DM Sans 和 Material Symbols。Kotlin 标准库、JetBrains Annotations 和 Gradle Wrapper 使用 [Apache 2.0](gradle/wrapper/LICENSE)，另见 [Gradle 声明](gradle/wrapper/NOTICE)。
+1. Check that your phone can reach the SSH server and your remote account can run `herdr-core connect` or `hc connect`. If the SSH session can’t find the executable, enter its absolute path in the host settings.
+2. Tap **添加主机** (Add host). Enter the address, port, and username. Choose **密码** (password), **私钥** (private key), or **交互验证** (keyboard-interactive). You can import a private key or generate an Ed25519 key on the device.
+3. On first connection, compare the host key fingerprint with one you obtained from the server administrator before accepting it. Herdr Pocket saves the fingerprint and blocks connections if it changes.
+4. If the server requires a second factor after a password or key, follow the SSH keyboard-interactive prompts to enter a one-time code or approve a push request. Select an existing session or tap **新建终端** (New terminal).
+
+## Build from source
+
+Install JDK 17, Android SDK Platform 35, and Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME`, then run the Gradle 8.11.1 wrapper from the repository root.
+
+```sh
+./gradlew clean :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease
+```
+
+- **Debug** — Install `app/build/outputs/apk/debug/app-debug.apk` directly.
+- **Release** — Sign `app/build/outputs/apk/release/app-release-unsigned.apk` with your own key using `apksigner` before installation.
+
+## Third-party software
+
+The APK includes [license files](app/src/main/assets/vendor/) for JSch, Bouncy Castle, xterm.js, FitAddon, DM Sans, and Material Symbols. The Kotlin standard library, JetBrains Annotations, and Gradle Wrapper use the [Apache License 2.0](gradle/wrapper/LICENSE). See also the [Gradle notice](gradle/wrapper/NOTICE).
