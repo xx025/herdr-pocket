@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -41,8 +42,11 @@ class PocketActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val control = Executors.newSingleThreadExecutor()
     private val network = Executors.newCachedThreadPool()
-    private class Active(val owner: String, val connection: Connection)
+    private class Active(val owner: String, val connection: Connection) {
+        var online = false
+    }
     private val sessions = ConcurrentHashMap<String, Active>()
+    private lateinit var background: BackgroundSsh
     private lateinit var dialogs: LoginDialogs
     private lateinit var language: AppLanguage
     private lateinit var vault: Vault
@@ -52,12 +56,17 @@ class PocketActivity : Activity() {
     private var pasteDialog: AlertDialog? = null
     @Volatile private var stopped = false
     private var dark = false
+    // Only the control executor may read or update this flag.
+    private var profilesLoaded = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         vault = Vault(applicationContext)
         language = AppLanguage(this)
         dialogs = LoginDialogs(this, language) { dark }
+        background = BackgroundSsh(this, language, ::deliver) {
+            onControl { sessions.keys.toList().forEach { disconnect(it) } }
+        }
         frame = FrameLayout(this)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
@@ -151,7 +160,20 @@ class PocketActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        background.resume()
         send(json("type" to "resume"))
+    }
+
+    override fun onPause() {
+        background.pause()
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == BackgroundSsh.PERMISSION) {
+            background.permissionResult(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        }
     }
 
     @Deprecated("WebView navigation handles back on supported versions")
@@ -163,6 +185,7 @@ class PocketActivity : Activity() {
 
     override fun onDestroy() {
         stopped = true
+        background.close()
         dialogs.close()
         pasteDialog?.dismiss()
         control.shutdownNow()
@@ -192,17 +215,30 @@ class PocketActivity : Activity() {
         main.post {
             val active = sessions[id]
             if (stopped || active == null || active.owner != owner) return@post
-            if (event.text("type") == "disconnected") {
-                sessions.remove(id, active)
-                dialogs.cancel(owner)
+            when (event.text("type")) {
+                "connected" -> {
+                    active.online = true
+                    updateConnections()
+                }
+                "disconnected" -> {
+                    sessions.remove(id, active)
+                    dialogs.cancel(owner)
+                    updateConnections()
+                }
             }
             deliver(hostEvent(id, event))
         }
     }
 
+    private fun updateConnections() {
+        background.connections(sessions.values.count { it.online })
+    }
+
     private fun snapshot(action: String, id: String = "") {
+        val data = vault.snapshot()
+        profilesLoaded = true
         send(json("type" to "snapshot", "action" to action, "id" to id,
-            "data" to vault.snapshot(), "night" to isNight()))
+            "data" to data, "night" to isNight()))
     }
 
     private fun problem(key: String) = send(json("type" to "error", "reason" to key))
@@ -241,14 +277,24 @@ class PocketActivity : Activity() {
     }
 
     private fun handle(data: JSONObject) {
+        val operation = data.text("op")
+        if (!profilesLoaded && operation != "init" && operation != "theme") {
+            throw UserError("storageError")
+        }
         val id = data.text("id")
         val label = data.text("label").trim()
-        when (data.text("op")) {
-            "init" -> snapshot("init")
+        when (operation) {
+            "init" -> {
+                snapshot("init")
+                main.post { background.refresh() }
+            }
             "language" -> {
                 language.select(id)
                 send(json("type" to "language"))
+                main.post { background.refresh() }
             }
+            "background" -> main.post { background.select(data.optBoolean("enabled")) }
+            "notificationSettings" -> main.post { background.notificationSettings() }
             "theme" -> main.post { if (!stopped) setBars(data.optBoolean("dark")) }
             "save" -> {
                 val host = Host(data.getJSONObject("host"))
@@ -335,6 +381,7 @@ class PocketActivity : Activity() {
         val old = sessions.remove(id) ?: return
         main.post {
             dialogs.cancel(old.owner)
+            updateConnections()
             if (notify && sessions[id] == null) {
                 deliver(hostEvent(id, json("type" to "disconnected", "message" to "")))
             }

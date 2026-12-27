@@ -94,6 +94,11 @@ function createViews(model, terminals) {
             <p>${esc(message)}</p>${extra}</div>`;
     }
 
+    function loadError() {
+        return `<div class="page" role="alert">${empty('lock', ui.storageError, ui.loadErrorHint,
+            button('reloadProfiles', ui.retryLoad, '', 'primary', 'sync'))}</div>`;
+    }
+
     function shortcut(name, symbol, color, title, id = '') {
         return `<button class="shortcut" ${action(name, id)}>${circle(symbol, color)}
             <span class="cut">${esc(title)}</span></button>`;
@@ -380,6 +385,7 @@ function createViews(model, terminals) {
     function settingsPage() {
         const themes = [['auto', ui.system], ['light', ui.light], ['dark', ui.dark]];
         const languages = [['system', ui.system], ['en', ui.english], ['zh-CN', ui.simplifiedChinese]];
+        const hint = model.backgroundIssue ? ui[model.backgroundIssue] : ui.backgroundHint;
         return `<h3 class="subheading">${esc(ui.language)}</h3>
             <div class="inset">${choices('language', languages, locale.preference)}</div>
             ${divider}<h3 class="subheading">${esc(ui.appearance)}</h3>
@@ -389,6 +395,15 @@ function createViews(model, terminals) {
             ${iconButton('larger', 'add', ui.increaseFont)}</div>
             <div class="inset"><pre class="terminal-sample" style="font-size:${model.font}px">$ hc ls\n<span>Herdr Pocket</span></pre></div>
             ${divider}<h3 class="subheading">${esc(ui.connections)}</h3>
+            <button ${action('background')} class="setting" role="switch" aria-checked="${model.background}"
+                aria-labelledby="background-label" aria-describedby="background-hint">
+                ${icon('sync')}<span class="row-info">
+                    <strong id="background-label">${esc(ui.backgroundSsh)}</strong>
+                    <small id="background-hint">${esc(hint)}</small>
+                </span><span class="toggle" aria-hidden="true"></span>
+            </button>
+            ${model.backgroundIssue === 'backgroundBlocked'
+                ? `<div class="inset">${button('notificationSettings', ui.notificationSettings)}</div>` : ''}
             ${setting('hosts', 'computer', ui.manageHosts) + setting('keys', 'vpn_key', ui.keys) +
                 setting('help', 'help', ui.help)}
             ${divider}<p class="info-line">${esc(formatText(ui.about, {version: locale.version}))}</p>`;
@@ -455,5 +470,5 @@ function createViews(model, terminals) {
     }
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
-        hostMenu, button, iconButton, callout, allTerminals};
+        hostMenu, button, iconButton, callout, allTerminals, loadError};
 }

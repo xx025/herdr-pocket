@@ -445,6 +445,35 @@ details[open] > summary { margin-bottom: 8px; }
 .setting { min-height: 60px; display: flex; align-items: center; gap: 17px; width: 100%; padding: 9px 20px; justify-content: flex-start; border-radius: 6px; }
 .setting > .ico { color: var(--sub); }
 .setting .row-info strong { font-size: 15px; }
+.setting .toggle {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 48px;
+    height: 28px;
+    border: 2px solid var(--muted);
+    border-radius: 16px;
+    background: var(--panel);
+    padding: 0 5px;
+}
+.setting .toggle::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+.setting[aria-checked="true"] .toggle {
+    justify-content: flex-end;
+    padding: 0 2px;
+    background: var(--primary);
+    border-color: var(--primary);
+}
+.setting[aria-checked="true"] .toggle::before {
+    width: 20px;
+    height: 20px;
+    background: var(--on-primary);
+}
 .subheading { font-size: 14px; color: var(--primary); margin: 16px 20px 6px; font-weight: 500; }
 .search-mode { flex: 1; display: flex; background: var(--panel); margin: 0 4px; border-radius: 30px; padding: 0 3px; align-items: center; }
 .search-mode input { padding: 0 5px; min-height: 46px; }

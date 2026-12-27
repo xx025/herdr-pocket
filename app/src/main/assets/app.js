@@ -18,6 +18,7 @@
     const connections = new Map();
     const model = {
         hosts: [], keys: [], selectedTab: '',
+        background: false, backgroundIssue: '',
         theme: localStorage.getItem('theme') || 'auto',
         font: Math.min(22, Math.max(9, Number(localStorage.getItem('font')) || 13)),
         host: id => model.hosts.find(host => host.id === id),
@@ -356,6 +357,10 @@
         const {act, id, address} = button.dataset;
         if (modal && ['menu', 'hostMenu'].includes(modal.kind)) dismiss();
         switch (act) {
+            case 'reloadProfiles':
+                button.disabled = true;
+                button.textContent = ui.retryingLoad;
+                return post('init');
             case 'back': return back();
             case 'home': return home();
             case 'dismiss': return dismiss();
@@ -439,6 +444,8 @@
                 terminal.paste(text, act === 'submitText');
                 return;
             }
+            case 'background': return post('background', {enabled: !model.background});
+            case 'notificationSettings': return post('notificationSettings');
             case 'language':
                 return post('language', {id});
             case 'theme':
@@ -614,6 +621,18 @@
 
     window.pocketEvent = event => {
         switch (event.type) {
+            case 'background': {
+                if (model.background === event.enabled && model.backgroundIssue === event.issue) return;
+                const wasEnabled = model.background;
+                model.background = event.enabled;
+                model.backgroundIssue = event.issue;
+                if (page.kind === 'settings') {
+                    page.scroll = content.scrollTop;
+                    render(true);
+                }
+                if (wasEnabled && event.issue && page.kind !== 'settings') toast(ui[event.issue]);
+                return;
+            }
             case 'language':
                 readLanguage();
                 terminal.updateLanguage();
@@ -635,6 +654,12 @@
             case 'copied': return toast(ui.keyCopied);
             case 'error':
                 keyBusy = saving = false;
+                if (!ready) {
+                    night = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    applyTheme();
+                    content.innerHTML = views.loadError();
+                    return;
+                }
                 return toast(ui[event.reason] || ui.tryAgain);
         }
     };

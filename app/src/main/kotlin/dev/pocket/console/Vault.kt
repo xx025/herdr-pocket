@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -16,12 +17,23 @@ import javax.crypto.spec.GCMParameterSpec
 /** The profile index, each private key, and each pinned fingerprint are separate AES-GCM records. */
 internal class Vault(context: Context) : SshAuth.Pins {
     private val records = context.getSharedPreferences("pocket", Context.MODE_PRIVATE)
+    private val preferencesDirectory = File(context.dataDir, "shared_prefs")
+
+    // Android can return an empty map if the preferences XML was truncated.
+    // A fresh vault has never written an index or a backup.
+    private fun requireNewVault() {
+        if (records.all.isNotEmpty() || File(preferencesDirectory, "pocket.xml").exists() ||
+            File(preferencesDirectory, "pocket.xml.bak").exists()) throw UserError("storageError")
+    }
+
     private val key: SecretKey by lazy {
         val alias = "pocket.v1"
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (store.containsAlias(alias)) {
             store.getKey(alias, null) as SecretKey
         } else {
+            // A transferred vault can outlive its device-bound key.
+            requireNewVault()
             val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             val purpose = KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             generator.init(
@@ -55,8 +67,15 @@ internal class Vault(context: Context) : SshAuth.Pins {
     }
 
     private fun index(): JSONObject {
-        val bytes = read("index") ?: return json("hosts" to JSONArray(), "keys" to JSONArray())
-        return JSONObject(bytes.toString(Charsets.UTF_8))
+        val bytes = read("index")
+        if (bytes == null) {
+            requireNewVault()
+            return json("hosts" to JSONArray(), "keys" to JSONArray())
+        }
+        return JSONObject(bytes.toString(Charsets.UTF_8)).apply {
+            getJSONArray("hosts")
+            getJSONArray("keys")
+        }
     }
 
     private fun save(data: JSONObject, edit: SharedPreferences.Editor = records.edit()) {
