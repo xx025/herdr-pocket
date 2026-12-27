@@ -211,43 +211,11 @@ button.primary:active, button.secondary:active { filter: brightness(.91); backgr
 }
 .brand .pocket { color: var(--primary); }
 .mark {
-    display: inline-grid;
-    position: relative;
-    place-items: center;
-    width: 43px;
-    height: 33px;
-    margin: 4px 1px 0 0;
-    border-radius: 10px;
-    background: linear-gradient(to bottom, #1a73e8 50%, #0b57d0 50%);
-    color: white;
-    isolation: isolate;
-    letter-spacing: normal;
+    display: block;
     flex: none;
+    width: 42px;
+    height: 42px;
 }
-.mark::before {
-    content: '';
-    position: absolute;
-    left: 3px;
-    top: -5px;
-    width: 37px;
-    height: 10px;
-    background: #a8c7fa;
-    border-radius: 8px 8px 0 0;
-    clip-path: inset(0 0 5px);
-}
-.mark::after {
-    content: '';
-    position: absolute;
-    top: 9px;
-    left: 9px;
-    width: 10px;
-    height: 10px;
-    transform: rotate(45deg);
-    border: solid white;
-    border-width: 3px 3px 0 0;
-    border-radius: 1.5px;
-}
-.mark i { width: 10px; height: 3px; background: white; border-radius: 3px; position: absolute; bottom: 9px; right: 8px; }
 .search-box {
     display: flex;
     align-items: center;

@@ -44,6 +44,7 @@ class PocketActivity : Activity() {
     private class Active(val owner: String, val connection: Connection)
     private val sessions = ConcurrentHashMap<String, Active>()
     private lateinit var dialogs: LoginDialogs
+    private lateinit var language: AppLanguage
     private lateinit var vault: Vault
     private lateinit var web: WebView
     private lateinit var frame: FrameLayout
@@ -55,7 +56,8 @@ class PocketActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         vault = Vault(applicationContext)
-        dialogs = LoginDialogs(this) { dark }
+        language = AppLanguage(this)
+        dialogs = LoginDialogs(this, language) { dark }
         frame = FrameLayout(this)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
@@ -101,11 +103,12 @@ class PocketActivity : Activity() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val uri = request.url
             val path = uri.path.orEmpty()
-            if (uri.toString().startsWith(ORIGIN) && pathPattern.matches(path)) {
+            if (uri.toString().startsWith(ORIGIN) && (pathPattern.matches(path) || path == "/herdr-pocket.svg")) {
                 val type = when (path.substringAfterLast('.')) {
                     "html" -> "text/html"
                     "js" -> "application/javascript"
                     "css" -> "text/css"
+                    "svg" -> "image/svg+xml"
                     "ttf" -> "font/ttf"
                     else -> "text/plain"
                 }
@@ -202,7 +205,7 @@ class PocketActivity : Activity() {
             "data" to vault.snapshot(), "night" to isNight()))
     }
 
-    private fun problem(message: String) = send(json("type" to "error", "message" to message))
+    private fun problem(key: String) = send(json("type" to "error", "reason" to key))
 
     private fun onControl(job: () -> Unit) {
         if (stopped) return
@@ -210,16 +213,18 @@ class PocketActivity : Activity() {
             control.execute {
                 try {
                     if (!stopped) job()
-                } catch (e: IllegalArgumentException) {
-                    problem(e.message ?: "请检查输入")
-                } catch (e: IllegalStateException) {
-                    problem(e.message ?: "请检查设备存储")
+                } catch (e: UserError) {
+                    problem(e.key)
+                } catch (_: IllegalArgumentException) {
+                    problem("invalidInput")
+                } catch (_: IllegalStateException) {
+                    problem("storageError")
                 } catch (_: JSchException) {
-                    problem("无法使用该密钥，请选择受支持的 SSH 私钥文件")
+                    problem("unsupportedKey")
                 } catch (_: Exception) {
-                    problem("操作失败，请检查设备存储和连接设置")
+                    problem("operationFailed")
                 } catch (_: LinkageError) {
-                    problem("当前设备无法加载所需组件")
+                    problem("componentUnavailable")
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -228,6 +233,8 @@ class PocketActivity : Activity() {
     }
 
     private inner class Bridge {
+        @JavascriptInterface fun language(): String = language.current.payload
+
         @JavascriptInterface fun post(message: String) {
             if (message.length <= 1024 * 1024) onControl { handle(JSONObject(message)) }
         }
@@ -238,6 +245,10 @@ class PocketActivity : Activity() {
         val label = data.text("label").trim()
         when (data.text("op")) {
             "init" -> snapshot("init")
+            "language" -> {
+                language.select(id)
+                send(json("type" to "language"))
+            }
             "theme" -> main.post { if (!stopped) setBars(data.optBoolean("dark")) }
             "save" -> {
                 val host = Host(data.getJSONObject("host"))
@@ -271,7 +282,7 @@ class PocketActivity : Activity() {
                 main.post {
                     if (!stopped) {
                         getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("SSH 公钥", key))
+                            .setPrimaryClip(ClipData.newPlainText(language.current["publicKey"], key))
                         send(json("type" to "copied"))
                     }
                 }
@@ -295,7 +306,7 @@ class PocketActivity : Activity() {
                 override fun request(challenge: Challenge): Array<String>? {
                     val answer = dialogs.ask(owner, host, challenge) { sessions[id]?.owner == owner }
                     if (answer != null) {
-                        fromHost(id, owner, json("type" to "phase", "message" to "等待服务器验证…"))
+                        fromHost(id, owner, json("type" to "phase", "reason" to "waitingForServer"))
                     }
                     return answer
                 }
@@ -306,7 +317,7 @@ class PocketActivity : Activity() {
             }
             Connection(host, vault, interaction) { fromHost(id, owner, it) }
         } catch (_: Exception) {
-            send(hostEvent(id, json("type" to "disconnected", "message" to "无法读取登录设置，请编辑主机后重试")))
+            send(hostEvent(id, json("type" to "disconnected", "reason" to "loginSettingsUnavailable")))
             return
         }
         val active = Active(owner, connection)
@@ -342,7 +353,7 @@ class PocketActivity : Activity() {
             startActivityForResult(intent, OPEN_KEY)
         } catch (_: ActivityNotFoundException) {
             fileLabel = null
-            problem("无法打开文件选择器，请用粘贴私钥导入")
+            problem("filePickerUnavailable")
         }
     }
 
@@ -357,14 +368,20 @@ class PocketActivity : Activity() {
             return
         }
         if (uri.scheme != "content") {
-            problem("请选择本机私钥文件")
+            problem("chooseLocalKey")
             return
         }
         onControl {
             val bytes = ByteArray(Identities.LIMIT + 1)
             try {
                 var total = 0
-                val stream = requireNotNull(contentResolver.openInputStream(uri)) { "无法打开私钥文件" }
+                val stream = try {
+                    contentResolver.openInputStream(uri) ?: throw UserError("keyFileUnreadable")
+                } catch (e: IOException) {
+                    throw UserError("keyFileUnreadable", e)
+                } catch (e: SecurityException) {
+                    throw UserError("keyFileUnreadable", e)
+                }
                 stream.use {
                     while (total < bytes.size) {
                         val count = it.read(bytes, total, bytes.size - total)
@@ -372,7 +389,7 @@ class PocketActivity : Activity() {
                         total += count
                     }
                 }
-                require(total <= Identities.LIMIT) { "私钥文件过大" }
+                validate(total <= Identities.LIMIT, "invalidKeySize")
                 saveKey(label, bytes.copyOf(total))
             } finally {
                 bytes.fill(0)
@@ -381,8 +398,9 @@ class PocketActivity : Activity() {
     }
 
     private fun pasteKey(label: String) {
+        val strings = language.current
         val input = EditText(this).apply {
-            hint = "粘贴完整的 OpenSSH 或 PEM 私钥"
+            hint = strings["pasteKeyHint"]
             setSingleLine(false)
             minLines = 3
             maxLines = 5
@@ -398,10 +416,10 @@ class PocketActivity : Activity() {
             addView(input, FrameLayout.LayoutParams(-1, -2))
         }
         var submitted = false
-        val dialog = AlertDialog.Builder(this).setTitle("导入 SSH 私钥")
+        val dialog = AlertDialog.Builder(this).setTitle(strings["importKey"])
             .setView(container)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("导入") { _, _ ->
+            .setNegativeButton(strings["cancel"], null)
+            .setPositiveButton(strings["importAction"]) { _, _ ->
                 submitted = true
                 val key = (input.text.toString().trim() + "\n").toByteArray()
                 onControl { saveKey(label, key) }

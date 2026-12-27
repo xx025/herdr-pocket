@@ -46,7 +46,7 @@ internal class Vault(context: Context) : SshAuth.Pins {
     private fun read(name: String): ByteArray? {
         val raw = records.getString(name, null) ?: return null
         val parts = raw.split('.', limit = 2)
-        check(parts.size == 2) { "本机存储格式异常" }
+        if (parts.size != 2) throw UserError("storageError")
         val decoder = Base64.getDecoder()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decoder.decode(parts[0])))
@@ -61,7 +61,7 @@ internal class Vault(context: Context) : SshAuth.Pins {
 
     private fun save(data: JSONObject, edit: SharedPreferences.Editor = records.edit()) {
         val payload = encrypt("index", data.toString().toByteArray())
-        check(edit.putString("index", payload).commit()) { "本机存储写入失败" }
+        if (!edit.putString("index", payload).commit()) throw UserError("storageWriteFailed")
     }
 
     private fun JSONArray.position(id: String) =
@@ -79,15 +79,13 @@ internal class Vault(context: Context) : SshAuth.Pins {
 
     @Synchronized fun host(id: String): Host {
         val hosts = index().getJSONArray("hosts")
-        val at = requireNotNull(hosts.position(id)) { "找不到这台主机" }
+        val at = hosts.position(id) ?: throw UserError("hostNotFound")
         return Host(hosts.getJSONObject(at))
     }
 
     @Synchronized fun saveHost(host: Host) {
         val data = index()
-        require(host.key.isEmpty() || data.getJSONArray("keys").position(host.key) != null) {
-            "请选择可用的私钥"
-        }
+        validate(host.key.isEmpty() || data.getJSONArray("keys").position(host.key) != null, "selectKey")
         val hosts = data.getJSONArray("hosts")
         hosts.put(hosts.position(host.id) ?: hosts.length(), host.profile())
         save(data)
@@ -102,7 +100,7 @@ internal class Vault(context: Context) : SshAuth.Pins {
 
     @Synchronized fun addKey(label: String, bytes: ByteArray): String {
         try {
-            require(label.length in 1..64) { "请填写密钥名称" }
+            validate(label.length in 1..64, "keyNameRequired")
             val metadata = Identities.describe(label, bytes)
             val id = metadata.getString("id")
             val data = index()
@@ -117,23 +115,21 @@ internal class Vault(context: Context) : SshAuth.Pins {
 
     @Synchronized fun privateKey(host: Host): ByteArray? {
         if (host.key.isEmpty()) return null
-        return requireNotNull(read("identity.${host.key}")) { "私钥已删除，请重新选择" }
+        return read("identity.${host.key}") ?: throw UserError("keyNotFound")
     }
 
     @Synchronized fun publicKey(id: String): String {
         val keys = index().getJSONArray("keys")
-        val at = requireNotNull(keys.position(id)) { "密钥已删除" }
+        val at = keys.position(id) ?: throw UserError("keyNotFound")
         val value = keys.getJSONObject(at).text("publicKey")
-        require(value.isNotEmpty()) { "这把私钥没有可用的公钥" }
+        validate(value.isNotEmpty(), "publicKeyUnavailable")
         return value
     }
 
     @Synchronized fun deleteKey(id: String) {
         val data = index()
         val hosts = data.getJSONArray("hosts")
-        require((0 until hosts.length()).none { hosts.getJSONObject(it).text("key") == id }) {
-            "主机仍在使用这把密钥，请先修改它的登录方式"
-        }
+        validate((0 until hosts.length()).none { hosts.getJSONObject(it).text("key") == id }, "keyInUse")
         val keys = data.getJSONArray("keys")
         keys.remove(keys.position(id) ?: return)
         save(data, records.edit().remove("identity.$id"))
@@ -144,18 +140,18 @@ internal class Vault(context: Context) : SshAuth.Pins {
     @Synchronized override fun find(endpoint: String): String? = try {
         read(pinRecord(endpoint))?.toString(Charsets.UTF_8)
     } catch (e: Exception) {
-        throw IllegalStateException("无法读取已保存的主机指纹", e)
+        throw UserError("fingerprintReadFailed", e)
     }
 
     @Synchronized override fun remember(endpoint: String, fingerprint: String): Boolean {
         find(endpoint)?.let { return it == fingerprint }
         val name = pinRecord(endpoint)
         val record = encrypt(name, fingerprint.toByteArray())
-        check(records.edit().putString(name, record).commit()) { "无法保存主机指纹" }
+        if (!records.edit().putString(name, record).commit()) throw UserError("fingerprintWriteFailed")
         return true
     }
 
     @Synchronized fun forgetPin(host: Host) {
-        check(records.edit().remove(pinRecord(host.endpoint)).commit()) { "无法移除主机指纹" }
+        if (!records.edit().remove(pinRecord(host.endpoint)).commit()) throw UserError("fingerprintRemoveFailed")
     }
 }

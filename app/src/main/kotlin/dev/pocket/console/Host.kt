@@ -23,21 +23,16 @@ internal class Host(input: JSONObject) {
     val endpoint = "[${address.lowercase()}]:$port"
 
     init {
-        require(address.length in 1..253 && address.matches(Regex("""[\p{L}\p{N}._:%-]+""")) &&
-            address.count { it == ':' } != 1) { "请填写主机名或 IP 地址，端口请单独填写" }
-        require(user.length in 1..128 && user.none { it.isISOControl() || it.isWhitespace() }) {
-            "请填写 SSH 用户名"
-        }
-        require(name.length <= 64) { "主机名称过长" }
-        require(port in 1..65535) { "端口需要在 1 到 65535 之间" }
-        require(mode in listOf("key", "password", "interactive")) { "请选择登录方式" }
-        require(mode != "key" || key.isNotEmpty()) { "请选择 SSH 私钥" }
-        require(session.isEmpty() || session.matches(Regex("[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}"))) {
-            "Herdr 会话名只支持字母、数字、下划线或短横线"
-        }
-        require(executable.isEmpty() || executable.matches(Regex("(/([a-zA-Z0-9_.+-]+/)*)?(hc|herdr-core)"))) {
-            "请输入 hc、herdr-core 或它们的绝对路径"
-        }
+        validate(address.length in 1..253 && address.matches(Regex("""[\p{L}\p{N}._:%-]+""")) &&
+            address.count { it == ':' } != 1, "invalidAddress")
+        validate(user.length in 1..128 && user.none { it.isISOControl() || it.isWhitespace() }, "invalidUser")
+        validate(name.length <= 64, "hostNameTooLong")
+        validate(port in 1..65535, "invalidPort")
+        validate(mode in listOf("key", "password", "interactive"), "chooseLogin")
+        validate(mode != "key" || key.isNotEmpty(), "selectKey")
+        validate(session.isEmpty() || session.matches(Regex("[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}")), "invalidSession")
+        validate(executable.isEmpty() || executable.matches(Regex("(/([a-zA-Z0-9_.+-]+/)*)?(hc|herdr-core)")),
+            "invalidExecutable")
     }
 
     val authenticationOrder: String

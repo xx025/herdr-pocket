@@ -34,7 +34,7 @@ internal class SshTransport(private val host: Host, auth: SshAuth) : Closeable, 
     fun login(privateKey: ByteArray?) {
         try {
             if (host.mode == "key") {
-                requireNotNull(privateKey) { "请重新选择 SSH 私钥" }
+                if (privateKey == null) throw UserError("selectKey")
                 jsch.addIdentity("pocket", privateKey, null, null)
             }
             if (closed.get()) throw CancellationException()

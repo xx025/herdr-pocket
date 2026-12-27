@@ -49,6 +49,8 @@ class SshAuthTest {
     @Test fun pinIsScopedToEndpointAndChangedKeyFailsBeforeAuthentication() {
         val first = hostKey()
         assertEquals(HostKeyRepository.OK, newAuth().check(host.address, first))
+        assertEquals(Challenge.Kind.HOST_KEY, requests.single().kind)
+        assertEquals("ssh-ed25519", requests.single().algorithm)
         assertEquals(fingerprint(first), requests.single().fingerprint)
         assertEquals(fingerprint(first), pins["[box.local]:2200"])
         assertEquals(HostKeyRepository.OK, newAuth().check(host.address, first))
@@ -70,7 +72,9 @@ class SshAuthTest {
         answers = arrayOf("018291")
         val response = auth.promptKeyboardInteractive("", "", "", arrayOf("Verification code:"), booleanArrayOf(false))
         assertArrayEquals(arrayOf("018291"), response)
-        assertEquals(3, requests.size)
+        assertEquals(listOf(Challenge.Kind.PASSWORD, Challenge.Kind.PASSPHRASE, Challenge.Kind.INTERACTIVE),
+            requests.map { it.kind })
+        assertEquals("Verification code:", requests.last().prompts.single().label)
     }
 
     @Test fun preservesMultiFieldEchoFlagsAndIndependentRounds() {

@@ -26,7 +26,9 @@ import java.util.concurrent.TimeoutException
 import kotlin.math.roundToInt
 
 /** SSH workers wait for their own result. The main thread only shows one challenge at a time. */
-internal class LoginDialogs(private val activity: Activity, private val dark: () -> Boolean) {
+internal class LoginDialogs(
+    private val activity: Activity, private val language: AppLanguage, private val dark: () -> Boolean
+) {
     private class Question(val owner: String, host: Host, val challenge: Challenge) {
         val destination = "${host.user}@${host.address} · ${host.port}"
         val result = CompletableFuture<Array<String>?>()
@@ -53,7 +55,7 @@ internal class LoginDialogs(private val activity: Activity, private val dark: ()
             Thread.currentThread().interrupt()
             return null
         } catch (_: TimeoutException) {
-            error("验证已超时，请重新连接")
+            throw UserError("loginTimeout")
         } finally {
             question.result.complete(null)
             main.post { remove(question) }
@@ -125,6 +127,13 @@ internal class LoginDialogs(private val activity: Activity, private val dark: ()
         if (visible != null || stopped || activity.isFinishing) return
         val question = queue.firstOrNull() ?: return
         val challenge = question.challenge
+        val strings = language.current
+        val heading = when (challenge.kind) {
+            Challenge.Kind.HOST_KEY -> strings["verifyFingerprint"]
+            Challenge.Kind.INTERACTIVE -> strings["sshVerification"]
+            Challenge.Kind.PASSWORD -> strings["sshPassword"]
+            Challenge.Kind.PASSPHRASE -> strings["unlockKey"]
+        }
         val night = dark()
         fun tone(day: String, dark: String) = Color.parseColor(if (night) dark else day)
         val foreground = tone("#1F1F1F", "#E3E3E3")
@@ -150,8 +159,12 @@ internal class LoginDialogs(private val activity: Activity, private val dark: ()
             setPadding(dp(24), dp(20), dp(24), dp(18))
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
-        panel.addView(label(challenge.heading, 23, foreground))
+        panel.addView(label(heading, 23, foreground))
         panel.addView(label(clean(question.destination), 14, accent))
+        if (challenge.kind == Challenge.Kind.HOST_KEY) {
+            val instructions = strings["verifyFingerprintHint"].replace("{algorithm}", challenge.algorithm)
+            panel.addView(label(instructions, 14, secondary))
+        }
         if (challenge.details.isNotBlank()) panel.addView(label(clean(challenge.details), 14, secondary))
         challenge.fingerprint?.let {
             panel.addView(label(it, 14, foreground).apply {
@@ -163,7 +176,11 @@ internal class LoginDialogs(private val activity: Activity, private val dark: ()
         }
 
         val fields = challenge.prompts.mapIndexed { index, prompt ->
-            val title = clean(prompt.label).ifEmpty { "响应" }
+            val title = when (challenge.kind) {
+                Challenge.Kind.PASSWORD -> strings["loginPassword"]
+                Challenge.Kind.PASSPHRASE -> strings["keyPassphrase"]
+                else -> clean(prompt.label).ifEmpty { strings["response"] }
+            }
             val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
             row.addView(label(title, 15, foreground).apply {
                 setPadding(0, dp(12), 0, dp(7))
@@ -205,11 +222,11 @@ internal class LoginDialogs(private val activity: Activity, private val dark: ()
         val actions = LinearLayout(activity).apply {
             setPadding(0, dp(22), 0, 0)
             gravity = Gravity.END
-            addView(action("取消", accent, surface).apply {
+            addView(action(strings["cancel"], accent, surface).apply {
                 setOnClickListener { question.result.complete(null) }
             })
         }
-        val submit = action(if (challenge.fingerprint == null) "继续" else "信任并连接",
+        val submit = action(if (challenge.fingerprint == null) strings["continueAction"] else strings["trustAndConnect"],
             tone("#FFFFFF", "#062E6F"), accent)
         submit.setOnClickListener {
             val answers = Array(fields.size) { fields[it].text.toString() }

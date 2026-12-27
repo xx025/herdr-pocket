@@ -6,7 +6,7 @@ function bindTerminalInput(term) {
     editor.setAttribute('autocomplete', 'off');
     editor.setAttribute('autocorrect', 'off');
     editor.setAttribute('spellcheck', 'false');
-    editor.setAttribute('aria-label', '终端输入');
+    editor.setAttribute('aria-label', ui.terminalInput);
 
     // Keep provisional text local. An empty compositionend cancels the edit.
     const preview = document.createElement('span');
@@ -114,16 +114,26 @@ function terminalTabs(post, icon, onCompose) {
     let control = false;
     let pendingFit = 0;
     const controls = [
-        ['Esc', '取消', '\x1b'], ['Ctrl', '控制键'], ['Tab', '制表符', '\t'],
-        ['keyboard_arrow_left', '向左', 'D'], ['keyboard_arrow_up', '向上', 'A'],
-        ['keyboard_arrow_down', '向下', 'B'], ['keyboard_arrow_right', '向右', 'C'],
-        ['keyboard_return', '回车', '\r'], ['keyboard', '显示键盘'],
-        ['edit', '撰写消息']
+        ['Esc', 'escape', '\x1b'], ['Ctrl', 'control'], ['Tab', 'tabKey', '\t'],
+        ['keyboard_arrow_left', 'left', 'D'], ['keyboard_arrow_up', 'up', 'A'],
+        ['keyboard_arrow_down', 'down', 'B'], ['keyboard_arrow_right', 'right', 'C'],
+        ['keyboard_return', 'enter', '\r'], ['keyboard', 'showKeyboard'],
+        ['edit', 'compose']
     ];
 
-    keyboard.innerHTML = controls.map(([label, title], index) =>
-        `<button type="button" data-index="${index}" aria-label="${title}">${index < 3 ? label : icon(label, 23)}</button>`
+    keyboard.innerHTML = controls.map(([label], index) =>
+        `<button type="button" data-index="${index}">${index < 3 ? label : icon(label, 23)}</button>`
     ).join('');
+
+    function updateLanguage() {
+        document.querySelector('#terminal').setAttribute('aria-label', ui.terminal);
+        keyboard.setAttribute('aria-label', ui.terminalKeys);
+        controls.forEach(([, title], index) => keyboard.children[index].setAttribute('aria-label', ui[title]));
+        for (const tab of tabs.values()) {
+            if (tab.term.textarea) tab.term.textarea.setAttribute('aria-label', ui.terminalInput);
+        }
+    }
+    updateLanguage();
 
     function latchControl(value) {
         control = value;
@@ -217,7 +227,7 @@ function terminalTabs(post, icon, onCompose) {
         });
         const fit = new FitAddon.FitAddon();
         term.loadAddon(fit);
-        tab = {id, host, info, term, fit, screen, state: 'new', message: '', generation: 0};
+        tab = {id, host, info, term, fit, screen, state: 'new', reason: '', message: '', generation: 0};
         tabs.set(id, tab);
         term.onData(text => input(tab, text));
         term.onBinary(text => input(tab, text, true));
@@ -251,6 +261,7 @@ function terminalTabs(post, icon, onCompose) {
         if (tab.state === 'live' || tab.state === 'attaching') return;
         tab.generation++;
         tab.state = 'attaching';
+        tab.reason = '';
         tab.message = '';
         if (tab === active) tab.fit.fit();
         const {cols, rows} = tab.term;
@@ -282,10 +293,11 @@ function terminalTabs(post, icon, onCompose) {
         });
     }
 
-    function end(tab, message) {
+    function end(tab, reason, message = '') {
         tab.generation++;
         tab.term.options.disableStdin = true;
         tab.state = 'ended';
+        tab.reason = reason;
         tab.message = message;
         if (tab === active) tab.term.blur();
     }
@@ -323,5 +335,5 @@ function terminalTabs(post, icon, onCompose) {
         if (enter) input(active, '\r');
     }
 
-    return {tabs, open, show, attach, attached, data, end, close, preview, setFontSize, fitActive, paste};
+    return {tabs, open, show, attach, attached, data, end, close, preview, setFontSize, fitActive, paste, updateLanguage};
 }

@@ -17,14 +17,17 @@ internal fun fingerprint(key: ByteArray): String {
     return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(hash)
 }
 
-internal data class Prompt(val label: String, val echo: Boolean = false)
+internal data class Prompt(val label: String = "", val echo: Boolean = false)
 
 internal data class Challenge(
-    val heading: String,
+    val kind: Kind,
     val details: String = "",
     val prompts: List<Prompt> = emptyList(),
-    val fingerprint: String? = null
-)
+    val fingerprint: String? = null,
+    val algorithm: String = ""
+) {
+    enum class Kind { HOST_KEY, INTERACTIVE, PASSWORD, PASSPHRASE }
+}
 
 /** A fresh callback object belongs to one SSH handshake, including any partial successes. */
 internal class SshAuth(
@@ -61,14 +64,14 @@ internal class SshAuth(
         } catch (_: JSchException) {
             return NOT_INCLUDED
         }
-        ask(Challenge("确认主机指纹", "首次连接，请向服务器管理员核对 $algorithm 指纹。", fingerprint = candidate))
+        ask(Challenge(Challenge.Kind.HOST_KEY, fingerprint = candidate, algorithm = algorithm))
         if (!pins.remember(host.endpoint, candidate)) return CHANGED
         accepted = candidate
         return OK
     }
 
     private fun ask(challenge: Challenge): Array<String> {
-        require(++rounds <= 20) { "SSH 验证请求过多，请检查服务器的认证设置" }
+        validate(++rounds <= 20, "tooManyChallenges")
         val answers = interaction.request(challenge)
         if (answers == null || answers.size != challenge.prompts.size) throw CancellationException()
         return answers
@@ -77,7 +80,7 @@ internal class SshAuth(
     override fun promptKeyboardInteractive(
         destination: String, name: String, instruction: String, prompts: Array<String>, echo: BooleanArray
     ): Array<String> {
-        require(prompts.size <= 16 && prompts.size == echo.size) { "服务器发送了无效的 SSH 验证请求" }
+        validate(prompts.size <= 16 && prompts.size == echo.size, "invalidChallenge")
         val description = "$name\n$instruction".trim().take(8192)
         if (prompts.isEmpty()) {
             // Acknowledge information-only rounds immediately while the user approves a push.
@@ -85,18 +88,18 @@ internal class SshAuth(
             return emptyArray()
         }
         val fields = prompts.mapIndexed { index, text -> Prompt(text.take(4096), echo[index]) }
-        return ask(Challenge("SSH 交互验证", description, fields))
+        return ask(Challenge(Challenge.Kind.INTERACTIVE, description, fields))
     }
 
     override fun promptPassword(message: String): Boolean {
-        password = ask(Challenge("SSH 密码", prompts = listOf(Prompt("登录密码")))).single()
+        password = ask(Challenge(Challenge.Kind.PASSWORD, prompts = listOf(Prompt()))).single()
         return true
     }
 
     override fun getPassword() = password.also { password = null }
 
     override fun promptPassphrase(message: String): Boolean {
-        passphrase = ask(Challenge("解锁私钥", prompts = listOf(Prompt("私钥口令")))).single()
+        passphrase = ask(Challenge(Challenge.Kind.PASSPHRASE, prompts = listOf(Prompt()))).single()
         return true
     }
 

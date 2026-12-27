@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=3, viewport-fit=cover, interactive-widget=resizes-content">
@@ -13,19 +13,20 @@
     <header id="bar"></header>
     <main id="content" tabindex="-1">
         <section class="webview-update">
-            <h1>请更新系统 WebView</h1>
-            <p>当前 WebView 版本过旧，无法打开 Herdr Pocket 终端。</p>
-            <p>请在应用商店更新 Android System WebView。部分 Android 9 设备需要更新 Chrome。</p>
-            <p>如果商店里没有可用更新，请前往手机设置检查系统更新。更新后重新打开 Herdr Pocket。</p>
+            <h1 data-text="webviewTitle">Update Android System WebView</h1>
+            <p data-text="webviewOld"></p>
+            <p data-text="webviewStore"></p>
+            <p data-text="webviewSystem"></p>
         </section>
     </main>
-    <section id="terminal" hidden aria-label="终端">
+    <section id="terminal" hidden>
         <div id="screens"></div>
         <div id="term-state" hidden></div>
-        <div id="term-keys" role="toolbar" aria-label="终端快捷键"></div>
+        <div id="term-keys" role="toolbar"></div>
     </section>
     <div id="layer" hidden></div>
     <div id="snack" role="status" hidden></div>
+    <script src="language.js"></script>
     <script src="vendor/xterm.js"></script>
     <script src="vendor/addon-fit.js"></script>
     <script src="terminal.js"></script>

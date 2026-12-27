@@ -24,7 +24,7 @@
         key: id => model.keys.find(key => key.id === id),
         connection(id) {
             if (!connections.has(id)) {
-                connections.set(id, {phase: 'offline', message: '', notice: '', version: '', terminals: []});
+                connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: []});
             }
             return connections.get(id);
         }
@@ -43,7 +43,7 @@
     }
 
     const terminal = terminalTabs(post, icon, () => {
-        sheet('compose', '撰写消息', views.compose(), page.tab);
+        sheet('compose', ui.compose, views.compose(), page.tab);
         $('#compose').focus();
     });
     const {tabs} = terminal;
@@ -87,7 +87,7 @@
 
     function confirmAction(title, message, label, callback) {
         sheet('confirm', title, `<div class="inset"><p>${esc(message)}</p><div class="actions">
-            ${views.button('dismiss', '取消')}${views.button('confirm', label, '', 'primary destructive')}</div></div>`);
+            ${views.button('dismiss', ui.cancel)}${views.button('confirm', label, '', 'primary destructive')}</div></div>`);
         modal.callback = callback;
     }
 
@@ -100,11 +100,11 @@
         if (live) return;
         const waiting = state.phase === 'connecting';
         const retry = tab.state === 'ended' && !waiting;
-        const label = waiting ? (state.notice || state.message) :
-            tab.message || state.message || '正在打开终端…';
+        const label = waiting ? (state.notice || ui[state.reason]) :
+            tab.message || ui[tab.reason] || ui[state.reason] || ui.terminalOpening;
         termState.innerHTML = `<span class="spacer wrap">${esc(label)}</span>` +
-            (retry ? views.button('retry', '重新连接', tab.id) : '') +
-            (waiting ? views.button('disconnect', '取消', tab.host) : '');
+            (retry ? views.button('retry', ui.reconnect, tab.id) : '') +
+            (waiting ? views.button('disconnect', ui.cancel, tab.host) : '');
     }
 
     function valid(target) {
@@ -190,14 +190,14 @@
         const first = $('#content [data-act="terminal"], #content [data-act="host"]');
         if (!forceAdd && first) return first.click();
         const draft = parseDestination(query);
-        if (!draft && query) return toast('请输入有效的 SSH 地址，例如 user@host:22');
+        if (!draft && query) return toast(ui.invalidDestination);
         navigate({kind: 'edit', draft: draft || {}}, true);
     }
 
     function connect(id) {
         const state = model.connection(id);
         if (state.phase !== 'offline') return;
-        Object.assign(state, {phase: 'connecting', message: '正在连接 SSH…', notice: '', version: '', loading: true});
+        Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '', loading: true});
         post('connect', {id});
         refreshView();
     }
@@ -212,7 +212,7 @@
 
     function openTerminal(id, info) {
         const state = model.connection(id);
-        if (!info || state.phase !== 'online') return toast('会话已更新，请刷新后重试');
+        if (!info || state.phase !== 'online') return toast(ui.sessionChanged);
         const tab = terminal.open(id, info);
         navigate({kind: 'terminal', tab: tab.id}, ['tabs', 'search', 'terminal'].includes(page.kind));
         terminal.attach(tab);
@@ -290,22 +290,22 @@
         const host = hostForm();
         const fields = form.elements;
         const address = host.address.trim();
-        if (!address) return fieldError(fields.address, '请填写主机名或 IP 地址');
+        if (!address) return fieldError(fields.address, ui.addressRequired);
         if (/[\s/?#\\@]/.test(address) || address.split(':').length === 2) {
-            return fieldError(fields.address, '请单独填写主机名或 IP 地址，端口填在右侧');
+            return fieldError(fields.address, ui.invalidAddress);
         }
         if (!/^\d+$/.test(host.port) || Number(host.port) < 1 || Number(host.port) > 65535) {
-            return fieldError(fields.port, '端口需要在 1 到 65535 之间');
+            return fieldError(fields.port, ui.invalidPort);
         }
         if (!host.user.trim() || /\s/.test(host.user.trim())) {
-            return fieldError(fields.user, '请填写有效的 SSH 用户名');
+            return fieldError(fields.user, ui.invalidUser);
         }
-        if (host.mode === 'key' && !host.key) return sheet('newKey', '添加 SSH 密钥', views.newKey());
+        if (host.mode === 'key' && !host.key) return sheet('newKey', ui.addSshKey, views.newKey());
         if (host.executable.trim() && !/^(\/([a-zA-Z0-9_.+-]+\/)*)?(hc|herdr-core)$/.test(host.executable.trim())) {
-            return fieldError(fields.executable, '请输入 hc、herdr-core 或它们的绝对路径');
+            return fieldError(fields.executable, ui.invalidExecutable);
         }
         if (host.session.trim() && !/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/.test(host.session.trim())) {
-            return fieldError(fields.session, '实例名仅支持字母、数字、下划线或短横线，开头不能是短横线');
+            return fieldError(fields.session, ui.invalidSession);
         }
         clearFieldError(form);
         host.port = Number(host.port);
@@ -318,7 +318,7 @@
             choice.classList.toggle('active', choice === button);
             choice.setAttribute('aria-pressed', String(choice === button));
             choice.innerHTML = (choice === button ? icon('check', 17) : '') +
-                {password: '密码', key: '私钥', interactive: '交互验证'}[choice.dataset.id];
+                {password: ui.password, key: ui.privateKey, interactive: ui.interactive}[choice.dataset.id];
         }
         $('#key-input').hidden = button.dataset.id !== 'key';
     }
@@ -331,16 +331,17 @@
     function newKey(op) {
         if (keyBusy) return;
         const name = $('#layer input[name="label"]').value.trim();
-        const label = name || (op === 'generate' ? 'Ed25519' : 'SSH 密钥') + ' ' + (model.keys.length + 1);
+        const format = op === 'generate' ? ui.generatedKeyName : ui.importedKeyName;
+        const label = name || formatText(format, {number: model.keys.length + 1});
         keyBusy = true;
         post(op, {label});
     }
 
     function showPin(id) {
         const host = model.host(id);
-        sheet('pin', '主机指纹', `<div class="inset stack"><p>${esc(profileAddress(host))}</p>
+        sheet('pin', ui.fingerprint, `<div class="inset stack"><p>${esc(profileAddress(host))}</p>
             <pre class="mono-box wrap">${esc(host.fingerprint)}</pre><div class="form-actions">
-            ${views.button('forget', '移除指纹', id, 'text-button danger')}${views.button('dismiss', '完成', '', 'primary')}
+            ${views.button('forget', ui.removeFingerprint, id, 'text-button danger')}${views.button('dismiss', ui.done, '', 'primary')}
             </div></div>`, id);
     }
 
@@ -363,7 +364,7 @@
                 dismiss();
                 return callback();
             }
-            case 'menu': return sheet('menu', '更多选项', views.menu(page));
+            case 'menu': return sheet('menu', ui.more, views.menu(page));
             case 'hostMenu': {
                 const host = model.host(id);
                 if (host) sheet('hostMenu', hostTitle(host), views.hostMenu(host), id);
@@ -402,27 +403,27 @@
                     if (state.phase === 'online') post('refresh', {id: key});
                 }
                 return;
-            case 'remove': return confirmAction('删除主机', '要删除「' + hostTitle(model.host(id)) +
-                '」并关闭它的本地标签页吗？', '删除', () => post('remove', {id}));
+            case 'remove': return confirmAction(ui.deleteHost,
+                formatText(ui.deleteHostHint, {name: hostTitle(model.host(id))}), ui.deleteAction, () => post('remove', {id}));
             case 'pin': return showPin(id);
-            case 'forget': return confirmAction('移除已信任的指纹', '请先向管理员核实指纹变化。此操作将断开该地址的连接，下次登录需要重新核对。',
-                '移除', () => post('forget', {id}));
-            case 'addKey': return sheet('newKey', '添加 SSH 密钥', views.newKey());
+            case 'forget': return confirmAction(ui.forgetFingerprintTitle, ui.forgetFingerprintHint,
+                ui.removeAction, () => post('forget', {id}));
+            case 'addKey': return sheet('newKey', ui.addSshKey, views.newKey());
             case 'generate':
             case 'pasteKey':
             case 'chooseKey': return newKey(act);
             case 'keyInfo': return keyInfo(id);
             case 'copyKey': return post('copyKey', {id});
-            case 'deleteKey': return confirmAction('删除密钥', '从本机永久删除「' + model.key(id).name +
-                '」？请确认你仍有其他登录方式。', '删除', () => post('deleteKey', {id}));
-            case 'create': return sheet('create', '新建终端', views.newTerminal(), id);
+            case 'deleteKey': return confirmAction(ui.deleteKey,
+                formatText(ui.deleteKeyHint, {name: model.key(id).name}), ui.deleteAction, () => post('deleteKey', {id}));
+            case 'create': return sheet('create', ui.newTerminal, views.newTerminal(), id);
             case 'terminal': {
                 const info = model.connection(id).terminals.find(item => item.address === address);
                 return openTerminal(id, info);
             }
             case 'switch': return switchTab(id);
             case 'closeTab': return closeTab(id);
-            case 'closeAll': return confirmAction('关闭所有终端标签页', '远端程序会继续运行。', '全部关闭', () => {
+            case 'closeAll': return confirmAction(ui.closeAllTabs, ui.closeAllHint, ui.closeAll, () => {
                 for (const tab of tabs.values()) terminal.close(tab);
                 model.selectedTab = '';
                 refreshView();
@@ -431,13 +432,15 @@
             case 'paste':
             case 'submitText': {
                 const tab = tabs.get(modal.id);
-                if (!tab || tab.state !== 'live' || page.tab !== modal.id) return toast('终端已断开，请先重新连接');
+                if (!tab || tab.state !== 'live' || page.tab !== modal.id) return toast(ui.terminalClosed);
                 const text = $('#compose').value;
-                if (!text) return toast('请输入文本');
+                if (!text) return toast(ui.enterText);
                 dismiss();
                 terminal.paste(text, act === 'submitText');
                 return;
             }
+            case 'language':
+                return post('language', {id});
             case 'theme':
                 model.theme = id;
                 localStorage.setItem('theme', id);
@@ -471,12 +474,12 @@
         if (form.id === 'host-form') return saveHost(true);
         if (form.id === 'search-form') return runSearch();
         if (form.id === 'create-form') {
-            if (model.connection(modal.id).phase !== 'online') return toast('请先重新连接主机');
+            if (model.connection(modal.id).phase !== 'online') return toast(ui.reconnectHost);
             const data = Object.fromEntries(new FormData(form));
             const name = data.name.trim();
             if (name && (!/^[a-z0-9][a-z0-9._-]{0,31}$/.test(name) || /^t[0-9][0-9a-z]*$/.test(name))) {
                 return fieldError(form.elements.namedItem('name'),
-                    '请用小写字母或数字开头，最多 32 个字符，避免使用 t7 这样的终端编号');
+                    ui.invalidTerminalName);
             }
             form.querySelector('[type="submit"]').disabled = true;
             post('create', {id: modal.id, name, cwd: data.cwd.trim(), line: data.line.trim()});
@@ -509,7 +512,7 @@
                 if (action === 'saveConnect') visitHost(id);
                 else {
                     refreshView();
-                    toast('主机已保存');
+                    toast(ui.hostSaved);
                 }
                 return;
             }
@@ -520,11 +523,11 @@
                 connections.delete(id);
                 if (!valid(page)) home();
                 else refreshView();
-                toast('已删除主机');
+                toast(ui.hostDeleted);
                 return;
             case 'forget':
                 refreshView();
-                return toast('已移除主机指纹');
+                return toast(ui.fingerprintRemoved);
             case 'keyAdded':
                 keyBusy = false;
                 if (page.kind === 'edit') $('#key-input').innerHTML = views.keyInput(id);
@@ -533,7 +536,7 @@
             case 'deleteKey':
                 if (page.kind === 'edit') $('#key-input').innerHTML = views.keyInput('');
                 if (page.kind === 'keys') render();
-                return toast('已删除密钥');
+                return toast(ui.keyDeleted);
         }
     }
 
@@ -544,13 +547,13 @@
         if (event.tab && (!tab || tab.host !== id)) return;
         switch (event.type) {
             case 'phase':
-                state.message = event.message;
+                state.reason = event.reason;
                 break;
             case 'notice':
                 state.notice = event.message;
                 break;
             case 'connected':
-                Object.assign(state, {phase: 'online', version: event.version, message: '', notice: ''});
+                Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: ''});
                 post('init');
                 break;
             case 'list': {
@@ -563,7 +566,7 @@
                     if (info) item.info = info;
                     if (item.id === state.resume) {
                         if (info) terminal.attach(item);
-                        else item.message = '远端会话已结束';
+                        else terminal.end(item, 'terminalEnded');
                     }
                 }
                 state.resume = '';
@@ -576,7 +579,7 @@
                     dismiss();
                     return openTerminal(id, info);
                 }
-                toast('已创建终端 ' + terminalTitle(info));
+                toast(formatText(ui.terminalCreated, {name: terminalTitle(info)}));
                 break;
             }
             case 'attached':
@@ -585,22 +588,22 @@
             case 'data':
                 return terminal.data(tab, event.base64);
             case 'ended':
-                terminal.end(tab, '远端会话已结束');
+                terminal.end(tab, 'terminalEnded');
                 post('refresh', {id});
                 break;
             case 'error':
                 if (event.method === 'terminal.list') state.loading = false;
-                if (tab) terminal.end(tab, event.message || '无法打开会话');
+                if (tab) terminal.end(tab, event.reason || 'terminalUnavailable', event.message);
                 if (event.method === 'terminal.run' && $('#create-form')) {
                     $('#create-form [type="submit"]').disabled = false;
                 }
-                toast(event.message || '操作失败，请重试');
+                toast(event.message || ui[event.reason] || ui.tryAgain);
                 break;
             case 'disconnected':
-                Object.assign(state, {phase: 'offline', version: '', message: event.message, notice: '',
+                Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
                     terminals: [], loading: false, resume: ''});
                 for (const item of tabs.values()) {
-                    if (item.host === id) terminal.end(item, event.message || '连接已断开');
+                    if (item.host === id) terminal.end(item, event.reason || 'disconnected');
                 }
                 if (modal && modal.kind === 'create' && modal.id === id) dismiss();
                 post('init');
@@ -611,6 +614,13 @@
 
     window.pocketEvent = event => {
         switch (event.type) {
+            case 'language':
+                readLanguage();
+                terminal.updateLanguage();
+                snack.hidden = true;
+                if (page.kind === 'settings') render(true);
+                else refreshView();
+                return;
             case 'snapshot': return snapshot(event);
             case 'host': return onHost(event.id, event.event);
             case 'system':
@@ -622,10 +632,10 @@
             case 'keyCancelled':
                 keyBusy = false;
                 return;
-            case 'copied': return toast('公钥已复制');
+            case 'copied': return toast(ui.keyCopied);
             case 'error':
                 keyBusy = saving = false;
-                return toast(event.message);
+                return toast(ui[event.reason] || ui.tryAgain);
         }
     };
 

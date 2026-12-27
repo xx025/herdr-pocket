@@ -23,7 +23,7 @@ internal object Identities {
     }
 
     fun describe(label: String, data: ByteArray): JSONObject {
-        require(data.size in 1..LIMIT) { "请选择不超过 128 KB 的 SSH 私钥文件" }
+        validate(data.size in 1..LIMIT, "invalidKeySize")
         val copy = data.copyOf()
         val pair = try {
             KeyPair.load(JSch(), copy, null) ?: throw JSchException("invalid privatekey")

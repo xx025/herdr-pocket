@@ -34,9 +34,9 @@ internal class Connection(
             transport.login(vault.privateKey(host))
             signedIn = true
             if (closed.get()) return
-            emit(json("type" to "phase", "message" to "正在连接 Herdr Core…"))
+            emit(json("type" to "phase", "reason" to "connectingCore"))
             timer.schedule({
-                if (!ready) fail("Herdr Core 握手超时，请检查远端 hc 的安装路径")
+                if (!ready) fail("coreHandshakeTimeout")
             }, 20, TimeUnit.SECONDS)
             core = transport.openCore(::receive)
             val version = core.handshake()
@@ -44,7 +44,7 @@ internal class Connection(
             ready = true
             emit(json("type" to "connected", "version" to version))
             timer.scheduleWithFixedDelay({
-                if (core.requestExpired()) fail("Herdr Core 响应超时，请重新连接")
+                if (core.requestExpired()) fail("coreTimeout")
             }, 10, 10, TimeUnit.SECONDS)
             while (!closed.get()) core.readFrame()
         } catch (_: CancellationException) {
@@ -52,7 +52,7 @@ internal class Connection(
         } catch (e: Exception) {
             fail(explain(e))
         } catch (_: LinkageError) {
-            fail("当前设备无法加载 SSH 算法")
+            fail("sshUnavailable")
         }
     }
 
@@ -87,9 +87,9 @@ internal class Connection(
                 try {
                     dispatch(data)
                 } catch (_: IllegalArgumentException) {
-                    emit(json("type" to "error", "message" to "输入格式有误，请重试"))
+                    emit(json("type" to "error", "reason" to "invalidInput"))
                 } catch (_: Exception) {
-                    fail("SSH 写入失败，请重新连接")
+                    fail("sshWriteFailed")
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -121,25 +121,25 @@ internal class Connection(
         val cause = e.cause ?: e
         val message = e.message.orEmpty()
         return when {
-            e is JSchChangedHostKeyException ->
-                "主机指纹已变化，连接已停止。请向管理员核实后，在主机设置中移除旧指纹。"
-            cause is SocketTimeoutException -> "连接或登录已超时，请重试"
-            cause is ConnectException || cause is NoRouteToHostException -> "无法连接 SSH，请检查地址、端口与网络"
-            cause is UnknownHostException -> "找不到这台主机，请检查域名或 VPN"
-            ready -> "SSH 连接已断开。重新连接即可查看远端会话。"
-            signedIn && transport.exitCode == 127 -> "SSH 已登录，服务器上找不到 hc。请在高级设置中指定 Herdr Core 路径。"
-            signedIn -> "SSH 已登录，Herdr Core 未响应。请检查远端 hc connect 和会话名。"
-            "Auth fail" in message || "Too many authentication" in message -> "SSH 验证失败，请检查用户名、私钥或验证码"
-            "privatekey" in message || "passphrase" in message -> "无法读取私钥，请检查文件和口令"
-            "Algorithm negotiation" in message -> "与服务器没有兼容的 SSH 算法"
-            e is IllegalStateException || e is IllegalArgumentException -> message.ifEmpty { "连接设置有误" }
-            else -> "SSH 连接未完成，请检查主机设置后重试"
+            e is JSchChangedHostKeyException -> "hostKeyChanged"
+            e is UserError -> e.key
+            cause is UserError -> cause.key
+            cause is SocketTimeoutException -> "loginTimeout"
+            cause is ConnectException || cause is NoRouteToHostException -> "sshUnreachable"
+            cause is UnknownHostException -> "unknownHost"
+            ready -> "sshDisconnected"
+            signedIn && transport.exitCode == 127 -> "coreNotFound"
+            signedIn -> "coreUnavailable"
+            "Auth fail" in message || "Too many authentication" in message -> "authFailed"
+            "privatekey" in message || "passphrase" in message -> "invalidPrivateKey"
+            "Algorithm negotiation" in message -> "sshIncompatible"
+            else -> "connectionFailed"
         }
     }
 
-    private fun fail(message: String) {
+    private fun fail(reason: String) {
         if (closed.compareAndSet(false, true)) {
-            emit(json("type" to "disconnected", "message" to message))
+            emit(json("type" to "disconnected", "reason" to reason))
             cleanup()
         }
     }
