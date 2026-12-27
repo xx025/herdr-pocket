@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=3, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="color-scheme" content="light dark">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>Herdr Pocket</title>
+    <link rel="stylesheet" href="vendor/xterm.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header id="bar"></header>
+    <main id="content" tabindex="-1"></main>
+    <section id="terminal" hidden aria-label="终端">
+        <div id="screens"></div>
+        <div id="term-state" hidden></div>
+        <div id="term-keys" role="toolbar" aria-label="终端快捷键"></div>
+    </section>
+    <div id="layer" hidden></div>
+    <div id="snack" role="status" hidden></div>
+    <script src="vendor/xterm.js"></script>
+    <script src="vendor/addon-fit.js"></script>
+    <script src="terminal.js"></script>
+    <script src="views.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

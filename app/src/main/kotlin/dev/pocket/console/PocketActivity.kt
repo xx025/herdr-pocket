@@ -1,0 +1,423 @@
+package dev.pocket.console
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import com.jcraft.jsch.JSchException
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+
+class PocketActivity : Activity() {
+    private val main = Handler(Looper.getMainLooper())
+    private val control = Executors.newSingleThreadExecutor()
+    private val network = Executors.newCachedThreadPool()
+    private class Active(val owner: String, val connection: Connection)
+    private val sessions = ConcurrentHashMap<String, Active>()
+    private lateinit var dialogs: LoginDialogs
+    private lateinit var vault: Vault
+    private lateinit var web: WebView
+    private lateinit var frame: FrameLayout
+    private var fileLabel: String? = null
+    private var pasteDialog: AlertDialog? = null
+    @Volatile private var stopped = false
+    private var dark = false
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        vault = Vault(applicationContext)
+        dialogs = LoginDialogs(this) { dark }
+        frame = FrameLayout(this)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+        web = WebView(this)
+        frame.addView(web, FrameLayout.LayoutParams(-1, -1))
+        setContentView(frame)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            frame.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        setBars(isNight())
+        web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        web.overScrollMode = View.OVER_SCROLL_NEVER
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            blockNetworkLoads = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+        }
+        web.webViewClient = LocalAssets()
+        web.addJavascriptInterface(Bridge(), "Pocket")
+        web.loadUrl(ORIGIN + "index.html")
+    }
+
+    /** Reject navigations and resolve the app UI exclusively from packaged files. */
+    private inner class LocalAssets : WebViewClient() {
+        private val pathPattern = Regex("""/(vendor/)?[A-Za-z0-9_-]+\.(html|css|js|ttf|txt|md)""")
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val uri = request.url
+            val path = uri.path.orEmpty()
+            if (uri.toString().startsWith(ORIGIN) && pathPattern.matches(path)) {
+                val type = when (path.substringAfterLast('.')) {
+                    "html" -> "text/html"
+                    "js" -> "application/javascript"
+                    "css" -> "text/css"
+                    "ttf" -> "font/ttf"
+                    else -> "text/plain"
+                }
+                try {
+                    val file = assets.open(path.drop(1))
+                    return WebResourceResponse(type, if (type == "font/ttf") null else "UTF-8", file)
+                } catch (_: IOException) {
+                    // A missing local asset must never fall back to a network load.
+                }
+            }
+            return WebResourceResponse("text/plain", "UTF-8", 404, "Not found", null, ByteArrayInputStream(ByteArray(0)))
+        }
+    }
+
+    private fun isNight() =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    @Suppress("DEPRECATION")
+    private fun setBars(night: Boolean) {
+        dark = night
+        val color = Color.parseColor(if (night) "#202124" else "#FFFFFF")
+        frame.setBackgroundColor(color)
+        web.setBackgroundColor(color)
+        window.statusBarColor = color
+        window.navigationBarColor = color
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
+        } else {
+            frame.systemUiVisibility = if (night) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+
+    override fun onConfigurationChanged(configuration: Configuration) {
+        super.onConfigurationChanged(configuration)
+        send(json("type" to "system", "night" to isNight()))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        send(json("type" to "resume"))
+    }
+
+    @Deprecated("WebView navigation handles back on supported versions")
+    override fun onBackPressed() {
+        web.evaluateJavascript("window.pocketBack && window.pocketBack()") { handled ->
+            if (handled != "true") moveTaskToBack(true)
+        }
+    }
+
+    override fun onDestroy() {
+        stopped = true
+        dialogs.close()
+        pasteDialog?.dismiss()
+        control.shutdownNow()
+        sessions.values.forEach { network.execute(it.connection::close) }
+        sessions.clear()
+        network.shutdown()
+        web.removeJavascriptInterface("Pocket")
+        frame.removeView(web)
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private fun send(event: JSONObject) {
+        main.post { deliver(event) }
+    }
+
+    private fun deliver(event: JSONObject) {
+        if (stopped) return
+        val payload = event.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+        web.evaluateJavascript("window.pocketEvent && window.pocketEvent($payload)", null)
+    }
+
+    private fun hostEvent(id: String, event: JSONObject) =
+        json("type" to "host", "id" to id, "event" to event)
+
+    private fun fromHost(id: String, owner: String, event: JSONObject) {
+        main.post {
+            val active = sessions[id]
+            if (stopped || active == null || active.owner != owner) return@post
+            if (event.text("type") == "disconnected") {
+                sessions.remove(id, active)
+                dialogs.cancel(owner)
+            }
+            deliver(hostEvent(id, event))
+        }
+    }
+
+    private fun snapshot(action: String, id: String = "") {
+        send(json("type" to "snapshot", "action" to action, "id" to id,
+            "data" to vault.snapshot(), "night" to isNight()))
+    }
+
+    private fun problem(message: String) = send(json("type" to "error", "message" to message))
+
+    private fun onControl(job: () -> Unit) {
+        if (stopped) return
+        try {
+            control.execute {
+                try {
+                    if (!stopped) job()
+                } catch (e: IllegalArgumentException) {
+                    problem(e.message ?: "请检查输入")
+                } catch (e: IllegalStateException) {
+                    problem(e.message ?: "请检查设备存储")
+                } catch (_: JSchException) {
+                    problem("无法使用该密钥，请选择受支持的 SSH 私钥文件")
+                } catch (_: Exception) {
+                    problem("操作失败，请检查设备存储和连接设置")
+                } catch (_: LinkageError) {
+                    problem("当前设备无法加载所需组件")
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // The activity has already closed.
+        }
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface fun post(message: String) {
+            if (message.length <= 1024 * 1024) onControl { handle(JSONObject(message)) }
+        }
+    }
+
+    private fun handle(data: JSONObject) {
+        val id = data.text("id")
+        val label = data.text("label").trim()
+        when (data.text("op")) {
+            "init" -> snapshot("init")
+            "theme" -> main.post { if (!stopped) setBars(data.optBoolean("dark")) }
+            "save" -> {
+                val host = Host(data.getJSONObject("host"))
+                vault.saveHost(host)
+                disconnect(host.id)
+                snapshot(if (data.optBoolean("connect")) "saveConnect" else "save", host.id)
+            }
+            "remove" -> {
+                vault.deleteHost(id)
+                disconnect(id)
+                snapshot("remove", id)
+            }
+            "forget" -> {
+                val target = vault.host(id)
+                sessions.values.filter { it.connection.host.endpoint == target.endpoint }
+                    .forEach { disconnect(it.connection.host.id) }
+                vault.forgetPin(target)
+                snapshot("forget", id)
+            }
+            "connect" -> connect(id)
+            "disconnect" -> disconnect(id)
+            "generate" -> saveKey(label, Identities.generate())
+            "chooseKey" -> main.post { if (!stopped) chooseKey(label) }
+            "pasteKey" -> main.post { if (!stopped) pasteKey(label) }
+            "deleteKey" -> {
+                vault.deleteKey(id)
+                snapshot("deleteKey", id)
+            }
+            "copyKey" -> {
+                val key = vault.publicKey(id)
+                main.post {
+                    if (!stopped) {
+                        getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("SSH 公钥", key))
+                        send(json("type" to "copied"))
+                    }
+                }
+            }
+            "keyboard" -> main.post {
+                if (!stopped) {
+                    web.requestFocus()
+                    getSystemService(InputMethodManager::class.java).showSoftInput(web, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+            else -> sessions[id]?.connection?.command(data)
+        }
+    }
+
+    private fun connect(id: String) {
+        disconnect(id, notify = false)
+        val owner = UUID.randomUUID().toString()
+        val connection = try {
+            val host = vault.host(id)
+            val interaction = object : SshAuth.Interaction {
+                override fun request(challenge: Challenge): Array<String>? {
+                    val answer = dialogs.ask(owner, host, challenge) { sessions[id]?.owner == owner }
+                    if (answer != null) {
+                        fromHost(id, owner, json("type" to "phase", "message" to "等待服务器验证…"))
+                    }
+                    return answer
+                }
+
+                override fun notice(message: String) {
+                    fromHost(id, owner, json("type" to "notice", "message" to message.take(4096)))
+                }
+            }
+            Connection(host, vault, interaction) { fromHost(id, owner, it) }
+        } catch (_: Exception) {
+            send(hostEvent(id, json("type" to "disconnected", "message" to "无法读取登录设置，请编辑主机后重试")))
+            return
+        }
+        val active = Active(owner, connection)
+        sessions[id] = active
+        try {
+            if (stopped) throw RejectedExecutionException()
+            network.execute(connection::run)
+        } catch (_: RejectedExecutionException) {
+            sessions.remove(id, active)
+            connection.close()
+        }
+    }
+
+    private fun disconnect(id: String, notify: Boolean = true) {
+        val old = sessions.remove(id) ?: return
+        main.post {
+            dialogs.cancel(old.owner)
+            if (notify && sessions[id] == null) {
+                deliver(hostEvent(id, json("type" to "disconnected", "message" to "")))
+            }
+        }
+        network.execute(old.connection::close)
+    }
+
+    private fun saveKey(label: String, data: ByteArray) {
+        snapshot("keyAdded", vault.addKey(label, data))
+    }
+
+    private fun chooseKey(label: String) {
+        fileLabel = label
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        try {
+            startActivityForResult(intent, OPEN_KEY)
+        } catch (_: ActivityNotFoundException) {
+            fileLabel = null
+            problem("无法打开文件选择器，请用粘贴私钥导入")
+        }
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request != OPEN_KEY) return
+        val label = fileLabel
+        fileLabel = null
+        val uri = data?.data
+        if (result != RESULT_OK || uri == null || label == null) {
+            send(json("type" to "keyCancelled"))
+            return
+        }
+        if (uri.scheme != "content") {
+            problem("请选择本机私钥文件")
+            return
+        }
+        onControl {
+            val bytes = ByteArray(Identities.LIMIT + 1)
+            try {
+                var total = 0
+                val stream = requireNotNull(contentResolver.openInputStream(uri)) { "无法打开私钥文件" }
+                stream.use {
+                    while (total < bytes.size) {
+                        val count = it.read(bytes, total, bytes.size - total)
+                        if (count <= 0) break
+                        total += count
+                    }
+                }
+                require(total <= Identities.LIMIT) { "私钥文件过大" }
+                saveKey(label, bytes.copyOf(total))
+            } finally {
+                bytes.fill(0)
+            }
+        }
+    }
+
+    private fun pasteKey(label: String) {
+        val input = EditText(this).apply {
+            hint = "粘贴完整的 OpenSSH 或 PEM 私钥"
+            setSingleLine(false)
+            minLines = 3
+            maxLines = 5
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        val margin = (resources.displayMetrics.density * 22).toInt()
+        val container = FrameLayout(this).apply {
+            setPadding(margin, margin, margin, 0)
+            addView(input, FrameLayout.LayoutParams(-1, -2))
+        }
+        var submitted = false
+        val dialog = AlertDialog.Builder(this).setTitle("导入 SSH 私钥")
+            .setView(container)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("导入") { _, _ ->
+                submitted = true
+                val key = (input.text.toString().trim() + "\n").toByteArray()
+                onControl { saveKey(label, key) }
+            }.create()
+        pasteDialog = dialog
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setOnDismissListener {
+            input.text.clear()
+            pasteDialog = null
+            if (!submitted) send(json("type" to "keyCancelled"))
+        }
+        dialog.show()
+    }
+
+    private companion object {
+        const val ORIGIN = "https://appassets.androidplatform.net/"
+        const val OPEN_KEY = 1
+    }
+}
