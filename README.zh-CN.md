@@ -12,14 +12,14 @@
   <a href="docs/images/demo-zh-CN.png">
     <picture>
       <source media="(max-width: 640px)" srcset="docs/images/session-zh-CN.png">
-      <img src="docs/images/demo-zh-CN.png" width="840" alt="在 Herdr Pocket 的 AI 编程会话里，Codex 用 Python 给小羊 Pip 写了一句欢迎语。点开图片可查看首页和三个会话标签页。">
+      <img src="docs/images/demo-zh-CN.png" width="840" alt="Herdr Pocket 终端里给小羊 Pip 写的 Python 欢迎语。点开图片可查看首页、远程工作区里的三个标签和置顶会话。">
     </picture>
   </a>
 </p>
 
-<p align="center"><sub>Pocket Lab 是远程终端里的演示程序。图中的示例回答由主机上的 Codex CLI 生成。</sub></p>
+<p align="center"><sub>远程终端里的演示程序 Pocket Lab 会上报自身状态，并展示主机上的 Codex CLI 此前生成的示例回答。</sub></p>
 
-Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上远程主机，查看 AI 的工作进度、补充需求，或在多个会话间切换。
+Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上主机，查看 AI 的工作进度、置顶常用会话，在远程工作区内切换标签。
 
 ## 安装与校验
 
