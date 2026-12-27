@@ -1,5 +1,92 @@
 'use strict';
 
+function bindTerminalInput(term) {
+    const editor = term.textarea;
+    editor.setAttribute('autocapitalize', 'off');
+    editor.setAttribute('autocomplete', 'off');
+    editor.setAttribute('autocorrect', 'off');
+    editor.setAttribute('spellcheck', 'false');
+    editor.setAttribute('aria-label', '终端输入');
+
+    // Keep provisional text local. An empty compositionend cancels the edit.
+    const preview = document.createElement('span');
+    preview.className = 'ime-preview';
+    preview.hidden = true;
+    term.element.appendChild(preview);
+
+    // Android sends keyCode 229 around IME edits, sometimes immediately before
+    // Enter. Let xterm handle real keys, but skip its deferred textarea diff.
+    let hardwareKey = false;
+    term.attachCustomKeyEventHandler(event => {
+        const ime = event.keyCode === 229 || event.isComposing || !preview.hidden;
+        if (event.type === 'keydown') hardwareKey = !ime;
+        if (event.type === 'keyup') hardwareKey = false;
+        return !ime;
+    });
+
+    function clearPreview() {
+        preview.hidden = true;
+        preview.textContent = '';
+    }
+
+    function composition(event) {
+        if (event.target !== editor) return;
+        event.stopPropagation();
+        if (event.type === 'compositionend') {
+            clearPreview();
+            if (event.data) term.input(event.data);
+            return;
+        }
+        preview.hidden = false;
+        preview.textContent = event.data;
+        preview.style.fontSize = term.options.fontSize + 'px';
+        preview.style.top = editor.style.top;
+        preview.style.lineHeight = editor.style.lineHeight;
+        const lastLeft = term.element.clientWidth - preview.offsetWidth;
+        preview.style.left = Math.max(0, Math.min(editor.offsetLeft, lastLeft)) + 'px';
+    }
+
+    for (const name of ['compositionstart', 'compositionupdate', 'compositionend']) {
+        term.element.addEventListener(name, composition, true);
+    }
+    editor.addEventListener('blur', () => {
+        hardwareKey = false;
+        clearPreview();
+    });
+
+    // The terminal already handles clipboard events, including bracketed paste.
+    editor.addEventListener('paste', event => {
+        if (event.clipboardData) event.preventDefault();
+    }, true);
+
+    term.element.addEventListener('input', event => {
+        if (event.target !== editor || hardwareKey) return;
+        event.stopPropagation();
+        if (!preview.hidden || event.isComposing) return;
+        const text = event.data || '';
+        switch (event.inputType) {
+            case 'insertText':
+            case 'insertReplacementText':
+                if (/[\r\n]/.test(text)) term.paste(text);
+                else if (text) term.input(text);
+                break;
+            case 'insertFromPaste':
+                if (text) term.paste(text);
+                break;
+            case 'deleteContentBackward':
+                term.input('\x7f');
+                break;
+            case 'deleteContentForward':
+                term.input('\x1b[3~');
+                break;
+            case 'insertLineBreak':
+            case 'insertParagraph':
+                term.input('\r');
+                break;
+        }
+    }, true);
+}
+
 function terminalTabs(post, icon, onCompose) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
@@ -137,12 +224,7 @@ function terminalTabs(post, icon, onCompose) {
         active.screen.classList.add('active');
         if (!tab.term.element) {
             tab.term.open(tab.screen);
-            const editor = tab.term.textarea;
-            editor.setAttribute('autocapitalize', 'off');
-            editor.setAttribute('autocomplete', 'off');
-            editor.setAttribute('autocorrect', 'off');
-            editor.setAttribute('spellcheck', 'false');
-            editor.setAttribute('aria-label', '终端输入');
+            bindTerminalInput(tab.term);
         }
         tab.fit.fit();
         if (tab.state === 'live') send(tab, 'focus', {active: true});

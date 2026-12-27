@@ -577,6 +577,18 @@ details[open] > summary { margin-bottom: 8px; }
 .screen { position: absolute; inset: 0; padding: 6px 4px 0 6px; visibility: hidden; pointer-events: none; }
 .screen.active { visibility: visible; pointer-events: auto; }
 .xterm { height: 100%; }
+.ime-preview {
+    position: absolute;
+    z-index: 6;
+    pointer-events: none;
+    white-space: pre;
+    max-width: 100%;
+    overflow: hidden;
+    background: #101318;
+    color: #e3e5ea;
+    text-decoration: underline;
+    font-family: monospace;
+}
 .xterm .xterm-viewport { background: #101318; }
 .xterm .xterm-viewport { scrollbar-width: none; }
 #term-keys {
