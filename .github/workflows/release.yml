@@ -194,7 +194,8 @@ jobs:
           fi
           test "$(gh api "$api/git/ref/tags/v$VERSION" --jq .object.sha)" = "$SOURCE"
           if jq -e .draft release.json; then
-            gh api -X PATCH "$endpoint" -F draft=false -f tag_name="v$VERSION" \
-              -f target_commitish="$SOURCE" --jq .html_url
+            # The verified tag already pins the commit. Updating target_commitish
+            # would require extra privileges when workflows changed after the build.
+            gh api -X PATCH "$endpoint" -F draft=false -f tag_name="v$VERSION" --jq .html_url
           fi
           gh api "$api/releases/tags/v$VERSION" --jq .id | grep -Fx "$RELEASE_ID"
