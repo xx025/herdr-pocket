@@ -118,6 +118,11 @@ function createViews(model, terminals) {
             <span class="tab-counter">${total > 99 ? ':)' : total}</span></button>`;
         switch (page.kind) {
             case 'home':
+                if (model.hosts.some(host => model.connection(host.id).phase === 'online')) {
+                    return `<div class="workspace-brand"><img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
+                        <strong>Herdr <span>Pocket</span></strong></div>` +
+                        iconButton('search', 'search', ui.searchLabel) + counter + menu;
+                }
                 return home + '<span class="spacer"></span>' + counter + menu;
             case 'search':
                 return `<form class="search-mode" id="search-form">${back}
@@ -127,9 +132,7 @@ function createViews(model, terminals) {
                     ${iconButton('clearQuery', 'close', ui.clear)}</form>`;
             case 'terminal': {
                 const tab = tabs.get(page.tab);
-                const host = model.host(tab.host);
-                return home + addressBar(hostTitle(host) + ' / ' + terminalTitle(tab.info),
-                    tab.state === 'live' ? 'lock' : 'terminal') + counter + menu;
+                return back + workspaceHeader(tab) + counter + menu;
             }
             case 'host': {
                 const host = model.host(page.id);
@@ -171,13 +174,143 @@ function createViews(model, terminals) {
             status(state.phase), iconButton('hostMenu', 'more_vert', formatText(ui.optionsForHost, {name: hostTitle(host)}), host.id));
     }
 
-    function terminalRow(host, info, includeHost = true) {
+    function terminalRow(host, info, context = '') {
+        const state = model.connection(host.id);
+        const place = state.workspace?.location.get(info.address);
+        const space = place?.group.id || '';
+        const title = place?.tab.names.get(info.address) || terminalTitle(info);
         const detail = info.message || info.where || info.cwd || info.program || info.address;
-        const description = includeHost ? hostTitle(host) + ' · ' + detail : detail;
-        const graphic = info.status === 'blocked' ? circle('pause', 'peach') :
-            info.status ? circle('smart_toy', 'purple') : circle('terminal', 'blue');
-        return row('terminal', host.id, graphic, terminalTitle(info), description,
-            status(info.status), '', info.address);
+        const description = [context, detail, info.address !== title ? info.address : '']
+            .filter((piece, i, parts) => piece && parts.indexOf(piece) === i).join(' · ');
+        const attrs = `data-space="${esc(space)}" data-address="${esc(info.address)}"`;
+        const pinLabel = formatText(info.pinned ? ui.unpinAgent : ui.pinAgent, {name: title});
+        const pin = state.canPin && (info.status || info.pinned) ?
+            `<button ${action('toggleAgentPin', host.id)} ${attrs} class="icon-button agent-pin"
+                aria-pressed="${!!info.pinned}" aria-label="${esc(pinLabel)}"
+                ${state.pinning.has(info.address) ? 'disabled' : ''}></button>` : '';
+        return `<div class="row session-row">
+            <button ${action('terminal', host.id)} ${attrs} class="row-main">
+                <span class="row-info"><strong class="cut">${esc(title)}</strong>
+                <small class="cut">${esc(description)}</small></span>${status(info.status)}
+            </button>${pin}</div>`;
+    }
+
+    function workspaceHeader(tab) {
+        const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
+        if (!place) return `<div class="terminal-title row-info"><strong class="cut">${esc(terminalTitle(tab.info))}</strong>
+            <small class="cut">${esc(hostTitle(model.host(tab.host)))}</small></div>`;
+        const {group, tab: current} = place;
+        const buttons = [];
+        for (const item of group.tabs.values()) {
+            if (!item.sessions.length) continue;
+            const selected = current === item;
+            const split = selected && item.sessions.length > 1;
+            const title = workspaceTabTitle(item);
+            const pane = split ? `<span class="pane-address">${esc(tab.info.address)}</span>` : '';
+            buttons.push(`<button ${action('workspaceTab', tab.host)} class="workspace-tab-button"
+                data-space="${esc(group.id)}" data-tab="${esc(item.id)}" aria-pressed="${selected}"
+                ${split ? 'aria-haspopup="dialog"' : ''}><span class="cut">${esc(title)}</span>${pane}
+                ${split ? icon('expand_more', 18) : ''}</button>`);
+        }
+        return `<div class="workspace-tabs" data-color="${group.color}" role="group"
+            aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>`;
+    }
+
+    function workspaceGroup(group, page, index) {
+        const id = group.host.id;
+        const expanded = page.expanded.has(group.key);
+        const name = workspaceTitle(group);
+        const title = page.id ? name : name + ' · ' + hostTitle(group.host);
+        const count = group.sessions.length;
+        const groupAction = (act, symbol, label) => `<button ${action(act, id)} data-space="${esc(group.id)}"
+            class="icon-button" aria-label="${esc(label)}">${icon(symbol, 20)}</button>`;
+        const controls = group.writable ? groupAction('create', 'add', ui.createInWorkspace) +
+            groupAction('renameWorkspace', 'edit', ui.renameWorkspace) : '';
+        const body = [];
+        for (const tab of group.tabs.values()) {
+            if (!tab.sessions.length) continue;
+            body.push(`<h3 class="workspace-tab" data-tab="${esc(tab.id)}">${esc(workspaceTabTitle(tab))}</h3>`);
+            for (const info of tab.sessions) body.push(terminalRow(group.host, info));
+        }
+        return `<section class="workspace-group" data-color="${group.color}" data-id="${esc(id)}" data-space="${esc(group.id)}">
+            <div class="workspace-heading">
+                <button ${action('selectWorkspace', id)} data-space="${esc(group.id)}" class="workspace-toggle"
+                    aria-expanded="${expanded}" aria-controls="group-${index}">${icon('expand_more', 21)}
+                    <span class="workspace-dot" aria-hidden="true"></span><span class="cut">${esc(title)}</span>
+                    <span class="workspace-count" aria-label="${esc(formatText(ui.sessionCount, {count}))}">${count}</span>
+                </button>${controls}
+            </div>
+            <div class="workspace-body" id="group-${index}" ${expanded ? '' : 'hidden'}>
+                ${body.join('') || `<p class="info-line">${esc(ui.noLivePanes)}</p>`}
+            </div></section>`;
+    }
+
+    function workspaceList(page) {
+        const groups = workspaceGroups(model, page.id);
+        const selected = groups.find(group => group.key === page.filter);
+        const visible = selected ? [selected] : groups;
+        if (!page.expanded && groups.length) {
+            const first = visible.find(group => group.sessions.some(item => item.status === 'blocked')) ||
+                visible.find(group => group.sessions.length) || visible[0];
+            page.expanded = new Set([first.key]);
+        }
+        const hosts = model.hosts.filter(host => (!page.id || page.id === host.id) &&
+            model.connection(host.id).phase === 'online');
+        const writable = hosts.filter(host => model.connection(host.id).writable);
+        const add = writable.length ? iconButton('newWorkspace', 'add', ui.newWorkspace,
+            selected?.host.id || (writable.length === 1 ? writable[0].id : '')) : '';
+        const heading = selected ? workspaceTitle(selected) : ui.allWorkspaces;
+        const picker = `<button ${action('workspaces', page.id)} class="workspace-picker" aria-haspopup="dialog">
+            <span class="cut">${esc(heading)}</span>${icon('expand_more', 22)}</button>`;
+        const items = allTerminals().filter(({host, info}) => {
+            if (page.id && host.id !== page.id) return false;
+            return !selected || selected.sessions.includes(info);
+        });
+        const pinned = items.filter(({info}) => info.pinned);
+        const other = items.filter(({host, info}) => !info.pinned &&
+            !model.connection(host.id).workspace?.location.has(info.address));
+        const rows = list => list.map(({host, info}) => terminalRow(host, info, page.id ? '' : hostTitle(host))).join('');
+        let html = '';
+        if (groups.length || add) html += `<div class="workspace-bar">${picker}${add}</div>`;
+        if (hosts.some(host => model.connection(host.id).layoutError)) {
+            html += `<p class="info-line">${esc(ui.layoutUnavailable)}</p>`;
+        }
+        if (pinned.length) html += `<div class="pinned-list">${section(ui.pinned)}${rows(pinned)}</div>`;
+        html += visible.map((group, index) => workspaceGroup(group, page, index)).join('');
+        if (other.length) html += section(groups.length ? ui.otherSessions : ui.herdrSessions) + rows(other);
+        return html;
+    }
+
+    function workspacePicker(page) {
+        const choice = (id, space, title, subtitle, active) => `<button ${action('filterWorkspace', id)}
+            data-space="${esc(space)}" class="setting" aria-pressed="${active}">
+            <span class="row-info"><strong class="cut">${esc(title)}</strong>
+            ${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>${active ? icon('check') : ''}</button>`;
+        const groups = workspaceGroups(model, page.id);
+        return choice('', '', ui.allWorkspaces, '', !groups.some(group => group.key === page.filter)) +
+            groups.map(group => choice(group.host.id, group.id, workspaceTitle(group),
+                hostTitle(group.host), group.key === page.filter)).join('');
+    }
+
+    function workspaceForm(group) {
+        return `<form id="workspace-form" class="form stack" autocomplete="off">
+            ${field(ui.workspaceName, 'workspaceName', group?.name || '', group ? workspaceTitle(group) : '', 'maxlength="96"')}
+            ${group ? '' : `<p>${esc(ui.workspaceFirstTerminal)}</p>`}
+            <div class="form-actions">${button('dismiss', ui.cancel)}
+            <button type="submit" class="primary">${esc(group ? ui.save : ui.createWorkspace)}</button></div></form>`;
+    }
+
+    function workspaceHosts() {
+        return model.hosts.filter(host => model.connection(host.id).writable)
+            .map(host => setting('newWorkspace', 'computer', hostTitle(host), profileAddress(host), host.id)).join('');
+    }
+
+    function panes(host, tab, current) {
+        return tab.sessions.map((info, index) => {
+            const title = tab.names.get(info.address) || terminalTitle(info);
+            const detail = [formatText(ui.paneNumber, {number: index + 1}), info.address, info.cwd].filter(Boolean).join(' · ');
+            return row('terminal', host.id, '', title, detail, current === info.address ? icon('check') : '', '', info.address);
+        }).join('');
     }
 
     function allTerminals() {
@@ -194,7 +327,11 @@ function createViews(model, terminals) {
         return items.sort((a, b) => a.rank - b.rank);
     }
 
-    function homePage() {
+    function homePage(page) {
+        if (model.hosts.some(host => model.connection(host.id).phase === 'online')) {
+            return workspaceList(page) + divider + section(ui.myHosts, button('addHost', ui.add, '', 'text-button', 'add')) +
+                model.hosts.map(hostRow).join('');
+        }
         const search = `<div class="search-box">
             <button ${action('search')} class="search-main">${icon('search')}<span class="cut">${esc(ui.searchHint)}</span></button>
             ${iconButton('addHost', 'add', ui.addHost)}</div>`;
@@ -212,13 +349,8 @@ function createViews(model, terminals) {
                 <h2>${esc(ui.firstHost)}</h2><p>${esc(ui.firstHostHint)}</p>
                 ${button('addHost', ui.addHost, '', 'primary', 'add')}</div>`;
         } else {
-            const items = allTerminals();
             const extra = button('addHost', ui.add, '', 'text-button', 'add');
             body = section(ui.myHosts, extra) + model.hosts.map(hostRow).join('');
-            if (items.length) {
-                body += divider + section(ui.herdrSessions, iconButton('refreshAll', 'refresh', ui.refreshSessions)) +
-                    items.map(({host, info}) => terminalRow(host, info)).join('');
-            }
         }
         return brand + search + shortcuts + body;
     }
@@ -228,7 +360,8 @@ function createViews(model, terminals) {
             empty('computer', ui.noHosts, ui.noHostsHint, button('addHost', ui.addHost, '', 'primary', 'add'));
     }
 
-    function hostPage(id) {
+    function hostPage(page) {
+        const id = page.id;
         const host = model.host(id);
         const state = model.connection(id);
         const extra = state.version ? 'Herdr Core ' + state.version :
@@ -248,12 +381,16 @@ function createViews(model, terminals) {
                 ui[state.reason] || ui.reconnectHint,
                 button('connect', ui.reconnect, id, 'primary', 'refresh') + button('edit', ui.editHost, id));
         }
-        const tools = iconButton('refresh', 'refresh', ui.refreshSessions, id) + iconButton('create', 'add', ui.newTerminal, id);
-        const title = section(ui.herdrSessions, `<div class="inline">${tools}</div>`);
-        if (state.loading) return heading + title + `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
-        const rows = state.terminals.map(info => terminalRow(host, info, false)).join('');
-        return heading + title + (rows || empty('terminal', ui.noSessions,
-            ui.noSessionsHint, button('create', ui.newTerminal, id, 'primary', 'add')));
+        const tools = iconButton('refresh', 'refresh', ui.refreshSessions, id) +
+            iconButton('create', 'add', ui.newTerminal, id) + iconButton('hostMenu', 'more_vert', ui.hostOptions, id);
+        const title = `<div class="connected-host">
+            <div class="row-info"><strong class="cut">${esc(hostTitle(host))}</strong>
+            <small class="cut">${esc(extra)}</small></div>${tools}</div>`;
+        if (state.loading) return title + `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
+        const rows = workspaceList(page);
+        const emptyList = !state.terminals.length && !state.workspace?.groups.size;
+        return title + rows +
+            (emptyList ? empty('terminal', ui.noSessions, ui.noSessionsHint, button('create', ui.newTerminal, id, 'primary', 'add')) : '');
     }
 
     function searchResults(query) {
@@ -264,7 +401,7 @@ function createViews(model, terminals) {
             matches(hostTitle(host), terminalTitle(info), info.address, info.message, info.cwd, info.program, info.where));
         const candidate = parseDestination(query);
         let results = '';
-        if (items.length) results += section(ui.sessions) + items.map(({host, info}) => terminalRow(host, info)).join('');
+        if (items.length) results += section(ui.sessions) + items.map(({host, info}) => terminalRow(host, info, hostTitle(host))).join('');
         if (hosts.length) results += section(ui.hosts) + hosts.map(hostRow).join('');
         if (candidate && !hosts.some(h => profileAddress(h).toLowerCase() === profileAddress(candidate).toLowerCase())) {
             results += row('useQuery', '', circle('add', 'blue'), profileAddress(candidate), ui.addSshHost);
@@ -346,10 +483,10 @@ function createViews(model, terminals) {
             ${setting('generate', 'vpn_key', ui.generateKey, ui.generateKeyHint)}`;
     }
 
-    function newTerminal() {
+    function newTerminal(folder = '') {
         return `<form id="create-form" class="form stack" autocomplete="off">
             ${field(ui.nameOptional, 'name', '', ui.terminalNameHint, 'maxlength="32"')}
-            ${field(ui.directoryOptional, 'cwd', '', ui.directoryHint, 'maxlength="1024"')}
+            ${field(ui.directoryOptional, 'cwd', folder, ui.directoryHint, 'maxlength="1024"')}
             ${field(ui.commandOptional, 'line', '', ui.commandHint, 'maxlength="4096"')}
             <div class="form-actions">${button('dismiss', ui.cancel)}<button type="submit" class="primary">${esc(ui.startTerminal)}</button></div>
             </form>`;
@@ -359,27 +496,22 @@ function createViews(model, terminals) {
         return `<div class="form stack"><label class="field">${esc(ui.composeLabel)}
             <textarea id="compose" rows="5" maxlength="65536" placeholder="${esc(ui.composeHint)}"
                 spellcheck="false" autocorrect="off" autocapitalize="off"></textarea></label>
+            <div>${button('readClipboard', ui.fromClipboard, '', 'text-button', 'content_paste')}</div>
             <div class="form-actions">${button('paste', ui.pasteOnly)}${button('submitText', ui.pasteEnter, '', 'primary')}</div></div>`;
     }
 
     function tabPage() {
-        const selected = model.selectedTab;
-        const card = (id, title, body) => `<div class="tab-card ${id === selected ? 'selected' : ''}">
-            <div class="tab-label"><button class="tab-title" ${action('switch', id)}>
-                ${icon(id ? 'terminal' : 'home', 18)}<span class="cut">${esc(title)}</span></button>
-                ${id ? iconButton('closeTab', 'close', formatText(ui.closeNamedTab, {name: title}), id) : ''}</div>
-            <button ${action('switch', id)} class="tab-preview ${id ? '' : 'home'}" aria-label="${esc(title)}">${body}</button></div>`;
-        const mini = `<span class="brand"><span>Herdr <span class="pocket">Pocket</span></span></span>
-            <span class="mini-pill"></span><span class="mini-dots"><i class="blue"></i><i class="mint"></i>
-            <i class="peach"></i><i class="purple"></i></span>`;
-        let cards = card('', ui.home, mini);
+        const items = [setting('switch', 'home', ui.home)];
         for (const tab of tabs.values()) {
             const host = model.host(tab.host);
-            const caption = tab.state === 'ended' ? formatText(ui.offlineTab, {name: hostTitle(host)}) : hostTitle(host);
-            const preview = `<small class="cut">${esc(caption)}</small><pre>${esc(terminals.preview(tab))}</pre>`;
-            cards += card(tab.id, terminalTitle(tab.info), preview);
+            const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
+            const title = place?.tab.names.get(tab.info.address) || terminalTitle(tab.info);
+            const subtitle = [hostTitle(host), place && workspaceTitle(place.group), tab.info.address].filter(Boolean).join(' · ');
+            const active = tab.id === model.selectedTab ? icon('check', 20) : '';
+            const close = iconButton('closeTab', 'close', formatText(ui.closeNamedTab, {name: title}), tab.id);
+            items.push(row('switch', tab.id, circle('terminal', 'blue'), title, subtitle, active, close));
         }
-        return `<div class="tab-grid">${cards}</div>`;
+        return `<div class="open-tabs">${items.join('')}</div>`;
     }
 
     function settingsPage() {
@@ -424,9 +556,9 @@ function createViews(model, terminals) {
 
     function pageBody(page) {
         switch (page.kind) {
-            case 'home': return homePage();
+            case 'home': return homePage(page);
             case 'hosts': return hostsPage();
-            case 'host': return hostPage(page.id);
+            case 'host': return hostPage(page);
             case 'search': return searchResults(page.query);
             case 'edit': return editPage(page);
             case 'keys': return keysPage();
@@ -442,7 +574,11 @@ function createViews(model, terminals) {
         const id = page.kind === 'terminal' ? tabs.get(page.tab).host : page.id;
         if (page.kind === 'terminal' || page.kind === 'host') {
             if (model.connection(id).phase === 'online') {
+                if (page.kind === 'terminal' && tabs.get(page.tab).state === 'live') {
+                    special += setting('compose', 'content_paste', ui.composeOrPaste);
+                }
                 special += setting('create', 'add', ui.newTerminal, '', id);
+                if (model.connection(id).writable) special += setting('newWorkspace', 'add_circle', ui.newWorkspace, '', id);
                 if (page.kind === 'terminal') special += setting('host', 'computer', ui.hostSessions, '', id);
                 else special += setting('refresh', 'refresh', ui.refreshSessions, '', id);
                 special += setting('disconnect', 'logout', ui.disconnect, '', id);
@@ -453,6 +589,8 @@ function createViews(model, terminals) {
             special += setting('edit', 'edit', ui.editHost, '', id) + divider;
         } else if (page.kind === 'tabs' && tabs.size) {
             special = setting('closeAll', 'close', ui.closeAllTabs) + divider;
+        } else if (page.kind === 'home' && model.hosts.some(host => model.connection(host.id).phase === 'online')) {
+            special = setting('refreshAll', 'refresh', ui.refreshSessions) + divider;
         }
         return special + setting('newTab', 'add', ui.newTab) + setting('addHost', 'add_circle', ui.addHost) +
             setting('hosts', 'computer', ui.hosts) + setting('keys', 'vpn_key', ui.keys) + divider +
@@ -470,5 +608,5 @@ function createViews(model, terminals) {
     }
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
-        hostMenu, button, iconButton, callout, allTerminals, loadError};
+        hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts, panes};
 }

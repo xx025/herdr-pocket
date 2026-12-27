@@ -117,12 +117,6 @@ internal class LoginDialogs(
         .replace(Regex("""[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]"""), "")
         .trim()
 
-    private fun numeric(prompt: String): Boolean {
-        val text = prompt.lowercase()
-        return listOf("verification code", "totp", "验证码", "one-time code", "otp code").any { it in text } &&
-            listOf("push", "duo", "recovery", "backup", "恢复").none { it in text }
-    }
-
     private fun advance() {
         if (visible != null || stopped || activity.isFinishing) return
         val question = queue.firstOrNull() ?: return
@@ -200,7 +194,7 @@ internal class LoginDialogs(
                 background = shape(input, 14)
                 setPadding(dp(14), 0, dp(14), 0)
             }
-            if (numeric(title)) {
+            if (challenge.kind == Challenge.Kind.INTERACTIVE && prompt.numericCode) {
                 // Suggest a number pad, retaining a text key listener for alphanumeric recovery codes.
                 val digits = InputType.TYPE_CLASS_NUMBER or (if (prompt.echo) 0 else InputType.TYPE_NUMBER_VARIATION_PASSWORD)
                 field.setRawInputType(digits)

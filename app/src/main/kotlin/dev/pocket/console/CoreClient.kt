@@ -15,6 +15,8 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+internal typealias CoreReply = (JSONObject?, JSONObject?) -> Unit
+
 /** Generation 1 uses a line-delimited hello, then multiplexes JSON-RPC and terminal bytes. */
 internal class CoreClient(
     source: InputStream, sink: OutputStream, private val notify: (JSONObject) -> Unit
@@ -31,12 +33,22 @@ internal class CoreClient(
     private val input = DataInputStream(source.buffered())
     private val output = sink.buffered()
     private val sequence = AtomicInteger(1)
-    private data class Pending(val method: String, val tab: String, val started: Long = System.nanoTime())
+    private data class Pending(
+        val method: String, val tab: String, val handler: CoreReply?, val marker: String,
+        val started: Long = System.nanoTime(), val checking: Boolean = false
+    )
     private val calls = ConcurrentHashMap<Int, Pending>()
     private val streams = ConcurrentHashMap<Int, String>()
     private val channels = ConcurrentHashMap<String, Int>()
     private val eventLine = ByteArrayOutputStream()
     private var updates = 0
+    private var methods = emptySet<String>()
+    private var latestList = 0
+    private val workspaces = WorkspaceClient(notify) { method, params, handler ->
+        request(method, params, handler = handler)
+    }
+
+    val canPin get() = "terminal.label" in methods
 
     fun handshake(): String {
         val hello = json(
@@ -67,25 +79,51 @@ internal class CoreClient(
             if (result == null || result.optInt("generation") != 1 || !result.optBoolean("framed")) {
                 throw IOException("Herdr Core 协议不兼容，请检查 hc 版本")
             }
+            result.optJSONArray("methods")?.let { names ->
+                methods = (0 until names.length()).map { names.optString(it) }.toSet()
+            }
+            workspaces.readable = "doc.get" in methods
+            workspaces.writable = workspaces.readable && "doc.set" in methods
             return result.text("version")
         }
         throw IOException("无法识别 Herdr Core 的握手信息")
     }
 
-    fun subscribe() = request("events.subscribe")
-    fun refresh() = request("terminal.list")
+    fun subscribe() {
+        request("events.subscribe")
+        workspaces.refresh()
+    }
 
-    fun create(name: String, cwd: String, line: String) {
+    fun refresh(layout: Boolean = true) {
+        request("terminal.list")
+        if (layout) workspaces.refresh()
+    }
+
+    fun renameWorkspace(data: JSONObject) = workspaces.rename(data)
+
+    fun pin(address: String, pinned: Boolean) {
+        require(canPin && address.isNotEmpty())
+        val labels = json("herdr.pinned" to if (pinned) "1" else "")
+        request("terminal.label", json("terminal" to address, "labels" to labels)) { result, error ->
+            val confirmed = result?.text("address") == address &&
+                (result.optJSONObject("labels")?.text("herdr.pinned") == "1") == pinned
+            notify(json("type" to "pinResult", "address" to address, "pinned" to pinned,
+                "ok" to confirmed, "message" to error?.text("message")?.take(1024)))
+            notify(json("type" to "changed"))
+        }
+    }
+
+    fun create(data: JSONObject) {
         val params = json("size" to json("cols" to 80, "rows" to 30), "no_parent" to true)
-        if (name.isNotEmpty()) params.put("name", name)
-        if (cwd.isNotEmpty()) params.put("cwd", cwd)
-        if (line.isNotEmpty()) params.put("line", line)
-        request("terminal.run", params)
+        for (key in listOf("name", "cwd", "line")) {
+            if (data.text(key).isNotEmpty()) params.put(key, data.text(key))
+        }
+        workspaces.create(data, params)
     }
 
     fun attach(tab: String, address: String, cols: Int, rows: Int) {
         val params = json(
-            "terminal" to address, "cols" to cols, "rows" to rows, "history" to 500,
+            "terminal" to address, "cols" to cols, "rows" to rows, "history" to 1500,
             "display" to json("bg" to "#101318", "fg" to "#e3e5ea")
         )
         request("terminal.attach", params, tab)
@@ -114,19 +152,36 @@ internal class CoreClient(
         frame(channel, CLOSE, ByteArray(0))
     }
 
-    fun requestExpired(): Boolean {
-        val now = System.nanoTime()
-        return calls.values.any { now - it.started > 45_000_000_000L }
+    fun requestExpired(now: Long = System.nanoTime()): Boolean {
+        for ((id, call) in calls) {
+            if (now - call.started <= 45_000_000_000L) continue
+            val handler = call.handler ?: return true
+            if (call.method == "terminal.run") {
+                // A command can be running before the reply. Retain the original ID
+                // and look for its unique label in a refreshed terminal list.
+                if (!call.checking && calls.replace(id, call, call.copy(checking = true))) {
+                    handler(null, null)
+                    notify(json("type" to "changed", "layout" to true))
+                }
+                continue
+            }
+            if (calls.remove(id, call)) handler(null, null)
+        }
+        return false
     }
 
     private fun little(size: Int) = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
 
     private fun credit(channel: Int, bytes: Int) = frame(channel, CREDIT, little(4).putInt(bytes).array())
 
-    private fun request(method: String, params: JSONObject = JSONObject(), tab: String = "") {
+    private fun request(method: String, params: JSONObject = JSONObject(), tab: String = "", handler: CoreReply? = null) {
         val id = sequence.incrementAndGet()
+        val marker = if (method == "terminal.run" && canPin) {
+            val labels = params.optJSONObject("labels") ?: JSONObject().also { params.put("labels", it) }
+            WorkspaceLayout.freshId("run").also { labels.put("pocket.request", it) }
+        } else ""
         val message = json("jsonrpc" to "2.0", "id" to id, "method" to method, "params" to params)
-        calls[id] = Pending(method, tab)
+        calls[id] = Pending(method, tab, handler, marker)
         frame(0, DATA, message.toString().toByteArray())
     }
 
@@ -168,8 +223,10 @@ internal class CoreClient(
     }
 
     private fun processReply(reply: JSONObject) {
-        val call = calls.remove(reply.optInt("id", -1)) ?: return
+        val id = reply.optInt("id", -1)
+        val call = calls.remove(id) ?: return
         val error = reply.optJSONObject("error")
+        if (call.handler != null) return call.handler(if (error == null) reply.optJSONObject("result") else null, error)
         if (error != null) {
             if (call.method == "events.subscribe") throw IOException("无法订阅 Herdr 会话，请检查 hc 版本")
             notify(json("type" to "error", "method" to call.method, "tab" to call.tab,
@@ -181,10 +238,9 @@ internal class CoreClient(
             "events.subscribe" -> {
                 updates = result.getInt("channel")
                 if (updates == 0) throw IOException("无效的订阅通道")
-                sendList(result)
+                sendList(id, result)
             }
-            "terminal.list" -> sendList(result)
-            "terminal.run" -> notify(json("type" to "created", "terminal" to summary(result)))
+            "terminal.list" -> sendList(id, result)
             "terminal.attach" -> {
                 val channel = result.getInt("channel")
                 if (channel == 0 || channel == updates || streams.containsKey(channel)) {
@@ -197,18 +253,27 @@ internal class CoreClient(
         }
     }
 
-    private fun sendList(result: JSONObject) {
+    private fun sendList(id: Int, result: JSONObject) {
+        if (id < latestList) return
+        latestList = id
         val source = result.getJSONArray("terminals")
         val terminals = JSONArray()
+        val checking = calls.entries.filter { it.value.checking && it.value.marker.isNotEmpty() }
+            .associateBy { it.value.marker }
         for (i in 0 until source.length()) {
             val terminal = source.getJSONObject(i)
-            if (terminal.text("state") == "live") terminals.put(summary(terminal))
+            if (terminal.text("state") != "live") continue
+            terminals.put(summary(terminal))
+            val marker = terminal.optJSONObject("labels")?.text("pocket.request") ?: continue
+            val pending = checking[marker] ?: continue
+            if (calls.remove(pending.key, pending.value)) pending.value.handler?.invoke(terminal, null)
         }
         notify(json("type" to "list", "terminals" to terminals))
     }
 
     private fun changed(payload: ByteArray) {
         var refresh = false
+        var layout = false
         for (byte in payload) {
             if (byte != '\n'.code.toByte()) {
                 if (eventLine.size() >= LIMIT) throw IOException("Herdr 事件过长")
@@ -218,10 +283,17 @@ internal class CoreClient(
             if (eventLine.size() == 0) continue
             val event = JSONObject(eventLine.toString("UTF-8"))
             eventLine.reset()
-            val type = event.optJSONObject("params")?.text("type")
-            if (event.text("method") != "heartbeat" && type != "size" && type != "doc") refresh = true
+            val params = event.optJSONObject("params")
+            if (event.text("method") == "heartbeat") continue
+            when (params?.text("type")) {
+                "size" -> Unit
+                "doc" -> if (workspaces.readable && params.optJSONObject("data")?.text("name") == WorkspaceLayout.NAME) {
+                    layout = true
+                }
+                else -> refresh = true
+            }
         }
-        if (refresh) notify(json("type" to "changed"))
+        if (refresh || layout) notify(json("type" to "changed", "layout" to layout))
     }
 }
 
@@ -229,12 +301,15 @@ internal class CoreClient(
 internal fun summary(terminal: JSONObject): JSONObject {
     val status = terminal.optJSONObject("status") ?: JSONObject()
     val foreground = terminal.optJSONObject("foreground") ?: JSONObject()
+    val labels = terminal.optJSONObject("labels") ?: JSONObject()
     val name = status.text("title").ifEmpty { terminal.text("name") }.ifEmpty { terminal.text("title") }
     return json(
         "address" to terminal.text("address"), "name" to name.take(512),
         "program" to status.text("app").ifEmpty { foreground.text("name") }.take(128),
         "status" to status.text("state").take(64), "message" to status.text("msg").take(2048),
-        "where" to terminal.optJSONObject("labels")?.text("where").orEmpty().take(512),
+        "where" to labels.text("where").take(512), "parent" to terminal.text("parent"),
+        "space" to labels.text("herdr.space"), "workspaceTab" to labels.text("herdr.tab"),
+        "pinned" to (labels.text("herdr.pinned") == "1"),
         "cwd" to foreground.text("cwd").ifEmpty { terminal.text("cwd") }.take(2048)
     )
 }

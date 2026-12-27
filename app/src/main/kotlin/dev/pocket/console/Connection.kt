@@ -19,15 +19,35 @@ internal class Connection(
     val host: Host, private val vault: Vault, login: SshAuth.Interaction,
     private val emit: (JSONObject) -> Unit
 ) : AutoCloseable {
-    private val transport = SshTransport(host, SshAuth(host, vault, login))
+    @Volatile private var waitingForInput = false
+    private val interaction = object : SshAuth.Interaction by login {
+        override fun request(challenge: Challenge): Array<String>? {
+            waitingForInput = true
+            try {
+                val answers = login.request(challenge)
+                if (answers != null) checkLogin()
+                return if (closed.get()) null else answers
+            } finally {
+                waitingForInput = false
+            }
+        }
+    }
+    private val transport = SshTransport(host, SshAuth(host, vault, interaction)) {
+        emit(json("type" to "authenticating"))
+    }
     private val writer = Executors.newSingleThreadExecutor()
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val closed = AtomicBoolean()
     private val tabs = ConcurrentHashMap.newKeySet<String>()
     private val refreshScheduled = AtomicBoolean()
+    private val layoutChanged = AtomicBoolean()
     private lateinit var core: CoreClient
     @Volatile private var ready = false
     private var signedIn = false
+
+    fun checkLogin() {
+        if (waitingForInput && !closed.get() && transport.disconnected()) fail("authInterrupted")
+    }
 
     fun run() {
         try {
@@ -42,7 +62,7 @@ internal class Connection(
             val version = core.handshake()
             core.subscribe()
             ready = true
-            emit(json("type" to "connected", "version" to version))
+            emit(json("type" to "connected", "version" to version, "canPin" to core.canPin))
             timer.scheduleWithFixedDelay({
                 if (core.requestExpired()) fail("coreTimeout")
             }, 10, 10, TimeUnit.SECONDS)
@@ -61,10 +81,11 @@ internal class Connection(
         val tab = result.text("tab")
         when (result.text("type")) {
             "changed" -> {
+                if (result.optBoolean("layout")) layoutChanged.set(true)
                 if (refreshScheduled.compareAndSet(false, true)) {
                     timer.schedule({
                         refreshScheduled.set(false)
-                        command(json("op" to "refresh"))
+                        command(json("op" to "refresh", "layout" to layoutChanged.getAndSet(false)))
                     }, 250, TimeUnit.MILLISECONDS)
                 }
                 return
@@ -101,8 +122,10 @@ internal class Connection(
         val tab = data.text("tab")
         fun cells(field: String) = data.optInt(field, 1).coerceIn(1, 1000)
         when (data.text("op")) {
-            "refresh" -> core.refresh()
-            "create" -> core.create(data.text("name"), data.text("cwd"), data.text("line"))
+            "refresh" -> core.refresh(data.optBoolean("layout", true))
+            "create" -> core.create(data)
+            "renameWorkspace" -> core.renameWorkspace(data)
+            "toggleAgentPin" -> core.pin(data.text("address"), data.optBoolean("pinned"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {
                 core.attach(tab, data.text("address"), cells("cols"), cells("rows"))
             }
@@ -127,6 +150,7 @@ internal class Connection(
             cause is SocketTimeoutException -> "loginTimeout"
             cause is ConnectException || cause is NoRouteToHostException -> "sshUnreachable"
             cause is UnknownHostException -> "unknownHost"
+            !signedIn && (cause is java.net.SocketException || cause is java.io.EOFException) -> "authInterrupted"
             ready -> "sshDisconnected"
             signedIn && transport.exitCode == 127 -> "coreNotFound"
             signedIn -> "coreUnavailable"

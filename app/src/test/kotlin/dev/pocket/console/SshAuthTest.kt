@@ -77,6 +77,26 @@ class SshAuthTest {
         assertEquals("Verification code:", requests.last().prompts.single().label)
     }
 
+    @Test fun pastedOtpKeepsLeadingZerosAndOnlyRemovesFormattingFromNumericCodes() {
+        val auth = newAuth()
+        val grouped = " 001\u202F020\r\n"
+        for (prompt in listOf("Verification code:", "OTP:", "Google Authenticator code", "请输入验证码", "One-time password:")) {
+            answers = arrayOf(grouped, grouped)
+            val response = auth.promptKeyboardInteractive("", "", "", arrayOf("Password:", prompt),
+                booleanArrayOf(false, false))
+            assertArrayEquals(arrayOf(grouped, "001020"), response)
+        }
+        val field = Prompt("TOTP")
+        assertEquals("00100203", field.response("\u200E0010\u00A00203\u200B"))
+        assertEquals("000123", field.response("000 123"))
+        for (text in listOf("", "12 34", "abcdef gh", "123-456", "otp: 000 123", "123456 123456")) {
+            assertEquals(text, field.response(text))
+        }
+        for (prompt in listOf("Password:", "Response:", "Duo OTP", "OTP or backup code", "Password + OTP", "恢复验证码")) {
+            assertEquals(grouped, Prompt(prompt).response(grouped))
+        }
+    }
+
     @Test fun preservesMultiFieldEchoFlagsAndIndependentRounds() {
         val auth = newAuth()
         answers = arrayOf("choice", "answer")

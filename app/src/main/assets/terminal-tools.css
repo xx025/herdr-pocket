@@ -1,0 +1,170 @@
+/* Load after style.css. Terminal input, scroll physics and IME focus belong to the terminal controller. */
+#terminal {
+    --terminal-key-surface: #1a1f27;
+    --terminal-key-ink: #e5ebf3;
+    --terminal-key-active: #bad5ff;
+    --terminal-key-pressed: #334359;
+    --terminal-key-line: #303945;
+}
+
+/* Keep xterm, the IME preview and the floating controls inside the screen stacking context. */
+#screens { isolation: isolate; }
+
+#term-keys,
+#term-extra {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    padding: 2px 4px;
+    gap: 0;
+    background: var(--terminal-key-surface);
+    color: var(--terminal-key-ink);
+    border-top: 1px solid var(--terminal-key-line);
+    scrollbar-width: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+}
+
+#term-keys::-webkit-scrollbar,
+#term-extra::-webkit-scrollbar { display: none; }
+
+#term-keys button,
+#term-extra button {
+    height: 44px;
+    min-width: 44px;
+    flex: 1 0 0;
+    padding: 0 3px;
+    border-radius: 10px;
+    font-size: 14px;
+    line-height: 1.15;
+    letter-spacing: 0;
+    font-weight: 500;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+#term-extra {
+    background: #151a21;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
+}
+
+#term-extra button {
+    flex: 1 0 auto;
+    padding: 0 9px;
+    font-size: 13px;
+    scroll-snap-align: start;
+}
+
+#term-extra [data-key="pageUp"],
+#term-extra [data-key="pageDown"] { color: var(--terminal-key-active); }
+
+#term-extra [data-key="swipePage"] {
+    gap: 6px;
+    padding: 0 9px;
+    font-size: 13px;
+}
+#term-extra [data-key="swipePage"]::before {
+    content: "";
+    width: 26px;
+    height: 16px;
+    border-radius: 16px;
+    border: 1px solid #98a8bc;
+    background: radial-gradient(circle at 7px center, #dbe4ef 4px, transparent 5px);
+}
+#term-extra [data-key="swipePage"][aria-pressed="true"]::before {
+    border-color: #123664;
+    background: radial-gradient(circle at 19px center, #fff 5px, transparent 6px), #144882;
+}
+
+#term-keys [data-key="showKeyboard"],
+#term-extra [data-key="compose"] { color: var(--terminal-key-active); }
+
+#term-keys [data-key="more"] { transition: background-color .14s ease-out; }
+#term-keys [data-key="more"][aria-expanded="true"] { color: var(--terminal-key-active); background: #29374c; }
+
+#term-keys button:active,
+#term-extra button:active { background: var(--terminal-key-pressed); }
+
+#term-keys button.active,
+#term-extra button.active,
+#term-extra button[aria-pressed="true"] {
+    color: #092e5e;
+    background: var(--terminal-key-active);
+}
+
+#terminal button:focus-visible { outline: 2px solid var(--terminal-key-active); outline-offset: -3px; }
+
+/* Keep Enter reachable at both widths without changing the DOM or dismissing the keyboard. */
+@media (min-width: 360px) {
+    #term-extra [data-key="enter"] { display: none; }
+}
+@media (max-width: 359.98px) {
+    #term-keys [data-key="enter"] { display: none; }
+}
+
+/* The space around the buttons remains available for scrolling and selection. */
+.screen .term-latest,
+.screen .term-selection {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 12;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: #f1f5fb;
+    background: #293440;
+    border: 1px solid #506075;
+    box-shadow: 0 2px 8px #0004;
+}
+
+.screen .term-latest {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--terminal-key-active);
+}
+
+.screen .term-selection {
+    max-width: calc(100% - 20px);
+    border-radius: 16px;
+    overflow-x: auto;
+}
+.screen .term-selection button {
+    padding: 0 15px;
+    min-width: 48px;
+    min-height: 44px;
+    font-size: 14px;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+.screen .term-copy { color: var(--terminal-key-active); font-weight: 500; }
+.screen .term-cancel { border-left: 1px solid #506075; }
+.screen .term-latest:active,
+.screen .term-selection button:active { background: #43556c; }
+.screen.selecting .term-latest { display: none; }
+
+@media (max-height: 380px) {
+    #bar.terminal-bar { flex-basis: 48px; }
+    #term-keys, #term-extra { padding-block: 0; }
+    .screen .term-latest, .screen .term-selection { bottom: 4px; }
+}
+
+/* In a shallow landscape viewport, keep the paging strip next to the primary keys. */
+@media (min-width: 600px) and (max-height: 275px) {
+    #terminal {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 316px;
+        grid-template-rows: minmax(0, 1fr) auto auto;
+    }
+    #screens { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+    #term-state { grid-column: 1 / -1; grid-row: 2; }
+    #term-extra { grid-column: 1; grid-row: 3; min-width: 0; }
+    #term-keys { grid-column: 1 / -1; grid-row: 3; }
+    #term-extra:not([hidden]) + #term-keys { grid-column: 2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #term-keys [data-key="more"] { transition: none; }
+}

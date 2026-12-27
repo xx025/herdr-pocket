@@ -8,6 +8,8 @@
     <title>Herdr Pocket</title>
     <link rel="stylesheet" href="vendor/xterm.css">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="workspace.css">
+    <link rel="stylesheet" href="terminal-tools.css">
 </head>
 <body>
     <header id="bar"></header>
@@ -22,14 +24,39 @@
     <section id="terminal" hidden>
         <div id="screens"></div>
         <div id="term-state" hidden></div>
-        <div id="term-keys" role="toolbar"></div>
+        <div id="term-extra" role="toolbar" hidden>
+            <button type="button" data-key="enter"><span class="ico" aria-hidden="true">keyboard_return</span></button>
+            <button type="button" data-key="pageUp">PgUp</button>
+            <button type="button" data-key="pageDown">PgDn</button>
+            <button type="button" data-key="swipePage" aria-pressed="false" hidden></button>
+            <button type="button" data-key="left"><span class="ico" aria-hidden="true">keyboard_arrow_left</span></button>
+            <button type="button" data-key="right"><span class="ico" aria-hidden="true">keyboard_arrow_right</span></button>
+            <button type="button" data-key="shiftTab">Shift+Tab</button>
+            <button type="button" data-key="control" aria-pressed="false">Ctrl</button>
+            <button type="button" data-key="ctrlC">Ctrl+C</button>
+            <button type="button" data-key="ctrlD">Ctrl+D</button>
+            <button type="button" data-key="compose"><span class="ico" aria-hidden="true">edit</span></button>
+        </div>
+        <div id="term-keys" role="toolbar">
+            <button type="button" data-key="escape">Esc</button>
+            <button type="button" data-key="tabKey">Tab</button>
+            <button type="button" data-key="up"><span class="ico" aria-hidden="true">keyboard_arrow_up</span></button>
+            <button type="button" data-key="down"><span class="ico" aria-hidden="true">keyboard_arrow_down</span></button>
+            <button type="button" data-key="enter"><span class="ico" aria-hidden="true">keyboard_return</span></button>
+            <button type="button" data-key="more" aria-expanded="false" aria-controls="term-extra">
+                <span class="ico" aria-hidden="true">more_horiz</span>
+            </button>
+            <button type="button" data-key="showKeyboard"><span class="ico" aria-hidden="true">keyboard</span></button>
+        </div>
     </section>
     <div id="layer" hidden></div>
     <div id="snack" role="status" hidden></div>
     <script src="language.js"></script>
     <script src="vendor/xterm.js"></script>
     <script src="vendor/addon-fit.js"></script>
+    <script src="terminal-touch.js"></script>
     <script src="terminal.js"></script>
+    <script src="workspaces.js"></script>
     <script src="views.js"></script>
     <script src="app.js"></script>
 </body>

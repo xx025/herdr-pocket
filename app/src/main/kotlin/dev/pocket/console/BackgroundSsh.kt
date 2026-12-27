@@ -14,7 +14,7 @@ import android.os.ResultReceiver
 import android.provider.Settings
 import org.json.JSONObject
 
-/** Main-thread lifecycle and opt-in for the user-visible SSH notification. */
+/** Main-thread lifecycle for the user-visible SSH notification, including login challenges. */
 internal class BackgroundSsh(
     private val activity: Activity,
     private val language: AppLanguage,
@@ -23,17 +23,19 @@ internal class BackgroundSsh(
 ) {
     private val preferences = activity.getSharedPreferences("display", Context.MODE_PRIVATE)
     private val manager = activity.getSystemService(NotificationManager::class.java)
-    private var enabled = preferences.getBoolean("backgroundSsh", false)
+    private var enabled = preferences.getBoolean("backgroundSsh", true)
     private var issue = if (preferences.getBoolean("backgroundBlocked", false)) "backgroundBlocked" else ""
     private var visible = false
     private var closed = false
     private var requesting = false
+    private val pending = mutableListOf<() -> Unit>()
     private var online = 0
     private var service: Client? = null
 
     fun resume() {
         visible = true
         refresh()
+        startPending()
     }
 
     fun pause() {
@@ -43,7 +45,29 @@ internal class BackgroundSsh(
     fun close() {
         visible = false
         closed = true
+        pending.clear()
         stop()
+    }
+
+    private fun needsPermission() = Build.VERSION.SDK_INT >= 33 &&
+        activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
+    // Wait for the system permission prompt to finish before showing an SSH challenge.
+    fun beforeLogin(start: () -> Unit) {
+        if (closed) return
+        pending.add(start)
+        startPending()
+    }
+
+    private fun startPending() {
+        if (!visible || requesting || pending.isEmpty()) return
+        if (enabled && needsPermission()) {
+            select(true)
+            return
+        }
+        val jobs = pending.toList()
+        pending.clear()
+        jobs.forEach { it() }
     }
 
     fun connections(count: Int) {
@@ -53,8 +77,7 @@ internal class BackgroundSsh(
 
     fun select(value: Boolean) {
         if (closed || !visible || requesting) return
-        if (value && Build.VERSION.SDK_INT >= 33 &&
-            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (value && needsPermission()) {
             requesting = true
             try {
                 activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION)
@@ -72,6 +95,7 @@ internal class BackgroundSsh(
         requesting = false
         save(granted, if (granted) "" else "backgroundBlocked")
         refresh()
+        startPending()
     }
 
     private fun save(value: Boolean, reason: String = "") {
@@ -99,14 +123,15 @@ internal class BackgroundSsh(
     fun refresh() {
         if (closed) return
         try {
-            if (enabled || issue == "backgroundBlocked" || issue == "backgroundReady") {
+            val firstRequest = enabled && !preferences.contains("backgroundSsh") && needsPermission()
+            if (!firstRequest && (enabled || issue == "backgroundBlocked" || issue == "backgroundReady")) {
                 val available = SshSessionService.notificationsAvailable(activity)
                 if (!available && issue != "backgroundBlocked") save(false, "backgroundBlocked")
                 if (available && issue == "backgroundBlocked") save(false, "backgroundReady")
             }
             val current = service
             when {
-                !enabled || online == 0 -> stop()
+                !enabled || firstRequest || online == 0 -> stop()
                 current == null && visible -> {
                     val client = Client(online, language.current)
                     val notice = SshSessionService.notification(activity, online, client.strings)

@@ -6,6 +6,8 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -117,6 +119,51 @@ class CoreClientTest {
         assertEquals("ended", events.last().text("type"))
         assertEquals("tab", events.last().text("tab"))
         assertThrows(EOFException::class.java) { core.readFrame() }
+    }
+
+    @Test fun lateRunIsRecoveredByLabelWithoutReplayingTheCommandOrReportingItTwice() {
+        val source = PipedInputStream(8192)
+        val wire = PipedOutputStream(source)
+        val core = CoreClient(source, sent) { events.add(it) }
+        wire.write(("""{"id":1,"result":{"generation":1,"framed":true,"methods":["terminal.label"]}}""" + "\n").toByteArray())
+        core.handshake()
+        sent.reset()
+        core.create(json("request" to "q1", "line" to "echo once"))
+        val frame = sent.toByteArray()
+        val launch = JSONObject(String(frame, 9, frame.size - 9, Charsets.UTF_8))
+        val labels = launch.getJSONObject("params").getJSONObject("labels")
+        assertTrue(labels.text("pocket.request").isNotEmpty())
+        sent.reset()
+        repeat(2) { assertFalse(core.requestExpired(System.nanoTime() + 60_000_000_000L)) }
+        assertEquals(0, sent.size())
+        assertEquals(listOf("createUnknown", "changed"), events.map { it.text("type") })
+        core.refresh()
+        val started = json("address" to "t7", "labels" to labels, "state" to "live")
+        wire.write(reply(3, """{"terminals":[$started]}"""))
+        wire.write(reply(2, started.toString()))
+        repeat(2) { core.readFrame() }
+        assertEquals(1, events.count { it.text("type") == "created" })
+        assertEquals("q1", events.first { it.text("type") == "created" }.text("request"))
+        assertFalse(events.toString().contains("pocket.request"))
+        assertFalse(sent.toString("UTF-8").contains("terminal.run"))
+    }
+
+    @Test fun layoutEventsAndPinConfirmationUseOnlyRecognizedFields() {
+        val greeting = """{"id":1,"result":{"generation":1,"framed":true,"methods":["doc.get","terminal.label"]}}"""
+        val changes = """{"method":"event","params":{"type":"doc","data":{"name":"herdr-app","version":2}}}""" + "\n"
+        val core = client((greeting + "\n").toByteArray() + subscription() +
+            reply(3, """{"version":0,"value":null}""") + frame(7, changes.toByteArray()) +
+            reply(4, """{"address":"t1","labels":{"herdr.pinned":"1","private":"hidden"}}"""))
+        core.handshake()
+        assertTrue(core.canPin)
+        core.subscribe()
+        repeat(3) { core.readFrame() }
+        assertTrue(events.last().getBoolean("layout"))
+        assertFalse(events[1].getBoolean("writable"))
+        core.pin("t1", true)
+        core.readFrame()
+        assertTrue(events.first { it.text("type") == "pinResult" }.getBoolean("ok"))
+        assertFalse(events.toString().contains("hidden"))
     }
 
     @Test fun malformedLengthsAreRejectedBeforeReadingPayload() {

@@ -56,6 +56,7 @@ class PocketActivity : Activity() {
     private var pasteDialog: AlertDialog? = null
     @Volatile private var stopped = false
     private var dark = false
+    private var keyboardVisible = false
     // Only the control executor may read or update this flag.
     private var profilesLoaded = false
 
@@ -80,7 +81,14 @@ class PocketActivity : Activity() {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or
                     WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                keyboardChanged(insets.isVisible(WindowInsets.Type.ime()))
                 WindowInsets.CONSUMED
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            frame.setOnApplyWindowInsetsListener { view, insets ->
+                keyboardChanged(insets.systemWindowInsetBottom > insets.stableInsetBottom)
+                view.onApplyWindowInsets(insets)
             }
         }
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
@@ -101,6 +109,15 @@ class PocketActivity : Activity() {
         web.webViewClient = LocalAssets()
         web.addJavascriptInterface(Bridge(), "Pocket")
         web.loadUrl(ORIGIN + "index.html")
+    }
+
+    private fun keyboardChanged(visible: Boolean) {
+        if (keyboardVisible && !visible) {
+            main.post {
+                if (!keyboardVisible && web.hasWindowFocus()) deliver(json("type" to "keyboardHidden"))
+            }
+        }
+        keyboardVisible = visible
     }
 
     /** Reject navigations and resolve the app UI exclusively from packaged files. */
@@ -161,6 +178,7 @@ class PocketActivity : Activity() {
     override fun onResume() {
         super.onResume()
         background.resume()
+        sessions.values.forEach { active -> network.execute(active.connection::checkLogin) }
         send(json("type" to "resume"))
     }
 
@@ -216,9 +234,10 @@ class PocketActivity : Activity() {
             val active = sessions[id]
             if (stopped || active == null || active.owner != owner) return@post
             when (event.text("type")) {
-                "connected" -> {
+                "authenticating", "connected" -> {
                     active.online = true
                     updateConnections()
+                    if (event.text("type") == "authenticating") return@post
                 }
                 "disconnected" -> {
                     sessions.remove(id, active)
@@ -323,6 +342,9 @@ class PocketActivity : Activity() {
                 vault.deleteKey(id)
                 snapshot("deleteKey", id)
             }
+            "copySelection", "readClipboard" -> main.post {
+                if (!stopped && web.hasWindowFocus()) clipboard(operation, data)
+            }
             "copyKey" -> {
                 val key = vault.publicKey(id)
                 main.post {
@@ -340,6 +362,28 @@ class PocketActivity : Activity() {
                 }
             }
             else -> sessions[id]?.connection?.command(data)
+        }
+    }
+
+    private fun clipboard(operation: String, data: JSONObject) {
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        try {
+            if (operation == "copySelection") {
+                val text = data.text("text")
+                if (text.length > 131072) return problem("clipboardTooLarge")
+                if (text.isNotEmpty()) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(language.current["terminal"], text))
+                    deliver(json("type" to "selectionCopied"))
+                }
+            } else {
+                val clip = clipboard.primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+                if (text.isNullOrEmpty()) return problem("clipboardEmpty")
+                if (text.length > 65536) return problem("clipboardTooLarge")
+                deliver(json("type" to "clipboard", "request" to data.text("request"), "text" to text.toString()))
+            }
+        } catch (_: RuntimeException) {
+            problem("clipboardUnavailable")
         }
     }
 
@@ -368,12 +412,10 @@ class PocketActivity : Activity() {
         }
         val active = Active(owner, connection)
         sessions[id] = active
-        try {
-            if (stopped) throw RejectedExecutionException()
-            network.execute(connection::run)
-        } catch (_: RejectedExecutionException) {
-            sessions.remove(id, active)
-            connection.close()
+        main.post {
+            background.beforeLogin {
+                if (!stopped && sessions[id] === active) network.execute(connection::run)
+            }
         }
     }
 

@@ -497,7 +497,7 @@ details[open] > summary { margin-bottom: 8px; }
     background: var(--bg);
     border-radius: 19px;
     box-shadow: var(--drop);
-    animation: appear .13s ease-out;
+    animation: appear .2s cubic-bezier(.2, 0, 0, 1);
     transform-origin: top right;
 }
 .menu .setting { min-height: 48px; padding: 8px 20px; gap: 16px; }
@@ -511,7 +511,7 @@ details[open] > summary { margin-bottom: 8px; }
     overflow-y: auto;
     border-radius: 28px 28px 0 0;
     padding: 0 0 20px;
-    animation: rise .17s ease-out;
+    animation: rise .26s cubic-bezier(.2, 0, 0, 1);
     overscroll-behavior: contain;
 }
 .sheet::before {
@@ -545,8 +545,18 @@ details[open] > summary { margin-bottom: 8px; }
     line-height: 1.5;
     pointer-events: none;
 }
-@keyframes rise { from { opacity: .6; transform: translateY(14px); } }
-@keyframes appear { from { opacity: .3; transform: scale(.95); } }
+@keyframes rise { from { opacity: .45; transform: translateY(32px); } }
+@keyframes appear { from { opacity: .25; transform: scale(.92); } }
+#layer { transition: background-color .14s ease-out; }
+#layer.closing { pointer-events: none; background-color: transparent; }
+#terminal:not([hidden]) ~ #snack { bottom: auto; top: calc(var(--bar) + 8px); }
+.open-tabs { margin: 12px; overflow: hidden; border-radius: 18px; background: var(--bg); }
+.open-tabs .row + .row { border-top: 1px solid var(--line); }
+.pinned-list { margin: 0 6px 12px; }
+.pinned-list .session-row { padding-inline: 8px; }
+.connected-host { display: flex; align-items: center; padding: 12px 6px 6px 20px; }
+.connected-host strong { font-size: 18px; font-weight: 500; }
+.workspace-group .info-line { margin: 0; padding: 12px; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .spin { display: inline-flex; animation: turn 1.15s linear infinite; }
 .tabs-bg, #bar.tabs-bg { background: var(--panel); }
@@ -584,6 +594,7 @@ details[open] > summary { margin-bottom: 8px; }
 .screen { position: absolute; inset: 0; padding: 6px 4px 0 6px; visibility: hidden; pointer-events: none; }
 .screen.active { visibility: visible; pointer-events: auto; }
 .xterm { height: 100%; }
+.screen .xterm { touch-action: pinch-zoom; overscroll-behavior: contain; }
 .ime-preview {
     position: absolute;
     z-index: 6;
@@ -640,8 +651,10 @@ details[open] > summary { margin-bottom: 8px; }
 @media (max-height: 200px) {
     #bar.terminal-bar { display: none; }
     .screen { padding-top: 2px; }
-    #term-state:not([hidden]) + #term-keys { display: none; }
+    #term-state:not([hidden]) ~ #term-keys { display: none; }
+    #terminal:not([hidden]) ~ #snack { top: 4px; font-size: 12px; padding: 5px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .menu, .sheet { animation: none; }
+    #layer { transition: none; }
 }

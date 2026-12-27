@@ -1,5 +1,10 @@
 package dev.pocket.console
 
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.SocketFactory
@@ -12,7 +17,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One SSH login per profile. Herdr multiplexes all terminal streams on a single exec channel. */
-internal class SshTransport(private val host: Host, auth: SshAuth) : Closeable, SocketFactory {
+internal class SshTransport(private val host: Host, auth: SshAuth, private val connected: () -> Unit) : Closeable, SocketFactory {
     private val closed = AtomicBoolean()
     private val socket = Socket()
     private val jsch = JSch()
@@ -61,7 +66,24 @@ internal class SshTransport(private val host: Host, auth: SshAuth) : Closeable, 
 
     override fun createSocket(address: String, port: Int): Socket {
         socket.connect(InetSocketAddress(address, port), 15_000)
+        connected()
         return socket
+    }
+
+    // Poll the socket while JSch is blocked on the login dialog. Never consume SSH bytes.
+    fun disconnected(): Boolean {
+        if (socket.isClosed) return true
+        return try {
+            ParcelFileDescriptor.fromSocket(socket).use { descriptor ->
+                val poll = StructPollfd().apply { fd = descriptor.fileDescriptor }
+                Os.poll(arrayOf(poll), 0)
+                poll.revents.toInt() and (OsConstants.POLLERR or OsConstants.POLLHUP) != 0
+            }
+        } catch (_: ErrnoException) {
+            false
+        } catch (_: IOException) {
+            false
+        }
     }
 
     override fun getInputStream(socket: Socket) = socket.getInputStream()

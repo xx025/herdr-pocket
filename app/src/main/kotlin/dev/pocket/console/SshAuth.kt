@@ -17,7 +17,29 @@ internal fun fingerprint(key: ByteArray): String {
     return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(hash)
 }
 
-internal data class Prompt(val label: String = "", val echo: Boolean = false)
+internal data class Prompt(val label: String = "", val echo: Boolean = false) {
+    val numericCode: Boolean
+        get() = codePrompt.containsMatchIn(label) && !otherPrompt.containsMatchIn(label)
+
+    // A pasted authenticator code can contain digit grouping, line endings or bidi marks.
+    // Never trim a general SSH response or extract a code from a longer clipboard entry.
+    fun response(raw: String): String {
+        if (!numericCode) return raw
+        val code = raw.filterNot { it.isWhitespace() || it.category == CharCategory.FORMAT }
+        return if (code.length in 6..8 && code.all { it in '0'..'9' }) code else raw
+    }
+
+    private companion object {
+        val codePrompt = Regex(
+            """\b(?:[th]?otp|verification[ -]code|one[ -]time[ -](?:code|password)|(?:google )?authenticator(?:[ -]code)?|(?:2fa|mfa)[ -]code)\b|验证码|动态口令|动态密码""",
+            RegexOption.IGNORE_CASE
+        )
+        val otherPrompt = Regex(
+            """push|duo|recovery|backup|passphrase|(?<!one-time )(?<!one time )password|恢复|备用|备份|推送|(?<!动态)密码""",
+            RegexOption.IGNORE_CASE
+        )
+    }
+}
 
 internal data class Challenge(
     val kind: Kind,
@@ -88,7 +110,8 @@ internal class SshAuth(
             return emptyArray()
         }
         val fields = prompts.mapIndexed { index, text -> Prompt(text.take(4096), echo[index]) }
-        return ask(Challenge(Challenge.Kind.INTERACTIVE, description, fields))
+        val answers = ask(Challenge(Challenge.Kind.INTERACTIVE, description, fields))
+        return Array(fields.size) { index -> fields[index].response(answers[index]) }
     }
 
     override fun promptPassword(message: String): Boolean {

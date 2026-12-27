@@ -106,6 +106,11 @@ function bindTerminalInput(term) {
 function terminalTabs(post, icon, onCompose) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
+    const extra = document.querySelector('#term-extra');
+    const more = keyboard.querySelector('[data-key="more"]');
+    const keyboardButton = keyboard.querySelector('[data-key="showKeyboard"]');
+    const controlButton = extra.querySelector('[data-key="control"]');
+    const swipePage = extra.querySelector('[data-key="swipePage"]');
     const tabs = new Map();
     const encoder = new TextEncoder();
     let active = null;
@@ -113,33 +118,65 @@ function terminalTabs(post, icon, onCompose) {
     let fontSize = 13;
     let control = false;
     let pendingFit = 0;
-    const controls = [
-        ['Esc', 'escape', '\x1b'], ['Ctrl', 'control'], ['Tab', 'tabKey', '\t'],
-        ['keyboard_arrow_left', 'left', 'D'], ['keyboard_arrow_up', 'up', 'A'],
-        ['keyboard_arrow_down', 'down', 'B'], ['keyboard_arrow_right', 'right', 'C'],
-        ['keyboard_return', 'enter', '\r'], ['keyboard', 'showKeyboard'],
-        ['edit', 'compose']
-    ];
+    const arrows = {up: 'A', down: 'B', right: 'C', left: 'D'};
+    const sequences = {
+        escape: '\x1b', tabKey: '\t', enter: '\r', shiftTab: '\x1b[Z',
+        pageUp: '\x1b[5~', pageDown: '\x1b[6~', ctrlC: '\x03', ctrlD: '\x04'
+    };
 
-    keyboard.innerHTML = controls.map(([label], index) =>
-        `<button type="button" data-index="${index}">${index < 3 ? label : icon(label, 23)}</button>`
-    ).join('');
+    function updateKeyboardLabel() {
+        const focused = active && document.activeElement === active.term.textarea;
+        keyboardButton.setAttribute('aria-label', focused ? ui.hideKeyboard : ui.showKeyboard);
+    }
 
     function updateLanguage() {
         document.querySelector('#terminal').setAttribute('aria-label', ui.terminal);
         keyboard.setAttribute('aria-label', ui.terminalKeys);
-        controls.forEach(([, title], index) => keyboard.children[index].setAttribute('aria-label', ui[title]));
+        extra.setAttribute('aria-label', ui.moreKeys);
+        swipePage.textContent = ui.swipePage;
+        const labels = {more: ui.moreKeys, compose: ui.composeOrPaste};
+        for (const button of document.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
+            const key = button.dataset.key;
+            const label = labels[key] || ui[key];
+            if (label) button.setAttribute('aria-label', label);
+        }
+        updateKeyboardLabel();
         for (const tab of tabs.values()) {
             if (tab.term.textarea) tab.term.textarea.setAttribute('aria-label', ui.terminalInput);
+            if (tab.touch) tab.touch.updateLanguage();
         }
     }
     updateLanguage();
 
+    function updatePaging(state) {
+        swipePage.hidden = !state.available;
+        swipePage.setAttribute('aria-pressed', String(state.enabled));
+    }
+
+    screens.addEventListener('terminal-paging', event => {
+        if (event.target !== active?.screen) return;
+        updatePaging(event.detail);
+        if (event.detail.prompt) showExtra();
+    });
+
     function latchControl(value) {
         control = value;
-        const button = keyboard.children[1];
-        button.classList.toggle('active', value);
-        button.setAttribute('aria-pressed', String(value));
+        controlButton.setAttribute('aria-pressed', String(value));
+    }
+
+    function showExtra() {
+        if (!active || active.state !== 'live') return;
+        extra.hidden = false;
+        more.setAttribute('aria-expanded', 'true');
+        extra.scrollLeft = 0;
+    }
+
+    function hideExtra() {
+        if (extra.hidden) return false;
+        extra.hidden = true;
+        more.setAttribute('aria-expanded', 'false');
+        latchControl(false);
+        return true;
     }
 
     function send(tab, op, payload = {}) {
@@ -162,32 +199,44 @@ function terminalTabs(post, icon, onCompose) {
         }
     }
 
-    function sendKey(index) {
+    function sendKey(key) {
         const tab = active;
         if (!tab || tab.state !== 'live') return;
-        const [label, , code] = controls[index];
-        if (label === 'Ctrl') {
+        if (key === 'more') {
+            if (extra.hidden) showExtra();
+            else hideExtra();
+        } else if (key === 'swipePage') {
+            tab.touch.setPaging(!tab.touch.paging().enabled);
+        } else if (key === 'control') {
             latchControl(!control);
-        } else if (label === 'keyboard') {
-            tab.term.focus();
-            post('keyboard');
-        } else if (label === 'edit') {
-            onCompose();
-        } else if (label.startsWith('keyboard_arrow')) {
-            const prefix = tab.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[';
-            input(tab, control ? '\x1b[1;5' + code : prefix + code);
+        } else if (key === 'showKeyboard') {
+            if (document.activeElement === tab.term.textarea) {
+                tab.term.blur();
+            } else {
+                tab.term.focus();
+                post('keyboard');
+            }
+        } else if (key === 'compose') {
             latchControl(false);
-        } else {
-            input(tab, code);
+            onCompose();
+        } else if (arrows[key]) {
+            const prefix = tab.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[';
+            input(tab, (control ? '\x1b[1;5' : prefix) + arrows[key]);
+            if (control) latchControl(false);
+        } else if (sequences[key]) {
+            if (control) latchControl(false);
+            input(tab, sequences[key]);
         }
     }
 
     // Keep the IME attached to xterm while tapping the accessory keys.
-    keyboard.addEventListener('mousedown', event => event.preventDefault());
-    keyboard.addEventListener('click', event => {
-        const button = event.target.closest('button');
-        if (button) sendKey(Number(button.dataset.index));
-    });
+    for (const row of [keyboard, extra]) {
+        row.addEventListener('mousedown', event => event.preventDefault());
+        row.addEventListener('click', event => {
+            const button = event.target.closest('button[data-key]');
+            if (button && !button.disabled) sendKey(button.dataset.key);
+        });
+    }
 
     function fitActive() {
         cancelAnimationFrame(pendingFit);
@@ -199,6 +248,7 @@ function terminalTabs(post, icon, onCompose) {
     if (typeof ResizeObserver === 'function') new ResizeObserver(fitActive).observe(screens);
     window.addEventListener('resize', fitActive);
     document.addEventListener('visibilitychange', () => {
+        if (document.hidden && active && active.touch) active.touch.cancel();
         if (active && active.state === 'live') send(active, 'focus', {active: !document.hidden});
         if (!document.hidden) fitActive();
     });
@@ -240,19 +290,24 @@ function terminalTabs(post, icon, onCompose) {
     function show(tab) {
         if (active === tab) return;
         if (active) {
+            active.touch.cancel();
             active.screen.classList.remove('active');
             active.term.blur();
             if (active.state === 'live') send(active, 'focus', {active: false});
         }
+        hideExtra();
         active = tab;
-        latchControl(false);
         if (!active) return;
         active.screen.classList.add('active');
         if (!tab.term.element) {
             tab.term.open(tab.screen);
             bindTerminalInput(tab.term);
+            tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
+            tab.term.textarea.addEventListener('blur', updateKeyboardLabel);
+            tab.touch = bindTerminalTouch(tab.term, tab.screen, icon, text => post('copySelection', {text}));
         }
         tab.fit.fit();
+        updatePaging(tab.touch.paging());
         if (tab.state === 'live') send(tab, 'focus', {active: true});
         fitActive();
     }
@@ -269,6 +324,7 @@ function terminalTabs(post, icon, onCompose) {
     }
 
     function attached(tab) {
+        if (tab.touch) tab.touch.cancel();
         tab.term.reset();
         tab.term.options.disableStdin = false;
         tab.state = 'live';
@@ -294,12 +350,16 @@ function terminalTabs(post, icon, onCompose) {
     }
 
     function end(tab, reason, message = '') {
+        if (tab.touch) tab.touch.cancel();
         tab.generation++;
         tab.term.options.disableStdin = true;
         tab.state = 'ended';
         tab.reason = reason;
         tab.message = message;
-        if (tab === active) tab.term.blur();
+        if (tab === active) {
+            hideExtra();
+            tab.term.blur();
+        }
     }
 
     function close(tab) {
@@ -309,17 +369,6 @@ function terminalTabs(post, icon, onCompose) {
         tabs.delete(tab.id);
         tab.term.dispose();
         tab.screen.remove();
-    }
-
-    function preview(tab) {
-        const buffer = tab.term.buffer.active;
-        const lines = [];
-        for (let row = buffer.length - 1; row >= 0 && lines.length < 12; row--) {
-            const line = buffer.getLine(row);
-            const text = line ? line.translateToString(true).slice(0, 80) : '';
-            if (text || lines.length) lines.unshift(text);
-        }
-        return lines.join('\n');
     }
 
     function setFontSize(size) {
@@ -335,5 +384,8 @@ function terminalTabs(post, icon, onCompose) {
         if (enter) input(active, '\r');
     }
 
-    return {tabs, open, show, attach, attached, data, end, close, preview, setFontSize, fitActive, paste, updateLanguage};
+    return {
+        tabs, open, show, attach, attached, data, end, close, setFontSize, fitActive,
+        paste, updateLanguage, showExtra, hideExtra
+    };
 }
