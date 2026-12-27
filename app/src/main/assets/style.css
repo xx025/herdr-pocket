@@ -216,6 +216,8 @@ button.primary:active, button.secondary:active { filter: brightness(.91); backgr
     width: 42px;
     height: 42px;
 }
+/* Older WebViews can use the system theme inside an external SVG. */
+.dark .mark { filter: brightness(0) invert(92%); }
 .search-box {
     display: flex;
     align-items: center;
