@@ -129,13 +129,15 @@ function bindTerminalInput(term) {
     }, true);
 }
 
-function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
+function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
     const extra = document.querySelector('#term-extra');
     const more = keyboard.querySelector('[data-key="more"]');
     const latestButton = keyboard.querySelector('[data-key="scrollToBottom"]');
     const keyboardButton = keyboard.querySelector('[data-key="showKeyboard"]');
+    const cancelButton = keyboard.querySelector('[data-key="cancelSelection"]');
+    const copyButton = keyboard.querySelector('[data-key="copySelection"]');
     const controlButton = extra.querySelector('[data-key="control"]');
     const swipePage = extra.querySelector('[data-key="swipePage"]');
     const tabs = new Map();
@@ -195,7 +197,9 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         keyboard.setAttribute('aria-label', ui.terminalKeys);
         extra.setAttribute('aria-label', ui.moreKeys);
         swipePage.textContent = ui.swipePage;
-        const labels = {more: ui.moreKeys, compose: ui.composeOrPaste};
+        cancelButton.textContent = ui.cancel;
+        copyButton.textContent = ui.copySelection;
+        const labels = {more: ui.moreKeys, compose: ui.composeOrPaste, cancelSelection: ui.cancel};
         for (const button of document.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
             const key = button.dataset.key;
             const label = labels[key] || ui[key];
@@ -204,7 +208,6 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         updateKeyboardLabel();
         for (const tab of tabs.values()) {
             if (tab.term.textarea) tab.term.textarea.setAttribute('aria-label', ui.terminalInput);
-            if (tab.touch) tab.touch.updateLanguage();
         }
     }
     updateLanguage();
@@ -220,14 +223,26 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         if (event.detail.prompt) showExtra();
     });
 
-    function showLatest(visible) {
-        latestButton.hidden = !visible;
-        screens.parentElement.classList.toggle('has-history', visible);
+    function updateKeys() {
+        const selecting = !!active?.screen.classList.contains('selecting');
+        const away = !!active?.screen.classList.contains('scrolled');
+        // Keep the landscape split at the same width while the primary keys change.
+        screens.parentElement.classList.toggle('has-history', away);
+        screens.parentElement.classList.toggle('is-selecting', selecting);
+        latestButton.hidden = !away || selecting;
+        cancelButton.hidden = copyButton.hidden = !selecting;
+        const disabled = selecting || active?.state !== 'live';
+        for (const key of screens.parentElement.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
+            if (key !== cancelButton && key !== copyButton && key !== latestButton) key.disabled = disabled;
+        }
     }
 
     screens.addEventListener('terminal-history', event => {
-        if (event.target === active?.screen) showLatest(event.detail);
+        if (event.target === active?.screen) updateKeys();
     });
+
+    // A mouse drag can end outside xterm, including on the toolbar.
+    document.addEventListener('mouseup', () => active?.touch?.syncSelection(), true);
 
     function latchControl(value) {
         control = value;
@@ -271,6 +286,16 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
 
     function sendKey(key) {
         const tab = active;
+        if (key === 'cancelSelection' || key === 'copySelection') {
+            if (!tab?.term.hasSelection()) return;
+            if (key === 'copySelection') {
+                const text = tab.term.getSelection();
+                if (text) post('copySelection', {text});
+            }
+            tab.term.clearSelection();
+            return;
+        }
+        if (tab?.term.hasSelection()) return;
         if (key === 'scrollToBottom') return tab?.touch.latest();
         if (!tab || tab.state !== 'live') return;
         if (key === 'more') {
@@ -303,25 +328,41 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
     // Both rows are shared. Cancel a held button and keyboard repeat when
     // its terminal ends or changes, before another tab can receive the click.
     let pressedKey = null;
-    function resetKeys() {
+    function rememberPress(event) {
+        const button = event.target.closest('button[data-key]:enabled');
+        // Output may overwrite the selected cells without moving either endpoint.
+        const selection = button === copyButton || button === cancelButton;
+        pressedKey = {button, text: selection ? active?.term.getSelection() : null};
+    }
+
+    function cancelKeyPress() {
         pressedKey = null;
         const focused = document.activeElement;
         if (keyboard.contains(focused) || extra.contains(focused)) focused.blur();
+    }
+
+    function resetKeys() {
+        cancelKeyPress();
         hideExtra();
     }
 
     for (const row of [keyboard, extra]) {
         row.addEventListener('pointerdown', event => {
-            if (event.isPrimary) pressedKey = event.target.closest('button[data-key]:enabled');
+            if (event.isPrimary) rememberPress(event);
+        });
+        row.addEventListener('keydown', event => {
+            if (event.key === ' ' && !event.repeat) rememberPress(event);
         });
         row.addEventListener('pointercancel', () => { pressedKey = null; });
         // Keep the IME attached to xterm while tapping the accessory keys.
         row.addEventListener('mousedown', event => event.preventDefault());
         row.addEventListener('click', event => {
             const button = event.target.closest('button[data-key]');
-            if (event.detail && button !== pressedKey) return;
+            const press = pressedKey;
             pressedKey = null;
-            if (button && !button.disabled) sendKey(button.dataset.key);
+            if (!button || button.disabled || (event.detail && button !== press?.button)) return;
+            if (button === press?.button && press.text !== null && press.text !== active?.term.getSelection()) return;
+            sendKey(button.dataset.key);
         });
     }
 
@@ -412,7 +453,10 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
     if (typeof ResizeObserver === 'function') new ResizeObserver(fitActive).observe(screens);
     window.addEventListener('resize', fitActive);
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden && active && active.touch) active.touch.cancel();
+        if (document.hidden) {
+            cancelKeyPress();
+            active?.touch?.cancel();
+        }
         if (active && active.state === 'live') send(active, 'focus', {active: !document.hidden});
         if (!document.hidden) fitActive();
     });
@@ -457,7 +501,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         }
         resetKeys();
         active = tab;
-        showLatest(!!active?.screen.matches('.scrolled:not(.selecting)'));
+        updateKeys();
         if (!active) return;
         active.screen.classList.add('active');
         if (!tab.term.element) {
@@ -465,8 +509,12 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
             bindTerminalInput(tab.term);
             tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
             tab.term.textarea.addEventListener('blur', updateKeyboardLabel);
-            tab.touch = bindTerminalTouch(tab.term, tab.screen, icon,
-                text => post('copySelection', {text}), {min, max, setFontSize});
+            // A different nonempty selection reuses the same buttons. Invalidate
+            // both a held pointer and a pending Space activation on every change.
+            tab.term.onSelectionChange(() => {
+                if (tab === active) cancelKeyPress();
+            });
+            tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize});
         }
         fitTab(tab);
         updatePaging(tab.touch.paging());
@@ -488,6 +536,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
 
     function attached(tab, version) {
         if (tab.touch) tab.touch.cancel();
+        tab.term.clearSelection();
         tab.term.reset();
         tab.term.options.disableStdin = false;
         tab.state = 'live';
@@ -585,6 +634,6 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
 
     return {
         tabs, open, show, attach, attached, data, end, close, setFontSize, setTheme, fitActive, syncTextScale,
-        paste, updateLanguage, showExtra, hideExtra
+        paste, updateLanguage, updateKeys, showExtra, hideExtra
     };
 }

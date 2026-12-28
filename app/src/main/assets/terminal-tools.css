@@ -74,7 +74,7 @@
 #term-state { background: var(--terminal-key-surface); }
 #term-state .text-button { color: var(--terminal-key-active); }
 
-/* Keep xterm, the IME preview and the floating controls inside the screen stacking context. */
+/* Keep xterm, the IME preview and the font hint inside the screen stacking context. */
 #screens { isolation: isolate; }
 
 #term-keys,
@@ -199,39 +199,26 @@
     #terminal.has-history #term-extra [data-key="tabKey"] { display: inline-flex; }
 }
 
-.screen .term-selection {
-    position: absolute;
-    right: 10px;
-    bottom: 10px;
-    z-index: 12;
-    display: inline-flex;
-    align-items: center;
-    max-width: calc(100% - 20px);
-    min-height: 44px;
-    border-radius: 16px;
-    overflow-x: auto;
-    color: var(--terminal-key-ink);
-    background: var(--terminal-float);
-    border: 1px solid var(--terminal-float-line);
-    box-shadow: var(--drop);
+/* Replace the primary keys in place so the terminal keeps its current grid. */
+#terminal.is-selecting #term-keys {
+    justify-content: center;
+    gap: 4px;
 }
-
-.screen .term-selection button {
-    padding: 0 15px;
-    min-width: 48px;
-    min-height: 44px;
-    font-size: 14px;
-    line-height: 1.25;
-    white-space: nowrap;
+#terminal.is-selecting #term-keys > button:not(.term-cancel):not(.term-copy) { display: none; }
+#term-keys .term-cancel,
+#term-keys .term-copy { max-width: 176px; }
+#term-keys .term-copy {
+    color: var(--terminal-key-selected-ink);
+    background: var(--terminal-key-selected);
 }
-.screen .term-copy { color: var(--terminal-key-active); font-weight: 500; }
-.screen .term-cancel { border-left: 1px solid var(--terminal-float-line); }
-.screen .term-selection button:active { background: var(--terminal-key-pressed); }
+#term-keys .term-copy:active {
+    color: var(--on-primary);
+    background: var(--primary);
+}
 
 @media (max-height: 380px) {
     #bar.terminal-bar { flex-basis: 48px; }
     #term-keys, #term-extra { padding-block: 0; }
-    .screen .term-selection { bottom: 4px; }
 }
 
 /* In a shallow landscape viewport, keep the paging strip next to the primary keys. */

@@ -1,14 +1,10 @@
 'use strict';
 
-function bindTerminalTouch(term, screen, icon, copy, font) {
+function bindTerminalTouch(term, screen, font) {
     const root = term.element;
     const grid = root.querySelector('.xterm-screen');
     const rows = grid.querySelector('.xterm-rows');
     const viewport = grid.parentElement;
-    const selection = document.createElement('div');
-    selection.className = 'term-selection';
-    selection.innerHTML = '<button type="button" class="term-copy"></button><button type="button" class="term-cancel"></button>';
-    screen.appendChild(selection);
     let gesture = null;
     let pinch = null;
     let hold = 0;
@@ -21,11 +17,6 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
     let lastAvailable = false;
     let nextPage = 0;
 
-    function updateLanguage() {
-        selection.firstChild.textContent = ui.copySelection;
-        selection.lastChild.textContent = ui.cancel;
-    }
-
     function awayFromBottom() {
         const buffer = term.buffer.active;
         return buffer.type === 'normal' && buffer.viewportY < buffer.baseY;
@@ -34,13 +25,11 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
     function update() {
         const away = awayFromBottom();
         const selected = term.hasSelection();
-        const showLatest = away && !selected;
+        if (lastHistory === away && screen.classList.contains('selecting') === selected) return;
+        lastHistory = away;
         screen.classList.toggle('scrolled', away);
         screen.classList.toggle('selecting', selected);
-        if (selection.hidden === selected) selection.hidden = !selected;
-        if (lastHistory === showLatest) return;
-        lastHistory = showLatest;
-        screen.dispatchEvent(new CustomEvent('terminal-history', {bubbles: true, detail: showLatest}));
+        screen.dispatchEvent(new CustomEvent('terminal-history', {bubbles: true, detail: away && !selected}));
     }
 
     function stopMomentum() {
@@ -264,6 +253,8 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
         const start = Math.min(drag.anchor.start, cell.start);
         const end = Math.max(drag.anchor.end, cell.end);
         term.select(start % term.cols, Math.floor(start / term.cols), end - start);
+        // xterm can skip onSelectionChange when reselecting the same cells.
+        update();
     }
 
     function notifyFont(phase, size) {
@@ -449,13 +440,6 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
     }
     root.addEventListener('mousedown', blockTouchMouse, true);
     root.addEventListener('contextmenu', blockTouchMouse, true);
-    selection.addEventListener('mousedown', event => event.preventDefault());
-    selection.firstChild.addEventListener('click', () => {
-        const text = term.getSelection();
-        if (text) copy(text);
-        term.clearSelection();
-    });
-    selection.lastChild.addEventListener('click', () => term.clearSelection());
     function interruptScroll() {
         if (motion) cancelGesture();
     }
@@ -487,7 +471,6 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
         if (state.available) notifyPaging();
         else cancel();
     });
-    updateLanguage();
     update();
-    return {cancel, cancelGesture, latest, updateLanguage, paging, setPaging};
+    return {cancel, cancelGesture, latest, paging, setPaging, syncSelection: update};
 }

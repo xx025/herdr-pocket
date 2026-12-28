@@ -68,7 +68,7 @@
         modal.generation = tab.generation;
         $('#compose').focus();
     }
-    const terminal = terminalTabs(post, icon, compose, fontRange);
+    const terminal = terminalTabs(post, compose, fontRange);
     const {tabs} = terminal;
     const views = createViews(model, terminal);
     terminal.setFontSize(model.font);
@@ -271,9 +271,7 @@
             }
         }
         termState.hidden = live;
-        for (const key of screen.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
-            key.disabled = !live && key.dataset.key !== 'scrollToBottom';
-        }
+        terminal.updateKeys();
         if (live) return markVisible();
         const waiting = state.phase === 'connecting';
         const retry = tab.state === 'ended' && !waiting;
