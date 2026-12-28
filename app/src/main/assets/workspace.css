@@ -278,6 +278,18 @@ button.terminal-title:active { background: var(--tab-pressed); }
     scroll-padding-inline: 12px;
 }
 #bar.terminal-bar .workspace-tabs::-webkit-scrollbar { display: none; }
+#bar.terminal-bar .workspace-tabs.has-left-fade {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 100%);
+}
+#bar.terminal-bar .workspace-tabs.has-right-fade {
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
+}
+#bar.terminal-bar .workspace-tabs.has-left-fade.has-right-fade {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+}
 .terminal-bar .workspace-tabs[data-color="blue"] { --tab-accent: #235fb9; }
 .terminal-bar .workspace-tabs[data-color="teal"] { --tab-accent: #166d57; }
 .terminal-bar .workspace-tabs[data-color="violet"] { --tab-accent: #7246ae; }
@@ -417,10 +429,20 @@ button.terminal-title:active { background: var(--tab-pressed); }
 
 /* Management actions in the workspace and pane pickers. */
 .workspace-tab-row > .icon-button,
+.workspace-tab-row > .tab-action-slot,
 .pane-list .row > .tab-close { flex: 0 0 44px; }
+.workspace-tab-row > .tab-action-slot { width: 44px; height: 44px; }
+.workspace-tab-note {
+    padding: 0 12px 6px;
+    font-size: var(--caption);
+    line-height: 1.4;
+    color: var(--muted);
+}
 .workspace-tab-row [data-act="renameTab"] .ico { font-size: 17px; }
 .workspace-tab-row .tab-close .ico,
+.workspace-tab-row .tab-remove .ico,
 .pane-list .row .tab-close .ico { font-size: 19px; color: inherit; }
+.workspace-tab-row .tab-remove { color: var(--sub); }
 .workspace-tab-row {
     display: flex;
     align-items: center;

@@ -73,6 +73,8 @@
     "closedHere": "已从本机移出 {address}，可重新打开",
     "removeLocal": "移出",
     "removeNamedTab": "从本机移出 {name}，远端继续运行",
+    "removedFromBar": "已从顶栏移出 · 可重新打开",
+    "hiddenTabsCount": "{count} 个已从顶栏移出 · 总数含全部运行标签",
     "closeScope": "结束范围",
     "currentPane": "仅此分屏",
     "entireTab": "整个标签页",

@@ -330,9 +330,17 @@
     let stripTimer;
     let pendingHeader = false;
 
+    function updateStripFade(strip = bar.querySelector('.workspace-tabs')) {
+        if (!strip) return;
+        const max = strip.scrollWidth - strip.clientWidth;
+        strip.classList.toggle('has-left-fade', strip.scrollLeft > 1);
+        strip.classList.toggle('has-right-fade', max - strip.scrollLeft > 1);
+    }
+
     // Let native flings finish before applying remote title, order or status changes.
     bar.addEventListener('scroll', event => {
         if (!event.target.matches('.workspace-tabs')) return;
+        updateStripFade(event.target);
         clearTimeout(stripTimer);
         stripTimer = setTimeout(() => {
             stripTimer = null;
@@ -373,6 +381,7 @@
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
         else next.scrollLeft = position;
         if (!samePane) revealTab(!!sameGroup);
+        updateStripFade(next);
     }
     let layoutWidth = window.innerWidth;
     window.addEventListener('resize', () => {
@@ -381,6 +390,7 @@
             layoutWidth = window.innerWidth;
             revealTab();
         }
+        updateStripFade();
     });
 
     function transition(direction) {
@@ -604,6 +614,29 @@
             refreshView();
         }
         if (manual || current) toast(formatText(manual ? ui.closedHere : ui.remoteEnded, {address: tab.info.address}));
+    }
+
+    function hideWorkspaceTab(id, space, tabId) {
+        const state = model.connection(id);
+        const group = state.workspace?.groups.get(space);
+        const item = group?.tabs.get(tabId);
+        if (!item?.sessions.length) return toast(ui.sessionChanged);
+        const key = workspaceTabKey(group, item);
+        const local = Array.from(tabs.values()).filter(tab => tab.host === id && tab.place?.key === key);
+        if (local.length) {
+            const current = local.find(tab => tab.id === page.tab);
+            for (const tab of local) {
+                if (tab !== current) closeTab(tab, true);
+            }
+            if (current) closeTab(current, true);
+            return;
+        }
+        const fromPicker = modal?.kind === 'workspaceTabs' && modal.id === id && modal.space === space;
+        if (modal?.kind === 'panes' && modal.id === id && modal.space === space && modal.tabId === tabId) dismiss();
+        state.settled.set(key, attentionStamp(state, item));
+        refreshTabPicker(id);
+        refreshView();
+        if (!fromPicker) toast(formatText(ui.closedHere, {address: workspaceTabTitle(item)}));
     }
 
     function renderClose(review) {
@@ -883,7 +916,7 @@
             const title = ui.choosePane + ' · ' + workspaceTabTitle(target);
             panel.setAttribute('aria-label', title);
             panel.querySelector('.sheet-title').textContent = title;
-            const html = views.panes(group.host, target, tabs.get(page.tab).info.address);
+            const html = views.panes(group.host, target, tabs.get(page.tab).info.address, group);
             if (modal.rows !== html) list.innerHTML = modal.rows = html;
             return;
         }
@@ -1079,6 +1112,7 @@
                 return;
             case 'confirmClose': return confirmClose();
             case 'removeLocal': return closeTab(tabs.get(id), true);
+            case 'hideWorkspaceTab': return hideWorkspaceTab(id, space, button.dataset.tab);
             case 'closeAll': return confirmAction(ui.closeAllTabs, ui.closeAllHint, ui.closeAll, () => {
                 for (const tab of tabs.values()) releaseTab(tab, true);
                 refreshView();
@@ -1114,7 +1148,7 @@
 
     // A list refresh or a closed pane can replace the control under a finger.
     const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
-    const tabActions = closeActions + ', [data-act="workspaceTab"], [data-act="terminal"], ' +
+    const tabActions = closeActions + ', [data-act="hideWorkspaceTab"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';

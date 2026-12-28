@@ -534,8 +534,37 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
         send(tab, 'attach', {address: tab.info.address, cols, rows});
     }
 
+    function flushCredit(tab) {
+        if (tab.creditTimer) {
+            clearTimeout(tab.creditTimer);
+            tab.creditTimer = 0;
+        }
+        const bytes = tab.pendingCredit || 0;
+        if (!bytes) return;
+        tab.pendingCredit = 0;
+        if (tab.state === 'live') send(tab, 'credit', {bytes});
+    }
+
+    function queueCredit(tab, length, immediate = false) {
+        tab.pendingCredit = (tab.pendingCredit || 0) + length;
+        if (immediate || tab.pendingCredit >= 32768) {
+            flushCredit(tab);
+        } else if (!tab.creditTimer) {
+            tab.creditTimer = setTimeout(() => flushCredit(tab), 16);
+        }
+    }
+
+    function resetCredit(tab) {
+        if (tab.creditTimer) {
+            clearTimeout(tab.creditTimer);
+            tab.creditTimer = 0;
+        }
+        tab.pendingCredit = 0;
+    }
+
     function attached(tab, version) {
         if (tab.touch) tab.touch.cancel();
+        resetCredit(tab);
         tab.term.clearSelection();
         tab.term.reset();
         tab.term.options.disableStdin = false;
@@ -574,7 +603,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
         // Acknowledge only consumed bytes; the core grants 256 KiB of initial stream credit.
         tab.term.write(bytes, () => {
             if (tab.state === 'live' && tab.generation === generation) {
-                send(tab, 'credit', {bytes: bytes.length});
+                queueCredit(tab, bytes.length, last);
                 if (last) finishPaint(tab, paint);
             }
         });
@@ -582,6 +611,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
 
     function end(tab, reason, message = '') {
         if (tab.touch) tab.touch.cancel();
+        resetCredit(tab);
         tab.generation++;
         tab.term.options.disableStdin = true;
         tab.state = 'ended';
@@ -596,6 +626,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
 
     function close(tab) {
         if (tab === active) show(null);
+        resetCredit(tab);
         if (tab.state === 'live' || tab.state === 'attaching') send(tab, 'detach');
         tab.state = 'closed';
         finishPaint(tab);

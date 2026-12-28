@@ -30,7 +30,9 @@ import android.widget.FrameLayout
 import com.jcraft.jsch.JSchException
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -207,23 +209,84 @@ class PocketActivity : Activity() {
     private fun hostEvent(id: String, event: JSONObject) =
         json("type" to "host", "id" to id, "event" to event)
 
-    private fun fromHost(id: String, owner: String, event: JSONObject) {
-        main.post {
-            val active = sessions[id]
-            if (stopped || active == null || active.owner != owner) return@post
-            when (event.text("type")) {
-                "authenticating", "connected" -> {
-                    active.online = true
-                    updateConnections()
-                    if (event.text("type") == "authenticating") return@post
+    private sealed class HostQueueItem(val id: String, val owner: String)
+    private class DataBatch(id: String, owner: String, val tab: String, initial: ByteArray) : HostQueueItem(id, owner) {
+        val bytes = ByteArrayOutputStream().apply { write(initial) }
+    }
+    private class ControlEvent(id: String, owner: String, val event: JSONObject) : HostQueueItem(id, owner)
+
+    private val queueLock = Any()
+    private val hostQueue = ArrayDeque<HostQueueItem>()
+    private var flushScheduled = false
+    private val flushRunnable = Runnable { drainHostQueue() }
+
+    private fun scheduleFlush() {
+        if (!flushScheduled) {
+            flushScheduled = true
+            main.post(flushRunnable)
+        }
+    }
+
+    private fun drainHostQueue() {
+        val batch = ArrayList<HostQueueItem>()
+        synchronized(queueLock) {
+            flushScheduled = false
+            batch.addAll(hostQueue)
+            hostQueue.clear()
+        }
+        for (item in batch) {
+            if (stopped) return
+            val active = sessions[item.id]
+            if (active == null || active.owner != item.owner) continue
+            when (item) {
+                is DataBatch -> {
+                    val encoded = Base64.getEncoder().encodeToString(item.bytes.toByteArray())
+                    deliver(hostEvent(item.id, json("type" to "data", "tab" to item.tab, "base64" to encoded)))
                 }
-                "disconnected" -> {
-                    sessions.remove(id, active)
-                    dialogs.cancel(owner)
-                    updateConnections()
+                is ControlEvent -> {
+                    val event = item.event
+                    when (event.text("type")) {
+                        "authenticating", "connected" -> {
+                            active.online = true
+                            updateConnections()
+                            if (event.text("type") == "authenticating") continue
+                        }
+                        "disconnected" -> {
+                            sessions.remove(item.id, active)
+                            dialogs.cancel(item.owner)
+                            updateConnections()
+                        }
+                    }
+                    deliver(hostEvent(item.id, event))
                 }
             }
-            deliver(hostEvent(id, event))
+        }
+    }
+
+    private fun fromHost(id: String, owner: String, event: JSONObject) {
+        if (event.text("type") == "data") {
+            val tab = event.text("tab")
+            val decoded = try {
+                Base64.getDecoder().decode(event.text("base64"))
+            } catch (_: IllegalArgumentException) {
+                return
+            }
+            synchronized(queueLock) {
+                val tail = hostQueue.lastOrNull()
+                if (tail is DataBatch && tail.id == id && tail.owner == owner && tail.tab == tab &&
+                    tail.bytes.size() + decoded.size <= 32 * 1024
+                ) {
+                    tail.bytes.write(decoded)
+                } else {
+                    hostQueue.addLast(DataBatch(id, owner, tab, decoded))
+                }
+                scheduleFlush()
+            }
+            return
+        }
+        synchronized(queueLock) {
+            hostQueue.addLast(ControlEvent(id, owner, event))
+            scheduleFlush()
         }
     }
 

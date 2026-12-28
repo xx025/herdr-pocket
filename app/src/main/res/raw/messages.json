@@ -73,6 +73,8 @@
     "closedHere": "Removed {address} from this device. You can reopen it.",
     "removeLocal": "Remove",
     "removeNamedTab": "Remove {name} from this device and keep it running",
+    "removedFromBar": "Hidden from bar · tap to reopen",
+    "hiddenTabsCount": "{count} hidden from bar · count includes all running tabs",
     "closeScope": "Terminals to end",
     "currentPane": "This pane",
     "entireTab": "Entire tab",
