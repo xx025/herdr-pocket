@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.8 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.9 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.8.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.8.apk
+sha256sum -c herdr-pocket-0.1.9.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.9.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.8)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.7 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.9)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.8 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -87,7 +87,11 @@ apksigner verify --print-certs herdr-pocket-0.1.8.apk
 
 输入 `dev@host:22` 这样的完整地址并按回车时，应用会精确匹配用户名、主机地址和端口。匹配到一条时直接打开，多条时可从列表选择。没有匹配项时会打开预填好的表单。例如，输入端口 `:22` 不会连到 `:2222`。
 
-在已连接的主机详情页，点刷新图标更新会话列表。点「⋮」打开主机选项。确认「删除主机」前，请核对用户名、地址和端口。默认端口 22 也会显示。删除已保存的主机时，会同时关闭它在本机的标签页。
+在主机详情页，点顶栏的 SSH 地址即可搜索主机和会话。点「⋮ → 主机指纹」可查看已保存的指纹。
+
+本机有打开的终端时，点「⋮」菜单首项「本机标签页」可切换标签页。移出最后一个终端后，该选项自动隐藏。
+
+主机已连接时，点刷新图标可更新会话列表。确认「删除主机」前，请核对用户名、地址和端口。默认端口 22 也会显示。删除已保存的主机时，会同时关闭它在本机的标签页。
 
 若两个连接的名称、用户名和主机地址都相同，只有端口不同，点首页的标签页计数即可区分。列表把端口放在 SSH 账号前，默认端口 22 也会显示。在小屏上切换或移出终端前，可先看 `t3 · :22` 和 `t3 · :2222` 这样的标记。
 
@@ -97,7 +101,7 @@ apksigner verify --print-certs herdr-pocket-0.1.8.apk
 
 **结束远端终端会为所有设备停止列表中的任务。** 请先保存工作。
 
-1. 点当前标签页旁的「×」。若「×」已滑出屏幕或只露出一部分，点「⋮ → 结束远端终端…」。横屏时若键盘使顶栏收起，可在键盘按钮旁找到「⋮」。
+1. 在终端点「⋮ → 结束远端终端…」。横屏时若键盘使顶栏收起，可在键盘按钮旁找到「⋮」。
 2. 有多个分屏时，默认选中「仅此分屏」。要一起结束标签页里的所有终端，选择「整个标签页」。
 3. 核对 SSH 账号、终端地址和列表中的关联子任务，再点「结束终端」或显示终端数量的确认按钮。点「取消」可让任务继续运行。
 
