@@ -288,11 +288,19 @@
 .terminal-bar .workspace-tabs[data-color="rose"] { --tab-accent: #ac3461; }
 .terminal-bar .workspace-tabs[data-color="slate"] { --tab-accent: #536581; }
 .dark .terminal-bar .workspace-tabs[data-color] { --tab-accent: var(--workspace-color); }
-.workspace-tab-button {
-    position: relative;
+.workspace-tab-item {
+    display: flex;
     flex: 0 0 auto;
     min-width: 44px;
-    max-width: 76%;
+    max-width: min(76%, 232px);
+}
+.workspace-tab-item.is-current { max-width: min(100% - 12px, 276px); }
+.workspace-tab-item:only-child { max-width: min(100%, 276px); }
+.workspace-tab-button {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 44px;
+    max-width: 100%;
     min-height: 44px;
     padding: 0 10px;
     gap: 3px;
@@ -303,7 +311,6 @@
     border-radius: 9px;
     touch-action: pan-x;
 }
-.workspace-tab-button:only-child { max-width: 100%; }
 .workspace-tab-button > .ico { --size: 18px; }
 .workspace-tab-button .pane-address {
     flex: 0 0 auto;
@@ -365,7 +372,7 @@
     .workspace-tab-list .row-main { min-height: 44px; padding-block: 5px; }
 }
 @media (min-width: 650px) {
-    #bar.terminal-bar .workspace-tab-button { max-width: 232px; padding-inline: 15px; }
+    .workspace-tab-button { padding-inline: 15px; }
 }
 
 /* Match the host search on the offline screen, leaving the first action above the fold. */
@@ -378,6 +385,8 @@
     .session-row > .row-main { gap: 5px; }
     .session-row .row-info small { font-size: var(--caption); }
     .terminal-title { padding-inline: 2px; }
+    .workspace-tab-button { padding-inline: 7px; gap: 1px; }
+    .workspace-tab-button .pane-address { margin-left: 1px; }
 }
 @media (max-width: 299px) {
     .workspace-brand strong { font-size: 16px; letter-spacing: -.65px; }
@@ -407,51 +416,10 @@
     .agent-pin::before, .workspace-toggle > .ico { transition: none; }
 }
 
-/* Keep the selected tab and its close button independently actionable. */
-.workspace-tab-item {
-    position: relative;
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    min-width: 44px;
-    max-width: min(76%, 232px);
-    border-radius: 9px;
-    touch-action: pan-x;
-}
-.workspace-tab-item.is-current {
-    min-width: 88px;
-    max-width: min(100% - 12px, 276px);
-    background: var(--tab-selected);
-}
-.workspace-tab-item:only-child { max-width: min(100%, 276px); }
-.workspace-tab-item.is-current::after {
-    content: "";
-    position: absolute;
-    inset: auto 8px 0;
-    height: 3px;
-    border-radius: 3px;
-    background: var(--tab-accent, var(--primary));
-    pointer-events: none;
-}
-#bar.terminal-bar .workspace-tab-item > .workspace-tab-button {
-    flex: 1 1 auto;
-    max-width: 100%;
-}
-#bar.terminal-bar .is-current > .workspace-tab-button {
-    padding-inline: 10px 0;
-    border-radius: 9px 0 0 9px;
-}
-.workspace-tab-item > .workspace-tab-button[aria-pressed="true"]:not(:active) { background: transparent; }
-.workspace-tab-item > .workspace-tab-button::after { content: none; }
+/* Management actions in the workspace and pane pickers. */
 .icon-button.tab-close { flex: 0 0 44px; }
-#bar .icon-button.tab-close .ico,
 .workspace-tab-row .tab-close .ico,
 .pane-list .row .tab-close .ico { font-size: 19px; color: inherit; }
-#bar .workspace-tab-item .tab-close {
-    color: var(--tab-secondary);
-    border-radius: 0 9px 9px 0;
-    touch-action: pan-x;
-}
 .workspace-tab-row {
     display: flex;
     align-items: center;
@@ -466,11 +434,6 @@
 .workspace-tab-row > .row-main:not(:only-child) { padding-right: 0; }
 .workspace-tab-row > .row-main[aria-pressed="true"]:not(:active) { background: transparent; }
 .pane-list .row > .tab-close { color: var(--sub); }
-
-@media (max-width: 359px) {
-    #bar.terminal-bar .is-current > .workspace-tab-button { padding-left: 7px; gap: 1px; }
-    .workspace-tab-item .pane-address { margin-left: 1px; }
-}
 
 /* Keep all three destinations available while a long workspace scrolls. */
 .workspace-brand strong { white-space: normal; line-height: 1.04; }

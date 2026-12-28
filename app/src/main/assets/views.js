@@ -108,25 +108,29 @@ function createViews(model, terminals) {
             button('reloadProfiles', ui.retryLoad, '', 'primary', 'sync'))}</div>`;
     }
 
-    function addressBar(title, symbol = 'tune') {
-        return `<button ${action('search')} class="address" aria-label="${esc(ui.searchLabel)}">${icon(symbol, 20)}
-            <span class="cut">${esc(title)}</span></button>`;
+    function addressBar(host) {
+        const address = profileAddress(host, false);
+        const full = profileAddress(host);
+        const port = full.slice(address.length);
+        return `<button ${action('search')} class="address" aria-label="${esc(ui.searchLabel)} · ${esc(full)}"
+            title="${esc(full)}"><span class="cut">${esc(address)}</span>${port ? `<span class="address-port">${esc(port)}</span>` : ''}</button>`;
     }
 
     function header(page) {
         const back = iconButton('back', 'arrow_back', ui.back);
         const home = iconButton('startPage', 'home', ui.home);
         const menu = iconButton('menu', 'more_vert', ui.more);
-        const total = tabs.size + 1;
-        const counter = `<button ${action('tabs')} class="icon-button" aria-label="${esc(formatText(ui.switchTabs, {count: total}))}">
-            <span class="tab-counter">${total > 99 ? ':)' : total}</span></button>`;
         switch (page.kind) {
             case 'home':
             case 'workspacePage':
-            case 'attention':
+            case 'attention': {
+                const total = tabs.size + 1;
+                const counter = `<button ${action('tabs')} class="icon-button" aria-label="${esc(formatText(ui.switchTabs, {count: total}))}">
+                    <span class="tab-counter">${total > 99 ? ':)' : total}</span></button>`;
                 return `<div class="workspace-brand"><img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
                     <strong>Herdr <span>Pocket</span></strong></div>` +
                     iconButton('search', 'search', ui.searchLabel) + counter + menu;
+            }
             case 'search':
                 return `<form class="search-mode" id="search-form">${back}
                     <input id="query" name="query" type="search" placeholder="${esc(ui.queryHint)}"
@@ -136,8 +140,7 @@ function createViews(model, terminals) {
             case 'terminal': return back + workspaceHeader(tabs.get(page.tab)) + menu;
             case 'host': {
                 const host = model.host(page.id);
-                return home + addressBar(profileAddress(host), model.connection(host.id).phase === 'online' ?
-                    'lock' : 'tune') + counter + iconButton('menu', 'more_vert', ui.hostOptions);
+                return home + addressBar(host) + iconButton('menu', 'more_vert', ui.hostOptions);
             }
             case 'tabs':
                 return button('search', ui.newTab, '', 'text-button', 'search') +
@@ -283,7 +286,7 @@ function createViews(model, terminals) {
         const state = model.connection(tab.host);
         const place = state.workspace?.location.get(tab.info.address);
         if (!place) return `<div class="terminal-title row-info"><strong class="cut">${esc(terminalTitle(tab.info))}</strong>
-            <small class="cut">${esc(hostTitle(model.host(tab.host)))} · ${esc(tab.info.address)}</small></div>` + closeButton(tab);
+            <small class="cut">${esc(hostTitle(model.host(tab.host)))} · ${esc(tab.info.address)}</small></div>`;
         const {group, tab: current} = place;
         const visible = workspaceTabs(group);
         const buttons = visible.map(item => {
@@ -296,10 +299,10 @@ function createViews(model, terminals) {
                 <button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
                 aria-pressed="${selected}" ${item.writable ? 'aria-keyshortcuts="F2 Shift+F10"' : ''}
                 ${split ? 'aria-haspopup="dialog"' : ''}><span class="cut">${esc(title)}</span>${pane}
-                ${split ? icon('expand_more', 18) : ''}</button>${selected ? closeButton(tab) : ''}</div>`;
+                ${split ? icon('expand_more', 18) : ''}</button></div>`;
         });
         const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
-        return `<div class="workspace-tabs" data-color="${group.color}" role="group"
+        return `<div class="workspace-tabs" data-color="${group.color}" data-pane="${esc(tab.id)}" role="group"
             aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>
             <button ${action('workspaceTabs', tab.host)} data-space="${esc(group.id)}" class="icon-button"
                 aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>`;
@@ -761,7 +764,7 @@ function createViews(model, terminals) {
         }
     }
 
-    function terminalMenu(tab, showClose) {
+    function terminalMenu(tab) {
         const id = tab.host;
         const state = model.connection(id);
         const place = state.workspace?.location.get(tab.info.address);
@@ -770,7 +773,7 @@ function createViews(model, terminals) {
             items += `<button ${tabAction('renameTab', place.group, place.tab)} class="setting">${icon('edit')}
                 <span class="row-info"><strong class="cut">${esc(ui.renameTab)}</strong></span></button>`;
         }
-        if (showClose) items += setting('closeTab', 'close', ui.closeTab, '', tab.id);
+        items += setting('closeTab', 'close', ui.closeTab, '', tab.id);
         if (state.phase === 'online') {
             if (tab.state === 'live') items += setting('compose', 'content_paste', ui.composeOrPaste);
             items += setting('create', 'add', ui.newTerminal, '', id);
@@ -783,11 +786,14 @@ function createViews(model, terminals) {
         return items + setting('edit', 'edit', ui.editHost, '', id);
     }
 
-    function menu(page, showClose = true) {
+    function menu(page) {
         const preferences = setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
-        if (page.kind === 'terminal') return terminalMenu(tabs.get(page.tab), showClose) + divider + preferences;
+        if (page.kind === 'terminal') return terminalMenu(tabs.get(page.tab)) + divider + preferences;
         const tools = setting('keys', 'vpn_key', ui.keys) + preferences;
-        if (page.kind === 'host') return hostMenu(model.host(page.id), true) + divider + tools;
+        if (page.kind === 'host') {
+            const openTabs = tabs.size ? setting('tabs', 'tab', ui.tabs) : '';
+            return openTabs + hostMenu(model.host(page.id), true) + divider + tools;
+        }
         if (page.kind === 'tabs') {
             const bulk = tabs.size > 1 ? setting('closeAll', 'close', ui.closeAllTabs) + divider : '';
             return bulk + setting('addHost', 'add_circle', ui.addHost) + setting('hosts', 'computer', ui.hosts) + divider + tools;

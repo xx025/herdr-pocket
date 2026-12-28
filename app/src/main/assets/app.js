@@ -341,7 +341,7 @@
         const place = active && model.connection(active.host).workspace?.location.get(active.info.address);
         const sameGroup = place && selected?.dataset.id === active.host && selected.dataset.space === place.group.id;
         const sameTab = sameGroup && selected.dataset.tab === place.tab.id;
-        const samePane = sameTab && strip.querySelector('.tab-close')?.dataset.id === active.id;
+        const samePane = sameTab && strip.dataset.pane === active.id;
         if (samePane && (stripTimer || tabPress)) {
             pendingHeader = true;
             return;
@@ -353,13 +353,12 @@
             .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
         const offset = anchor && anchor.getBoundingClientRect().left;
         const focused = strip?.contains(document.activeElement) && document.activeElement.closest('.workspace-tab-item')?.dataset.tab;
-        const focusTarget = document.activeElement.matches('.tab-close') ? '.tab-close' : '.workspace-tab-button';
         lastHeader = markup;
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
         if (!next) return;
         const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
-        if (sameGroup && focused) find(focused)?.querySelector(focusTarget)?.focus({preventScroll: true});
+        if (sameGroup && focused) find(focused)?.querySelector('.workspace-tab-button')?.focus({preventScroll: true});
         const item = anchor && find(anchor.dataset.tab);
         if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
@@ -910,29 +909,12 @@
         input.select();
     }
 
-    // The active tab may be outside the strip after the user scrolls sideways.
-    function closeButtonVisible(tabId) {
-        const button = bar.querySelector('.tab-close:enabled');
-        if (!button || button.dataset.id !== tabId) return false;
-        const bounds = button.getBoundingClientRect();
-        const parent = (button.closest('.workspace-tabs') || bar).getBoundingClientRect();
-        return bounds.width >= 44 && bounds.height >= 44 &&
-            bounds.left >= Math.max(0, parent.left) && bounds.right <= Math.min(innerWidth, parent.right) &&
-            bounds.top >= Math.max(0, parent.top) && bounds.bottom <= Math.min(innerHeight, parent.bottom) &&
-            (modal?.kind === 'menu' || button.contains(document.elementFromPoint(
-                bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)));
-    }
-
-    function menuItems() {
-        return views.menu(page, page.kind === 'terminal' && !closeButtonVisible(page.tab));
-    }
-
     function refreshMenu() {
         const row = modal?.kind === 'hostMenu';
         if (!row && modal?.kind !== 'menu') return;
         const host = row && model.host(modal.id);
         if ((row && !host) || !valid(page)) return dismiss(false);
-        const items = row ? views.hostMenu(host) : menuItems();
+        const items = row ? views.hostMenu(host) : views.menu(page);
         if (items === modal.items) return;
         const focus = document.activeElement.dataset.act;
         const title = row ? hostTitle(host) : layer.firstElementChild.getAttribute('aria-label');
@@ -963,7 +945,7 @@
                 dismiss();
                 return callback();
             }
-            case 'menu': return sheet('menu', page.kind === 'host' ? ui.hostOptions : ui.more, menuItems());
+            case 'menu': return sheet('menu', page.kind === 'host' ? ui.hostOptions : ui.more, views.menu(page));
             case 'hostMenu': {
                 const host = model.host(id);
                 if (host) sheet('hostMenu', hostTitle(host), views.hostMenu(host), id);
