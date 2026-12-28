@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.2 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.3 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.2.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.2.apk
+sha256sum -c herdr-pocket-0.1.3.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.3.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.2). Open the APK on your phone to install it. If you have v0.1.1, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.3). Open the APK on your phone to install it. If you have v0.1.2, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -51,9 +51,17 @@ Open a connected host to browse its Herdr workspaces. Each workspace groups rela
 
 Use **All workspaces** to find a project. To start a new one, choose **New workspace**, give it a name, and tap **Create** to open its first shell.
 
-Tap a tab at the top of the terminal to switch within the workspace. Tap the active tab again to choose a pane.
+Swipe left or right along the terminal’s top bar to browse tabs in this workspace. Tap a tab to switch to it. Tap the active tab again to choose a pane. The number in the bar counts tabs in this workspace, with each split tab counted once. Tap the number to see the list. To see all open tabs, tap the count on the home screen.
+
+To rename a workspace tab, long-press it or open **⋮ → Rename tab** in the active terminal. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
 
 Tap the pin next to an agent to keep it in **Pinned**. Other clients connected to the same Herdr Core instance can see the pin. Tap the pin again to unpin the agent.
+
+## Adjust text size and appearance
+
+Pinch two fingers together in the terminal to shrink the text or spread them apart to enlarge it. You can also open **⋮** and use **−**, **+**, or **Reset** under **Font size**. Herdr Pocket saves your choice in **Settings → Terminal font size**.
+
+In **Settings → Appearance**, choose **System** to follow Android’s theme as it changes, including in open terminals. Choose **Light** or **Dark** to keep that theme all day.
 
 ## Read and copy terminal output
 

@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.2 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.2/herdr-pocket-0.1.2.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.3 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.2.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.2.apk
+sha256sum -c herdr-pocket-0.1.3.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.3.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.2)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.1 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.3)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.2 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -51,9 +51,17 @@ apksigner verify --print-certs herdr-pocket-0.1.2.apk
 
 在「所有工作区」中查找项目。要新建工作区，点「新建工作区」，输入名称并点「创建」，即可打开第一个终端。
 
-点终端顶部的标签页，在同一工作区内切换终端。再点当前标签页可选择分屏。
+在终端顶栏左右滑动，浏览当前工作区的标签页。点按标签页即可切换，再点当前标签页可选择分屏。顶栏数字只统计当前工作区的标签页，多个分屏算一个标签页。点数字可查看列表。要查看全部已打开的标签页，点首页的标签页计数。
+
+长按工作区标签页，或在当前终端点「⋮ → 重命名标签页」。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
 
 点智能体旁的图钉，即可在「已置顶」中找到它。连接到同一 Herdr Core 实例的其他客户端也能看到置顶状态。再点一次图钉即可取消置顶。
+
+## 调整字号和外观
+
+在终端内双指捏合可缩小文字，双指张开可放大文字。也可以点「⋮」，在「字号」一栏点「−」「+」或「还原」。调整结果会同步保存到「设置 → 终端字号」。
+
+在「设置 → 外观」中选择「跟随系统」，应用和已打开的终端会随 Android 系统实时切换主题。也可以选「浅色」或「深色」来固定外观。
 
 ## 浏览和复制终端输出
 
