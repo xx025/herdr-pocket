@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.14/herdr-pocket-0.1.14.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.15/herdr-pocket-0.1.15.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.14 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.14/herdr-pocket-0.1.14.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.14/herdr-pocket-0.1.14.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.15 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.15/herdr-pocket-0.1.15.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.15/herdr-pocket-0.1.15.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.14.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.14.apk
+sha256sum -c herdr-pocket-0.1.15.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.15.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.14)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.13 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.15)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.14 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -66,7 +66,7 @@ apksigner verify --print-certs herdr-pocket-0.1.14.apk
 
 展开工作区后，只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
 
-在返回箭头和数字之间左右滑动，可浏览当前工作区的标签页。点标签页即可切换，再点当前标签页可选择分屏。
+在返回箭头和数字之间左右滑动，可浏览当前工作区的标签页。标签页溢出时左右边缘会渐隐提示。点标签页即可切换，再点当前标签页可选择分屏。
 
 | 数字位置 | 统计范围 |
 | --- | --- |
@@ -74,7 +74,7 @@ apksigner verify --print-certs herdr-pocket-0.1.14.apk
 | 终端顶栏最右侧 | 点开数字后，列表中有运行会话的标签页。一个标签页有多个分屏也只计一次。 |
 | 首页顶栏 | 首页本身和这台设备上已打开的终端。 |
 
-例如，两个标签页里共有五个运行中的会话。从本机移出某个标签页的最后一个终端后，顶栏可能只剩一个标签，但数字仍显示 **2**。点开数字，就能从列表重新打开另一个标签页。
+例如，两个标签页里共有五个运行中的会话。从本机移出某个标签页（即使未在本机打开）后，远端会话继续运行，顶栏可能只剩一个标签，但数字仍显示 **2**。点开数字，列表会提示已移出的标签数量，并标明总数含全部运行标签；仍可在列表中重新打开该标签页。
 
 按住某一行时，如果桌面端调整顺序让另一行移到指下，松手时会取消这次点按，避免打开、重命名或置顶其他会话。请重新点按目标控件。
 
@@ -126,7 +126,7 @@ apksigner verify --print-certs herdr-pocket-0.1.14.apk
 
 | 操作 | 手势或按键 |
 | --- | --- |
-| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容。快速滑动后，轻触屏幕即可停下。点快捷键栏中带底线的下箭头即可回到最新输出。 |
+| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容。快速滑动后，轻触屏幕即可停下。点快捷键栏中带底线的下箭头即可回到最新输出。大量输出会批量渲染以缓解卡顿。 |
 | 在全屏程序中翻页 | 若程序开启了鼠标跟踪，滑动会发送滚轮事件。在未开启鼠标跟踪的备用屏幕上，可点 PgUp、PgDn，或开启「滑动翻页」，下滑翻到上一页，上滑翻到下一页。 |
 | 复制几行文字 | 长按起始字符，拖动选中文字。底部快捷键栏会显示两个按钮，左侧是「取消」，右侧是「复制」。点任一按钮后，选区清除，快捷键恢复。 |
 | 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（…）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |
