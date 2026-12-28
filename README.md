@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.6 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.7 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.6.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.6.apk
+sha256sum -c herdr-pocket-0.1.7.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.7.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.6). Open the APK on your phone to install it. If you have v0.1.5, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.7). Open the APK on your phone to install it. If you have v0.1.6, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -98,6 +98,8 @@ If the task list changes, review it again. If the host can’t confirm the resul
 To finish a shell normally, type `exit` at its prompt and press **Enter**. Herdr Pocket removes the session once the host confirms it has ended.
 
 ## Adjust text size and appearance
+
+Android’s font size controls the app’s menus and labels. If you change it while Herdr Pocket is open, the interface updates automatically. Terminal text has its own size, from 9 to 22 px.
 
 Pinch two fingers together in the terminal to shrink the text or spread them apart to enlarge it. You can also open **⋮** and use **−**, **+**, or **Reset** under **Font size**. Herdr Pocket saves your choice in **Settings → Terminal font size**.
 
