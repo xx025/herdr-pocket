@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.3 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.4 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.3.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.3.apk
+sha256sum -c herdr-pocket-0.1.4.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.4.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.3). Open the APK on your phone to install it. If you have v0.1.2, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.4). Open the APK on your phone to install it. If you have v0.1.3, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -45,9 +45,13 @@ In **Settings → Language**, select **English**, **简体中文**, or **System*
 3. Tap **Save and connect**. On first connection, check the host key fingerprint with the server administrator before accepting it. Herdr Pocket saves the fingerprint and blocks connections if it changes.
 4. If the server requires a second factor, follow its prompts to enter a one-time code or approve a push request. Select an existing session or tap **New terminal**.
 
-## Find a session and pin an agent
+## Find a saved host
 
-Open a connected host to browse its Herdr workspaces. Each workspace groups related tabs, so you can switch from an agent writing code to a shell running tests in the same project.
+Open **My hosts** on the home screen to switch hosts or manage your saved SSH connections.
+
+## Browse workspaces and pin an agent
+
+On the home screen, tap **Workspaces** to browse projects on connected hosts. Each workspace groups related tabs. For example, you can switch between an agent writing code and a shell running tests in the same project.
 
 Use **All workspaces** to find a project. To start a new one, choose **New workspace**, give it a name, and tap **Create** to open its first shell.
 
@@ -56,6 +60,18 @@ Swipe left or right along the terminal’s top bar to browse tabs in this worksp
 To rename a workspace tab, long-press it or open **⋮ → Rename tab** in the active terminal. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
 
 Tap the pin next to an agent to keep it in **Pinned**. Other clients connected to the same Herdr Core instance can see the pin. Tap the pin again to unpin the agent.
+
+## Open an alert
+
+Tap the bell to open **Alerts**. The badge counts tabs with updates from connected hosts. If two panes in the same tab need input, the badge counts that tab once.
+
+Herdr Core updates are grouped by host, workspace, and tab. **Needs you** lists requests for input and errors first, followed by **Done** for new completions. Tap a row to open the exact pane. A completion alert is marked as read on this device when its terminal pane is visible.
+
+## Close a tab or end a shell
+
+- **Leave a task running.** Tap **×** next to the active tab or choose **⋮ → Close tab on this device**. You can reopen the remote session from its workspace.
+- **End a shell.** At the shell prompt, type `exit` and press **Enter**. Herdr Pocket removes the session from view once the host confirms it has ended.
+- **Recover a dropped connection.** When the network is back, tap **Reconnect**. If the remote shell is still running, you can resume it.
 
 ## Adjust text size and appearance
 

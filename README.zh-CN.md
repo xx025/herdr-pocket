@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.3 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.3/herdr-pocket-0.1.3.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.4 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.3.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.3.apk
+sha256sum -c herdr-pocket-0.1.4.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.4.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.3)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.2 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.4)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.3 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -45,9 +45,13 @@ apksigner verify --print-certs herdr-pocket-0.1.3.apk
 3. 点「保存并连接」。首次连接时，先向服务器管理员核对主机密钥指纹，确认一致后再信任。应用会保存指纹，若指纹发生变化则阻止连接。
 4. 若服务器要求两步验证，请按提示输入一次性验证码或批准推送请求。登录后，选择已有会话或点「新建终端」。
 
-## 按工作区查找会话，置顶智能体
+## 查找已保存的主机
 
-打开已连接的主机，查看它的 Herdr 工作区。每个工作区把相关标签页放在一起。例如，你可以在同一项目里，从智能体写代码的会话切换到运行测试的终端。
+在首页打开「我的主机」，可切换主机或管理已保存的 SSH 连接。
+
+## 浏览工作区和置顶智能体
+
+点首页的「工作区」，查看已连接主机上的项目。每个工作区将相关标签页放在一起。例如，在同一个项目里，你可以从智能体写代码的会话切换到运行测试的终端。
 
 在「所有工作区」中查找项目。要新建工作区，点「新建工作区」，输入名称并点「创建」，即可打开第一个终端。
 
@@ -56,6 +60,18 @@ apksigner verify --print-certs herdr-pocket-0.1.3.apk
 长按工作区标签页，或在当前终端点「⋮ → 重命名标签页」。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
 
 点智能体旁的图钉，即可在「已置顶」中找到它。连接到同一 Herdr Core 实例的其他客户端也能看到置顶状态。再点一次图钉即可取消置顶。
+
+## 查看通知
+
+点铃铛打开「通知」。角标显示已连接主机上有通知的标签页数。同一标签页的两个分屏都在等待输入时，角标只计一次。
+
+Herdr Core 的通知按主机、工作区和标签页分组。「需要关注」优先列出输入请求和错误，下方的「已完成」显示新完成的任务。点一条通知即可进入对应分屏。已完成任务的终端分屏显示后，对应通知会在本机标为已读。
+
+## 关闭标签页或退出 Shell
+
+- **让任务继续运行**。点当前标签页旁的「×」，或点「⋮ → 在本机关闭标签页」。之后可从工作区重新打开远端会话。
+- **退出 Shell**。在 Shell 提示符下输入 `exit` 并按回车。远端确认会话已结束后，应用会移除对应的会话页面。
+- **网络中断后恢复**。网络恢复后点「重新连接」。只要远端 Shell 仍在运行，就能继续原来的会话。
 
 ## 调整字号和外观
 
