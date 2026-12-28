@@ -214,7 +214,7 @@
     "helpDuo": "For Duo, select push or passcode from the server menu. After approving a push in Duo Mobile, return here to finish signing in.",
     "helpTabsTitle": "Terminals and tabs",
     "helpTabs": "Swipe to scroll. Tap the underlined down arrow on the shortcut bar to jump to the latest output. Long-press to select text or pinch to resize it. You can adjust or reset the font size in Settings. To compose or paste, tap … on the shortcut bar, then the pencil.",
-    "helpManageTerminal": "Tap the number at the top left to switch tabs. Tap the pencil to rename a tab or the down arrow to choose a pane. You can also long-press a tab to rename it. For an ungrouped terminal, tap its title. To end a remote terminal, tap × in the list and review the affected tasks before confirming. Going back or removing a tab from this device keeps the remote task running.",
+    "helpManageTerminal": "Tap the number at the top right to open the tab list. Tap a name to switch tabs, the pencil to rename a tab, or the down arrow to choose a pane. You can also long-press a tab to rename it. For an ungrouped terminal, tap its title. To end a remote terminal, tap × in the list and review the affected tasks before confirming. Going back or removing a tab from this device keeps the remote task running.",
     "helpStorageTitle": "Key storage",
     "helpStorage": "Private keys are encrypted on this device. Uninstalling the app deletes them. Passwords, passphrases and verification codes are used only during sign-in.",
     "fingerprint": "Host key fingerprint",

@@ -311,10 +311,10 @@ function createViews(model, terminals) {
                 ${split ? icon('expand_more', 18) : ''}</button></div>`;
         });
         const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
-        return `<button ${action('workspaceTabs', tab.host)} data-space="${esc(group.id)}" class="icon-button"
-                aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>
-            <div class="workspace-tabs" data-color="${group.color}" data-pane="${esc(tab.id)}" role="group"
-                aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>`;
+        return `<div class="workspace-tabs" data-color="${group.color}" data-pane="${esc(tab.id)}" role="group"
+                aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>
+            <button ${action('workspaceTabs', tab.host)} data-space="${esc(group.id)}" class="icon-button"
+                aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>`;
     }
 
     function workspaceTabList(group, current) {
