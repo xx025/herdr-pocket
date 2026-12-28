@@ -35,6 +35,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import kotlin.math.roundToInt
 
 class PocketActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -78,6 +79,9 @@ class PocketActivity : Activity() {
         web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         web.overScrollMode = View.OVER_SCROLL_NEVER
         web.settings.apply {
+            // Allow the 9px terminal font to be compensated before WebView zoom.
+            minimumFontSize = 1
+            minimumLogicalFontSize = 1
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = false
@@ -143,6 +147,8 @@ class PocketActivity : Activity() {
 
     override fun onConfigurationChanged(configuration: Configuration) {
         super.onConfigurationChanged(configuration)
+        val zoom = (configuration.fontScale * 100).roundToInt()
+        if (web.settings.textZoom != zoom) web.settings.textZoom = zoom
         send(json("type" to "system", "night" to isNight()))
     }
 

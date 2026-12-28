@@ -142,6 +142,23 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
     let active = null;
     let nextTab = 1;
     let fontSize = 13;
+
+    // WebView scales DOM fonts but xterm measures its cell grid on a canvas.
+    function syncTextScale() {
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position:absolute;visibility:hidden;font:100px monospace';
+        probe.textContent = 'W';
+        document.body.appendChild(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) return;
+        context.font = '100px monospace';
+        const scale = Math.round(100 * width / context.measureText('W').width) / 100;
+        if (Number.isFinite(scale) && scale > 0) document.documentElement.style.setProperty('--web-text-scale', scale);
+    }
+    syncTextScale();
+
     const lightTheme = {
         background: '#ffffff', foreground: '#202124', cursor: '#0b57d0', cursorAccent: '#ffffff',
         selectionBackground: '#bed7fb', selectionForeground: '#0b2856', selectionInactiveBackground: '#dbe5f1',
@@ -335,7 +352,10 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         // FitAddon divides rounded canvas pixels by the current row/column
         // count. Measuring the same layout again can change the result by one.
         if (!changed && layout && layout.width === width && layout.height === height && layout.dpr === dpr) return;
-        if (changed) term.options.fontSize = fontSize;
+        if (changed) {
+            tab.screen.style.setProperty('--terminal-font', fontSize + 'px');
+            term.options.fontSize = fontSize;
+        }
         const proposed = fit.proposeDimensions();
         if (!proposed) return;
         // FitAddon reads the border-box parent, which includes the screen padding.
@@ -343,10 +363,14 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         const cols = Math.max(2, Math.min(proposed.cols, Math.floor(width * term.cols / grid.offsetWidth)));
         const rows = Math.max(1, Math.min(proposed.rows, Math.floor(height * term.rows / grid.offsetHeight)));
         tab.layout = {width, height, dpr};
-        if (!changed && cols === term.cols && rows === term.rows) return;
+        const sameSize = !changed && cols === term.cols && rows === term.rows;
         const buffer = term.buffer.active;
-        const anchor = historyAnchor(buffer, term.cols);
-        term.resize(cols, rows);
+        const anchor = sameSize ? null : historyAnchor(buffer, term.cols);
+        if (!sameSize) term.resize(cols, rows);
+        // WebView also zooms explicit pixel line heights. A unitless value
+        // follows the corrected font size and the actual rounded grid height.
+        root.style.setProperty('--terminal-leading', grid.offsetHeight / term.rows / fontSize);
+        if (sameSize) return;
         term.refresh(0, term.rows - 1);
         if (buffer.type !== 'normal' || !buffer.baseY) return;
 
@@ -391,6 +415,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         const id = 'terminal-' + nextTab++;
         const screen = document.createElement('div');
         screen.className = 'screen';
+        screen.style.setProperty('--terminal-font', fontSize + 'px');
         screens.appendChild(screen);
         const term = new Terminal({
             theme: {...theme}, minimumContrastRatio: 4.5, reflowCursorLine: true,
@@ -547,7 +572,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
     }
 
     return {
-        tabs, open, show, attach, attached, data, end, close, setFontSize, setTheme, fitActive,
+        tabs, open, show, attach, attached, data, end, close, setFontSize, setTheme, fitActive, syncTextScale,
         paste, updateLanguage, showExtra, hideExtra
     };
 }

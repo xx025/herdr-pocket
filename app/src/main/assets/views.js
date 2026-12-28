@@ -701,7 +701,7 @@ function createViews(model, terminals) {
             ${divider}<h3 class="subheading">${esc(ui.appearance)}</h3>
             <div class="inset">${choices('theme', themes, model.theme)}</div>
             ${fontControls(ui.fontSize)}
-            <div class="inset"><pre class="terminal-sample" style="font-size:${model.font}px">$ hc ls\n<span>Herdr Pocket</span></pre></div>
+            <div class="inset"><pre class="terminal-sample" style="--terminal-font:${model.font}px">$ hc ls\n<span>Herdr Pocket</span></pre></div>
             ${divider}<h3 class="subheading">${esc(ui.connections)}</h3>
             <button ${action('background')} class="setting" role="switch" aria-checked="${model.background}"
                 aria-labelledby="background-label" aria-describedby="background-hint">

@@ -34,6 +34,14 @@
     background: var(--terminal-bg);
     color: var(--terminal-ink);
 }
+/* Match the unscaled pixel size used by xterm to measure its character grid. */
+.screen .xterm-rows, .screen .xterm-char-measure-element,
+.screen .composition-view, .screen .ime-preview, .terminal-sample {
+    font-size: calc(var(--terminal-font) / var(--web-text-scale, 1)) !important;
+}
+.screen .xterm-rows > div, .screen .composition-view, .screen .ime-preview {
+    line-height: var(--terminal-leading) !important;
+}
 .terminal-sample {
     padding: 12px 14px;
     border-radius: 12px;

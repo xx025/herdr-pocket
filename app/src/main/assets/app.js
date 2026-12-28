@@ -140,7 +140,7 @@
             controls.querySelector('[data-act="larger"]').disabled = size === fontRange.max;
         }
         const sample = $('.terminal-sample');
-        if (sample) sample.style.fontSize = size + 'px';
+        if (sample) sample.style.setProperty('--terminal-font', size + 'px');
     }
 
     screens.addEventListener('terminal-font', event => {
@@ -1514,6 +1514,7 @@
             case 'host': return onHost(event.id, event.event);
             case 'system':
                 night = event.night;
+                terminal.syncTextScale();
                 terminal.fitActive();
                 return applyTheme();
             case 'pause':
