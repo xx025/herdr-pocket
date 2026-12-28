@@ -236,6 +236,7 @@
         layer.classList.remove('closing');
         modal = {kind, id};
         const menu = kind === 'menu';
+        if (menu || kind === 'hostMenu') modal.items = body;
         layer.classList.toggle('menu-open', menu);
         layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${esc(title)}"
             class="${menu ? 'menu' : 'sheet'}${kind === 'renameTab' ? ' rename-tab-sheet' : ''}${kind === 'closeTerminal' ? ' close-terminal-sheet' : ''}">
@@ -248,7 +249,8 @@
     }
 
     function confirmAction(title, message, label, callback) {
-        sheet('confirm', title, `<div class="inset"><p>${esc(message)}</p><div class="actions">
+        const text = esc(message).replace(/\u200b/g, '<wbr>');
+        sheet('confirm', title, `<div class="inset"><p>${text}</p><div class="actions">
             ${views.button('dismiss', ui.cancel)}${views.button('confirm', label, '', 'primary destructive')}</div></div>`);
         modal.callback = callback;
     }
@@ -451,6 +453,7 @@
             page.scroll = content.scrollTop;
             render(true);
         }
+        refreshMenu();
     }
 
     function search() {
@@ -460,13 +463,18 @@
 
     function runSearch(forceAdd = false) {
         const query = page.query.trim();
-        const normalized = query.toLowerCase();
-        const matches = model.hosts.find(h => [h.name, h.address, profileAddress(h)]
-            .some(value => value && value.toLowerCase() === normalized));
-        if (!forceAdd && matches) return visitHost(matches.id);
-        const first = $('#content [data-act="terminal"], #content [data-act="host"]');
-        if (!forceAdd && first) return first.click();
-        const draft = parseDestination(query);
+        const {draft, explicit, exact} = searchDestination(query, model.hosts);
+        if (explicit && exact.length) {
+            if (exact.length === 1) visitHost(exact[0].id);
+            return;
+        }
+        if (!forceAdd && !explicit) {
+            const normalized = query.toLowerCase();
+            const match = model.hosts.find(h => [h.name, h.address].some(value => value && value.toLowerCase() === normalized));
+            if (match) return visitHost(match.id);
+            const first = $('#content [data-act="terminal"], #content [data-act="host"]');
+            if (first) return first.click();
+        }
         if (!draft && query) return toast(ui.invalidDestination);
         navigate({kind: 'edit', draft: draft || {}}, true);
     }
@@ -902,6 +910,36 @@
         input.select();
     }
 
+    // The active tab may be outside the strip after the user scrolls sideways.
+    function closeButtonVisible(tabId) {
+        const button = bar.querySelector('.tab-close:enabled');
+        if (!button || button.dataset.id !== tabId) return false;
+        const bounds = button.getBoundingClientRect();
+        const parent = (button.closest('.workspace-tabs') || bar).getBoundingClientRect();
+        return bounds.width >= 44 && bounds.height >= 44 &&
+            bounds.left >= Math.max(0, parent.left) && bounds.right <= Math.min(innerWidth, parent.right) &&
+            bounds.top >= Math.max(0, parent.top) && bounds.bottom <= Math.min(innerHeight, parent.bottom) &&
+            (modal?.kind === 'menu' || button.contains(document.elementFromPoint(
+                bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)));
+    }
+
+    function menuItems() {
+        return views.menu(page, page.kind === 'terminal' && !closeButtonVisible(page.tab));
+    }
+
+    function refreshMenu() {
+        const row = modal?.kind === 'hostMenu';
+        if (!row && modal?.kind !== 'menu') return;
+        const host = row && model.host(modal.id);
+        if ((row && !host) || !valid(page)) return dismiss(false);
+        const items = row ? views.hostMenu(host) : menuItems();
+        if (items === modal.items) return;
+        const focus = document.activeElement.dataset.act;
+        const title = row ? hostTitle(host) : layer.firstElementChild.getAttribute('aria-label');
+        sheet(modal.kind, title, items, modal.id);
+        if (focus) layer.querySelector(`[data-act="${focus}"]`)?.focus({preventScroll: true});
+    }
+
     function perform(button) {
         const {act, id, address, space} = button.dataset;
         if (act === 'larger') return setFont(model.font + 1);
@@ -925,7 +963,7 @@
                 dismiss();
                 return callback();
             }
-            case 'menu': return sheet('menu', ui.more, views.menu(page));
+            case 'menu': return sheet('menu', page.kind === 'host' ? ui.hostOptions : ui.more, menuItems());
             case 'hostMenu': {
                 const host = model.host(id);
                 if (host) sheet('hostMenu', hostTitle(host), views.hostMenu(host), id);
@@ -936,7 +974,6 @@
             case 'settings':
             case 'help':
             case 'tabs': return navigate({kind: act});
-            case 'newTab':
             case 'search': return search();
             case 'clearQuery': {
                 const input = $('#query');
@@ -964,8 +1001,14 @@
                     if (state.phase === 'online') post('refresh', {id: key});
                 }
                 return;
-            case 'remove': return confirmAction(ui.deleteHost,
-                formatText(ui.deleteHostHint, {name: hostTitle(model.host(id))}), ui.deleteAction, () => post('remove', {id}));
+            case 'remove': {
+                const host = model.host(id);
+                if (!host) return toast(ui.hostNotFound);
+                const endpoint = profileAddress(host, false) + '\u200b:' + host.port;
+                const name = host.name ? host.name + ' · ' + endpoint : endpoint;
+                return confirmAction(ui.deleteHost, formatText(ui.deleteHostHint, {name}),
+                    ui.deleteAction, () => post('remove', {id}));
+            }
             case 'pin': return showPin(id);
             case 'forget': return confirmAction(ui.forgetFingerprintTitle, ui.forgetFingerprintHint,
                 ui.removeAction, () => post('forget', {id}));
@@ -1076,7 +1119,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="workspaceTab"], [data-act="terminal"], ' +
         '.workspace-body [data-act="renameTab"], [data-act="toggleAgentPin"], ' +
-        '[data-act="switch"], .close-terminal-sheet [data-act]';
+        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
     let tabPress;
     let suppressTap = false;
@@ -1273,11 +1316,7 @@
             render();
         }
         switch (action) {
-            case 'init':
-                if (modal && modal.kind === 'hostMenu' && modal.id === id) {
-                    sheet('hostMenu', hostTitle(model.host(id)), views.hostMenu(model.host(id)), id);
-                }
-                return;
+            case 'init': return refreshMenu();
             case 'save':
             case 'saveConnect': {
                 saving = false;

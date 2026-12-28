@@ -598,6 +598,7 @@ details[open] > summary { margin-bottom: 8px; }
 .connected-host { display: flex; align-items: center; padding: 8px 6px 4px 20px; }
 .connected-host strong { font-size: 16px; }
 .connected-host .ico { font-size: 21px; }
+.connected-host .text-button { gap: 4px; padding-inline: 8px; }
 .workspace-group .info-line { margin: 0; padding: 12px; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .spin { display: inline-flex; animation: turn 1.15s linear infinite; }
@@ -627,6 +628,15 @@ details[open] > summary { margin-bottom: 8px; }
     #bar { padding-left: 14px; padding-right: 14px; }
 }
 @media (max-width: 359px) {
+    .connected-host { padding-inline: 16px 4px; }
+    .connected-host .text-button { padding-inline: 6px; }
+    .connected-host strong.cut {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
     .brand { font-size: 27px; gap: 6px; }
     .brand .mark { width: 36px; height: 36px; }
     .search-box { min-height: 50px; font-size: var(--body); padding-left: 14px; margin: 0 12px; }
@@ -639,6 +649,10 @@ details[open] > summary { margin-bottom: 8px; }
     .subheading { margin-inline: 16px; }
     .segment button { padding-inline: 2px; gap: 2px; }
     .split { grid-template-columns: minmax(0, 1fr) 78px; }
+}
+@media (max-width: 319px) {
+    #content .open-tabs .remove-local { padding-inline: 6px; }
+    .connected-host .text-button .ico { display: none; }
 }
 @media (max-width: 299px) {
     .brand { font-size: 24px; }

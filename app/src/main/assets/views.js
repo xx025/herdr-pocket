@@ -51,6 +51,16 @@ function parseDestination(raw) {
     return {address, user, port};
 }
 
+// A complete SSH destination must never fall through to a port prefix or a session name.
+function searchDestination(query, hosts) {
+    const value = query.trim();
+    const draft = parseDestination(value);
+    const explicit = !/\s/.test(value) && /@|^ssh:\/\/|^\[|:\d+\/?$|:.*:/i.test(value);
+    const exact = draft ? hosts.filter(host => host.address.toLowerCase() === draft.address.toLowerCase() &&
+        host.port === draft.port && (!draft.user || host.user === draft.user)) : [];
+    return {draft, explicit, exact};
+}
+
 function createViews(model, terminals) {
     const esc = escapeText;
     const {tabs} = terminals;
@@ -127,16 +137,16 @@ function createViews(model, terminals) {
             case 'host': {
                 const host = model.host(page.id);
                 return home + addressBar(profileAddress(host), model.connection(host.id).phase === 'online' ?
-                    'lock' : 'tune') + counter + menu;
+                    'lock' : 'tune') + counter + iconButton('menu', 'more_vert', ui.hostOptions);
             }
             case 'tabs':
-                return button('newTab', ui.newTab, '', 'text-button', 'add') +
+                return button('search', ui.newTab, '', 'text-button', 'search') +
                     '<span class="spacer"></span>' + iconButton('back', 'close', ui.exitTabs) + menu;
             default: {
                 const titles = {hosts: ui.hosts, edit: page.id ? ui.editHost : ui.addHost,
                     keys: ui.keys, settings: ui.settings, help: ui.help};
-                const tools = page.kind === 'hosts' ? iconButton('addHost', 'add', ui.addHost) :
-                    page.kind === 'keys' ? iconButton('addKey', 'add', ui.addKey) : '';
+                const tools = page.kind === 'hosts' && model.hosts.length ? iconButton('addHost', 'add', ui.addHost) :
+                    page.kind === 'keys' && model.keys.length ? iconButton('addKey', 'add', ui.addKey) : '';
                 return back + `<h2 class="cut">${titles[page.kind]}</h2>` + tools;
             }
         }
@@ -221,7 +231,7 @@ function createViews(model, terminals) {
         if (!tab) return '';
         const label = formatText(ui.closeNamedTab, {name: tab.info.address});
         return `<button ${action('closeTab', tab.id)} class="icon-button tab-close"
-            aria-haspopup="dialog" aria-label="${esc(label)}">${icon('close')}</button>`;
+            aria-haspopup="dialog" aria-label="${esc(label)}" title="${esc(ui.closeTab)}">${icon('close')}</button>`;
     }
 
     function closeDialog(review) {
@@ -360,8 +370,8 @@ function createViews(model, terminals) {
         const hosts = model.hosts.filter(host => (!page.id || page.id === host.id) &&
             model.connection(host.id).phase === 'online');
         const writable = hosts.filter(host => model.connection(host.id).writable);
-        const add = writable.length ? iconButton('newWorkspace', 'add', ui.newWorkspace,
-            selected?.host.id || (writable.length === 1 ? writable[0].id : '')) : '';
+        const target = selected?.writable ? selected.host.id : (writable.length === 1 ? writable[0].id : '');
+        const canAdd = !page.id && writable.length > 0;
         const heading = selected ? workspaceTitle(selected) : ui.allWorkspaces;
         const picker = `<button ${action('workspaces', page.id)} class="workspace-picker" aria-haspopup="dialog">
             <span class="cut">${esc(heading)}</span>${icon('expand_more', 22)}</button>`;
@@ -375,7 +385,12 @@ function createViews(model, terminals) {
         const rows = list => list.map(({host, info}) =>
             terminalRow(host, info, {context: page.id ? '' : hostTitle(host)})).join('');
         let html = '';
-        if (groups.length || add) html += `<div class="workspace-bar">${picker}${add}</div>`;
+        if (groups.length) {
+            const add = canAdd ? iconButton('newWorkspace', 'add', ui.newWorkspace, target) : '';
+            html += `<div class="workspace-bar">${picker}${add}</div>`;
+        } else if (canAdd) {
+            html += button('newWorkspace', ui.newWorkspace, target, 'text-button', 'add');
+        }
         if (hosts.some(host => model.connection(host.id).layoutError)) {
             html += `<p class="info-line">${esc(ui.layoutUnavailable)}</p>`;
         }
@@ -493,7 +508,7 @@ function createViews(model, terminals) {
                 ${model.hosts.map(hostRow).join('')}</section>` :
                 empty('computer', ui.firstHost, ui.firstHostHint, button('addHost', ui.addHost, '', 'primary', 'add'));
         } else if (!online.length) {
-            body = empty('wifi_off', ui.noConnectedHosts, ui.chooseHost, button('home', ui.myHosts));
+            body = empty('wifi_off', ui.noConnectedHosts, ui.chooseHostHint);
         } else if (online.every(host => model.connection(host.id).loading)) {
             body = `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         } else if (page.kind === 'attention') {
@@ -523,8 +538,7 @@ function createViews(model, terminals) {
         const extra = state.version ? 'Herdr Core ' + state.version :
             {password: ui.password, key: ui.sshPrivateKey, interactive: ui.interactive}[host.mode];
         const heading = `<div class="header-block"><div class="meta">${status(state.phase)}
-            <small class="cut">${esc(extra)}</small><span class="spacer"></span>
-            ${iconButton('hostMenu', 'more_vert', ui.hostOptions, id)}</div>
+            <small class="cut">${esc(extra)}</small></div>
             <h1>${esc(hostTitle(host))}</h1><p>${esc(profileAddress(host))}</p></div>`;
         if (state.phase === 'connecting') {
             return heading + `<div class="empty"><div class="circle blue"><span class="spin">${icon('sync', 31)}</span></div>
@@ -537,31 +551,31 @@ function createViews(model, terminals) {
                 ui[state.reason] || ui.reconnectHint,
                 button('connect', ui.reconnect, id, 'primary', 'refresh') + button('edit', ui.editHost, id));
         }
+        const emptyList = !state.loading && !state.terminals.length && !state.workspace?.groups.size;
         const tools = iconButton('refresh', 'refresh', ui.refreshSessions, id) +
-            iconButton('create', 'add', ui.newTerminal, id) + iconButton('hostMenu', 'more_vert', ui.hostOptions, id);
+            (emptyList ? '' : button('create', ui.newTerminal, id, 'text-button', 'add'));
         const title = `<div class="connected-host">
             <div class="row-info"><strong class="cut">${esc(hostTitle(host))}</strong>
             <small class="cut">${esc(extra)}</small></div>${tools}</div>`;
         if (state.loading) return title + `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         const rows = workspaceList(page);
-        const emptyList = !state.terminals.length && !state.workspace?.groups.size;
         return title + rows +
             (emptyList ? empty('terminal', ui.noSessions, ui.noSessionsHint, button('create', ui.newTerminal, id, 'primary', 'add')) : '');
     }
 
     function searchResults(query) {
         const key = query.trim().toLowerCase();
+        const {draft, explicit, exact} = searchDestination(query, model.hosts);
         const matches = (...fields) => fields.some(field => field && field.toLowerCase().includes(key));
-        const hosts = model.hosts.filter(h => !key || matches(hostTitle(h), h.address, h.user, profileAddress(h)));
-        const items = allTerminals().filter(({host, info}) => !key ||
+        const hosts = explicit ? exact : model.hosts.filter(h => !key || matches(hostTitle(h), h.address, h.user, profileAddress(h)));
+        const items = explicit ? [] : allTerminals().filter(({host, info}) => !key ||
             matches(hostTitle(host), terminalTitle(info), info.address, info.message, info.cwd, info.program, info.where));
-        const candidate = parseDestination(query);
         let results = '';
         if (items.length) results += section(ui.sessions) +
             items.map(({host, info}) => terminalRow(host, info, {context: hostTitle(host)})).join('');
         if (hosts.length) results += section(ui.hosts) + hosts.map(hostRow).join('');
-        if (candidate && !hosts.some(h => profileAddress(h).toLowerCase() === profileAddress(candidate).toLowerCase())) {
-            results += row('useQuery', '', circle('add', 'blue'), profileAddress(candidate), ui.addSshHost);
+        if (draft && !exact.length) {
+            results += row('useQuery', '', circle('add', 'blue'), profileAddress(draft), ui.addSshHost);
         } else if (!results) {
             results = `<p class="info-line">${key ? ui.noMatch :
                 ui.addressExample}</p>${setting('addHost', 'add', ui.addHost)}`;
@@ -747,51 +761,54 @@ function createViews(model, terminals) {
         }
     }
 
-    function menu(page) {
-        let special = '';
-        const id = page.kind === 'terminal' ? tabs.get(page.tab).host : page.id;
-        if (page.kind === 'terminal') {
-            const place = model.connection(id).workspace?.location.get(tabs.get(page.tab).info.address);
-            special = fontControls(ui.fontLabel);
-            if (place?.tab.writable) {
-                special += `<button ${tabAction('renameTab', place.group, place.tab)} class="setting">${icon('edit')}
-                    <span class="row-info"><strong class="cut">${esc(ui.renameTab)}</strong></span></button>`;
-            }
-            special += setting('closeTab', 'close', ui.closeTab, '', page.tab);
+    function terminalMenu(tab, showClose) {
+        const id = tab.host;
+        const state = model.connection(id);
+        const place = state.workspace?.location.get(tab.info.address);
+        let items = fontControls(ui.fontLabel);
+        if (place?.tab.writable) {
+            items += `<button ${tabAction('renameTab', place.group, place.tab)} class="setting">${icon('edit')}
+                <span class="row-info"><strong class="cut">${esc(ui.renameTab)}</strong></span></button>`;
         }
-        if (page.kind === 'terminal' || page.kind === 'host') {
-            if (model.connection(id).phase === 'online') {
-                if (page.kind === 'terminal' && tabs.get(page.tab).state === 'live') {
-                    special += setting('compose', 'content_paste', ui.composeOrPaste);
-                }
-                special += setting('create', 'add', ui.newTerminal, '', id);
-                if (model.connection(id).writable) special += setting('newWorkspace', 'add_circle', ui.newWorkspace, '', id);
-                if (page.kind === 'terminal') special += setting('host', 'computer', ui.hostSessions, '', id);
-                else special += setting('refresh', 'refresh', ui.refreshSessions, '', id);
-                special += setting('disconnect', 'logout', ui.disconnect, '', id);
-            } else if (model.connection(id).phase === 'offline') {
-                special += setting('connect', 'refresh', ui.reconnect, '', id);
-            }
-            special += setting('edit', 'edit', ui.editHost, '', id) + divider;
-        } else if (page.kind === 'tabs' && tabs.size) {
-            special = setting('closeAll', 'close', ui.closeAllTabs) + divider;
-        } else if (['home', 'workspacePage', 'attention'].includes(page.kind) && model.hosts.some(host => model.connection(host.id).phase === 'online')) {
-            special = setting('refreshAll', 'refresh', ui.refreshSessions) + divider;
+        if (showClose) items += setting('closeTab', 'close', ui.closeTab, '', tab.id);
+        if (state.phase === 'online') {
+            if (tab.state === 'live') items += setting('compose', 'content_paste', ui.composeOrPaste);
+            items += setting('create', 'add', ui.newTerminal, '', id);
+            if (state.writable) items += setting('newWorkspace', 'add_circle', ui.newWorkspace, '', id);
+            items += setting('host', 'computer', ui.hostSessions, '', id);
+            items += setting('disconnect', 'logout', ui.disconnect, '', id);
+        } else if (state.phase === 'offline' && tab.state !== 'ended') {
+            items += setting('connect', 'refresh', ui.reconnect, '', id);
         }
-        if (page.kind === 'terminal') return special + setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
-        return special + setting('newTab', 'add', ui.newTab) + setting('addHost', 'add_circle', ui.addHost) +
-            setting('hosts', 'computer', ui.hosts) + setting('keys', 'vpn_key', ui.keys) + divider +
-            setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
+        return items + setting('edit', 'edit', ui.editHost, '', id);
     }
 
-    function hostMenu(host) {
+    function menu(page, showClose = true) {
+        const preferences = setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
+        if (page.kind === 'terminal') return terminalMenu(tabs.get(page.tab), showClose) + divider + preferences;
+        const tools = setting('keys', 'vpn_key', ui.keys) + preferences;
+        if (page.kind === 'host') return hostMenu(model.host(page.id), true) + divider + tools;
+        if (page.kind === 'tabs') {
+            const bulk = tabs.size > 1 ? setting('closeAll', 'close', ui.closeAllTabs) + divider : '';
+            return bulk + setting('addHost', 'add_circle', ui.addHost) + setting('hosts', 'computer', ui.hosts) + divider + tools;
+        }
+        const online = model.hosts.some(host => model.connection(host.id).phase === 'online');
+        return (online ? setting('refreshAll', 'refresh', ui.refreshSessions) + divider : '') + tools;
+    }
+
+    function hostMenu(host, detail = false) {
         const id = host.id;
-        const phase = model.connection(id).phase;
-        const main = phase === 'offline' ? setting('connect', 'bolt', ui.connect, '', id) :
-            setting('disconnect', 'logout', phase === 'online' ? ui.disconnect : ui.cancelConnection, '', id);
-        const pin = host.fingerprint ? setting('pin', 'verified_user', ui.fingerprint, '', id) : '';
-        return main + setting('edit', 'edit', ui.editHost, '', id) + pin + divider +
-            setting('remove', 'delete', ui.deleteHost, '', id);
+        const {phase, writable} = model.connection(id);
+        let items = '';
+        if (detail && phase === 'online' && writable) {
+            items += setting('newWorkspace', 'add_circle', ui.newWorkspace, '', id);
+        }
+        if (!detail && phase === 'offline') items += setting('connect', 'bolt', ui.connect, '', id);
+        if (!detail || phase !== 'offline') items += setting('edit', 'edit', ui.editHost, '', id);
+        if (host.fingerprint) items += setting('pin', 'verified_user', ui.fingerprint, '', id);
+        if (phase === 'online') items += setting('disconnect', 'logout', ui.disconnect, '', id);
+        if (!detail && phase === 'connecting') items += setting('disconnect', 'logout', ui.cancelConnection, '', id);
+        return items + (items ? divider : '') + setting('remove', 'delete', ui.deleteHost, '', id);
     }
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,

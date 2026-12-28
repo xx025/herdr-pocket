@@ -223,6 +223,29 @@
     #term-extra:not([hidden]) + #term-keys { grid-column: 2; }
 }
 
+/* When the IME hides the tab bar, reuse its menu beside the keyboard control. */
+@media (max-height: 200px) {
+    #bar.terminal-bar { display: contents; }
+    #bar.terminal-bar > :not([data-act="menu"]) { display: none; }
+    #bar.terminal-bar > [data-act="menu"] {
+        position: fixed;
+        bottom: 0;
+        right: 0;
+        z-index: 3;
+        width: 48px;
+        height: 45px;
+        border-radius: 0;
+        border-top: 1px solid var(--terminal-key-line);
+        background-color: var(--terminal-key-surface);
+        color: var(--terminal-key-ink);
+    }
+    #bar.terminal-bar > [data-act="menu"]:active { background-color: var(--terminal-key-pressed); }
+    #term-keys { margin-right: 48px; }
+}
+@media (min-width: 600px) and (max-height: 200px) {
+    #terminal { grid-template-columns: minmax(0, 1fr) 364px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     #term-keys [data-key="more"],
     .xterm .xterm-scrollable-element > .visible,
