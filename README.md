@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.4 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.4/herdr-pocket-0.1.4.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.5 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.4.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.4.apk
+sha256sum -c herdr-pocket-0.1.5.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.5.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.4). Open the APK on your phone to install it. If you have v0.1.3, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.5). Open the APK on your phone to install it. If you have v0.1.4, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -45,9 +45,13 @@ In **Settings → Language**, select **English**, **简体中文**, or **System*
 3. Tap **Save and connect**. On first connection, check the host key fingerprint with the server administrator before accepting it. Herdr Pocket saves the fingerprint and blocks connections if it changes.
 4. If the server requires a second factor, follow its prompts to enter a one-time code or approve a push request. Select an existing session or tap **New terminal**.
 
-## Find a saved host
+## Check alerts
 
-Open **My hosts** on the home screen to switch hosts or manage your saved SSH connections.
+The home screen puts **Alerts** first, followed by **Workspaces** and **My hosts**. If you haven’t chosen a section yet, the first connection opens **Alerts** when updates are waiting and **Workspaces** otherwise.
+
+The bell counts tabs with updates. Two panes in the same tab count once. **Needs you** lists input requests and errors before new completions under **Done**. If saved hosts share a name, check the SSH account and address shown on the alert.
+
+Tap a row to open the corresponding pane. A completion alert is marked as read on this device when its terminal is visible.
 
 ## Browse workspaces and pin an agent
 
@@ -61,17 +65,23 @@ To rename a workspace tab, long-press it or open **⋮ → Rename tab** in the a
 
 Tap the pin next to an agent to keep it in **Pinned**. Other clients connected to the same Herdr Core instance can see the pin. Tap the pin again to unpin the agent.
 
-## Open an alert
+## Find a saved host
 
-Tap the bell to open **Alerts**. The badge counts tabs with updates from connected hosts. If two panes in the same tab need input, the badge counts that tab once.
+Open **My hosts** on the home screen to switch hosts or manage your saved SSH connections.
 
-Herdr Core updates are grouped by host, workspace, and tab. **Needs you** lists requests for input and errors first, followed by **Done** for new completions. Tap a row to open the exact pane. A completion alert is marked as read on this device when its terminal pane is visible.
+## Leave a terminal or end a remote task
 
-## Close a tab or end a shell
+To keep a task running, go back from the terminal. To clear it from your phone’s list, tap the tab count on the home screen and choose **Remove** beside the terminal. You can reopen it from **Workspaces**.
 
-- **Leave a task running.** Tap **×** next to the active tab or choose **⋮ → Close tab on this device**. You can reopen the remote session from its workspace.
-- **End a shell.** At the shell prompt, type `exit` and press **Enter**. Herdr Pocket removes the session from view once the host confirms it has ended.
-- **Recover a dropped connection.** When the network is back, tap **Reconnect**. If the remote shell is still running, you can resume it.
+**Ending a remote terminal stops the listed tasks for everyone.** Save your work first.
+
+1. Tap **×** beside the active tab or choose **⋮ → End remote terminal…**.
+2. In a split tab, **This pane** is selected by default. Choose **Entire tab** to end all its terminals together.
+3. Check the SSH account, terminal addresses and any child tasks in the list. Confirm with **End terminal** or the button showing the number of terminals. Tap **Cancel** to keep them running.
+
+If the task list changes, review it again. If the host can’t confirm the result, check which sessions are still running before trying again. For tabs with a mix of terminal and other panes, use Herdr Desktop to close the entire tab. Ending the last tab may also close its workspace on the desktop.
+
+To finish a shell normally, type `exit` at its prompt and press **Enter**. Herdr Pocket removes the session once the host confirms it has ended.
 
 ## Adjust text size and appearance
 
@@ -90,13 +100,13 @@ In **Settings → Appearance**, choose **System** to follow Android’s theme as
 
 ## Keep SSH connected while switching apps
 
-On your first connection, allow notifications if Android asks. **Background SSH** is on by default once notifications are allowed. It helps keep sign-in active when you switch to an authenticator to get a one-time code. Return before the server’s sign-in request expires. When prompted for a numeric one-time code, you can paste six to eight digits with spaces between groups.
+On your first connection, allow notifications if Android asks. **Background SSH** is on by default once notifications are allowed. While waiting for you to enter a one-time code, Herdr Pocket sends an SSH keepalive every 20 seconds. The server’s authentication timeout still applies. When prompted for a numeric one-time code, you can paste six to eight digits with spaces between groups.
 
 One notification shows the SSH connection count. Tap **Return** to reopen Herdr Pocket or **Disconnect all** to close all SSH connections.
 
 If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **Notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
 
-If sign-in times out, start it again. If a network interruption disconnects a session, wait for the network to recover, tap **Reconnect**, and sign in if prompted. You can resume the terminal if it’s still running on the host.
+After sign-in, Herdr Pocket allows time for brief network interruptions to clear. If SSH disconnects, wait for the network to recover, tap **Reconnect** and use a fresh code if prompted. You can resume a terminal that’s still running on the host.
 
 ## If saved data won’t load
 
