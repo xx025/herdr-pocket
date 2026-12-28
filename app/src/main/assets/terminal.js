@@ -134,6 +134,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
     const keyboard = document.querySelector('#term-keys');
     const extra = document.querySelector('#term-extra');
     const more = keyboard.querySelector('[data-key="more"]');
+    const latestButton = keyboard.querySelector('[data-key="scrollToBottom"]');
     const keyboardButton = keyboard.querySelector('[data-key="showKeyboard"]');
     const controlButton = extra.querySelector('[data-key="control"]');
     const swipePage = extra.querySelector('[data-key="swipePage"]');
@@ -219,6 +220,15 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         if (event.detail.prompt) showExtra();
     });
 
+    function showLatest(visible) {
+        latestButton.hidden = !visible;
+        screens.parentElement.classList.toggle('has-history', visible);
+    }
+
+    screens.addEventListener('terminal-history', event => {
+        if (event.target === active?.screen) showLatest(event.detail);
+    });
+
     function latchControl(value) {
         control = value;
         controlButton.setAttribute('aria-pressed', String(value));
@@ -261,6 +271,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
 
     function sendKey(key) {
         const tab = active;
+        if (key === 'scrollToBottom') return tab?.touch.latest();
         if (!tab || tab.state !== 'live') return;
         if (key === 'more') {
             if (extra.hidden) showExtra();
@@ -446,6 +457,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         }
         resetKeys();
         active = tab;
+        showLatest(!!active?.screen.matches('.scrolled:not(.selecting)'));
         if (!active) return;
         active.screen.classList.add('active');
         if (!tab.term.element) {

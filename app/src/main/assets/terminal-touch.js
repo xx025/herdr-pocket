@@ -3,25 +3,25 @@
 function bindTerminalTouch(term, screen, icon, copy, font) {
     const root = term.element;
     const grid = root.querySelector('.xterm-screen');
-    const latestButton = document.createElement('button');
-    latestButton.type = 'button';
-    latestButton.className = 'term-latest';
-    latestButton.innerHTML = icon('keyboard_arrow_down', 23);
+    const rows = grid.querySelector('.xterm-rows');
+    const viewport = grid.parentElement;
     const selection = document.createElement('div');
     selection.className = 'term-selection';
     selection.innerHTML = '<button type="button" class="term-copy"></button><button type="button" class="term-cancel"></button>';
-    screen.append(latestButton, selection);
+    screen.appendChild(selection);
     let gesture = null;
     let pinch = null;
     let hold = 0;
     let frame = 0;
+    let motion = null;
+    let brakeUntil = 0;
+    let lastHistory;
     let pageEnabled = false;
     let prompted = false;
     let lastAvailable = false;
     let nextPage = 0;
 
     function updateLanguage() {
-        latestButton.setAttribute('aria-label', ui.scrollToBottom);
         selection.firstChild.textContent = ui.copySelection;
         selection.lastChild.textContent = ui.cancel;
     }
@@ -34,22 +34,35 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
     function update() {
         const away = awayFromBottom();
         const selected = term.hasSelection();
+        const showLatest = away && !selected;
         screen.classList.toggle('scrolled', away);
         screen.classList.toggle('selecting', selected);
-        latestButton.hidden = !away || selected;
-        selection.hidden = !selected;
+        if (selection.hidden === selected) selection.hidden = !selected;
+        if (lastHistory === showLatest) return;
+        lastHistory = showLatest;
+        screen.dispatchEvent(new CustomEvent('terminal-history', {bubbles: true, detail: showLatest}));
     }
 
     function stopMomentum() {
+        if (!motion) return;
         cancelAnimationFrame(frame);
         frame = 0;
+        if (motion.extra) motion.extra.remove();
+        grid.style.transform = '';
+        viewport.style.clipPath = '';
+        motion = null;
+    }
+
+    function releaseTouch() {
+        clearTimeout(hold);
+        gesture = null;
+        document.removeEventListener('touchstart', outsideTouch, true);
     }
 
     function cancelGesture() {
         stopMomentum();
-        clearTimeout(hold);
-        gesture = null;
-        document.removeEventListener('touchstart', outsideTouch, true);
+        releaseTouch();
+        brakeUntil = 0;
         if (pinch) finishPinch(false);
     }
 
@@ -114,41 +127,122 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
         term.input(distance > 0 ? '\x1b[5~' : '\x1b[6~');
     }
 
-    function scroll(drag, distance) {
+    function wheel(drag, distance) {
+        if (!tracksWheel() || term.options.disableStdin || awayFromBottom()) return;
         drag.remainder += distance;
         const lines = Math.sign(drag.remainder) * Math.round(Math.abs(drag.remainder) / drag.height);
-        if (!lines) return true;
         drag.remainder -= lines * drag.height;
-        if (drag.remote) {
-            if (!tracksWheel() || term.options.disableStdin || awayFromBottom()) return false;
-            for (let count = 0; count < Math.min(6, Math.abs(lines)); count++) {
-                root.dispatchEvent(new WheelEvent('wheel', {
-                    clientX: drag.x, clientY: drag.y, deltaMode: WheelEvent.DOM_DELTA_LINE,
-                    deltaY: Math.sign(lines), cancelable: true
-                }));
-            }
-            return true;
+        for (let count = 0; count < Math.min(6, Math.abs(lines)); count++) {
+            root.dispatchEvent(new WheelEvent('wheel', {
+                clientX: drag.x, clientY: drag.y, deltaMode: WheelEvent.DOM_DELTA_LINE,
+                deltaY: Math.sign(lines), cancelable: true
+            }));
         }
-        const buffer = term.buffer.active;
-        if (buffer.type !== 'normal') return false;
-        drag.scrolled = true;
-        term.scrollLines(lines);
-        const atEdge = lines < 0 ? buffer.viewportY === 0 : buffer.viewportY === buffer.baseY;
-        if (atEdge) drag.remainder = 0;
-        return !atEdge;
     }
 
-    function coast(drag) {
-        let previous = performance.now();
-        function step(now) {
-            frame = 0;
-            const elapsed = Math.min(40, Math.max(0, now - previous));
-            previous = now;
-            drag.speed *= Math.exp(-elapsed / 210);
-            if (Math.abs(drag.speed) < 0.05 || !scroll(drag, drag.speed * elapsed)) return;
-            frame = requestAnimationFrame(step);
+    // xterm repaints whole rows. Scroll to the far side of the finger's
+    // position and keep just the departing row to cover the fractional edge.
+    function advance(drag, align = false) {
+        const buffer = term.buffer.active;
+        const before = buffer.viewportY;
+        const height = drag.height;
+        const min = -before * height;
+        const max = (buffer.baseY - before) * height;
+        const target = Math.max(min, Math.min(max, drag.remainder + drag.pending));
+        drag.pending = 0;
+        if (target === min || target === max) drag.glide = null;
+        if (!align && target * drag.remainder > 0 && Math.abs(target) < height - 0.01) {
+            drag.remainder = target;
+        } else {
+            const lines = Math.sign(target) * Math.ceil((Math.abs(target) - 0.01) / height);
+            if (lines) term.scrollLines(lines);
+            const moved = buffer.viewportY - before;
+            drag.moved = moved;
+            if (moved) drag.scrolled = true;
+            drag.remainder = target - moved * height;
+            // The DOM still holds the previous frame until xterm's next rAF.
+            const leaving = rows && rows.children[moved > 0 ? moved - 1 : term.rows + moved];
+            if (Math.abs(drag.remainder) < 0.01 || !leaving || !moved) {
+                drag.remainder = 0;
+            } else {
+                drag.edge = leaving.cloneNode(true);
+            }
         }
-        frame = requestAnimationFrame(step);
+        frame = requestAnimationFrame(paint);
+    }
+
+    function paintOffset(drag) {
+        if (drag.remainder && drag.edge) {
+            if (!drag.extra) {
+                drag.extra = rows.cloneNode(false);
+                drag.extra.setAttribute('aria-hidden', 'true');
+                drag.extra.style.position = 'absolute';
+                drag.extra.style.left = '0';
+                grid.appendChild(drag.extra);
+                viewport.style.clipPath = 'inset(0 -100%)';
+            }
+            const y = drag.remainder < 0 ? -drag.height : term.rows * drag.height;
+            drag.extra.style.top = y + 'px';
+            drag.extra.textContent = '';
+            drag.extra.appendChild(drag.edge);
+            drag.edge = null;
+        }
+        grid.style.transform = drag.remainder ? 'translate3d(0,' + -drag.remainder + 'px,0)' : '';
+        drag.visible = drag.remainder;
+        drag.moved = 0;
+    }
+
+    // Android can merge the final moves or report a tiny correction on lift.
+    // Estimate release velocity over recent travel instead of the last delta.
+    function releaseSpeed(drag, time) {
+        if (!drag.trail.length || time - drag.time > 80 || Math.abs(drag.y - drag.lastY) < 32) return 0;
+        const first = drag.trail[0];
+        const speed = (first.y - drag.lastY) / Math.max(8, drag.time - first.time);
+        if (Math.abs(speed) < 0.3) return 0;
+        return Math.max(-3, Math.min(3, speed));
+    }
+
+    // Choose the resting row before deceleration. A cubic ease-out starts at
+    // the release speed and ends on that row without snapping backwards.
+    function settle(drag, speed) {
+        const start = drag.remainder + drag.pending;
+        const travel = Math.abs(drag.lastY - drag.y);
+        const short = travel >= 9 && travel < drag.height / 2;
+        const projected = speed * Math.min(300, 175 + Math.abs(speed) * 85);
+        const targetRow = short ? 0 : Math.round((start + projected) / drag.height);
+        const distance = targetRow * drag.height - start;
+        const duration = speed ? 3 * distance / speed : 90;
+        if (distance) drag.glide = {start: performance.now(), duration, distance, remaining: distance};
+        if (!speed && targetRow && !frame) return advance(drag, true);
+        if (!frame) frame = requestAnimationFrame(paint);
+    }
+
+    function paint(now) {
+        frame = 0;
+        const drag = motion;
+        if (!drag) return;
+        paintOffset(drag);
+        const glide = drag.glide;
+        if (glide) {
+            const fraction = Math.max(0, 1 - Math.max(0, now - glide.start) / glide.duration);
+            const remaining = glide.distance * fraction ** 3;
+            const next = Math.abs(remaining) < 0.05 ? 0 : remaining;
+            drag.pending += glide.remaining - next;
+            glide.remaining = next;
+            if (!next) drag.glide = null;
+        }
+        if (drag.pending) advance(drag);
+        else if (drag.glide) frame = requestAnimationFrame(paint);
+        else if (!gesture) stopMomentum();
+    }
+
+    function brake() {
+        // A frame may already be queued in xterm. Keep the last visible text
+        // still under the new finger, even if it starts dragging immediately.
+        cancelAnimationFrame(frame);
+        frame = 0;
+        if (motion.moved) term.scrollLines(-motion.moved);
+        return {remainder: motion.visible || 0, extra: motion.extra};
     }
 
     // xterm indices are terminal cells, not UTF-16 offsets. Include both halves
@@ -181,6 +275,7 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
     }
 
     function beginPinch(a, b) {
+        stopMomentum();
         clearTimeout(hold);
         gesture = null;
         const rect = root.getBoundingClientRect();
@@ -234,23 +329,32 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
             if (event.touches.length !== 2 || !gesture) return cancelGesture();
             return beginPinch(event.touches[0], event.touches[1]);
         }
-        const moving = !!frame;
-        cancelGesture();
-        if (event.target.closest('.scrollbar')) return;
+        if (event.target.closest('.scrollbar')) return cancelGesture();
+        const moving = !!motion && !gesture;
+        const braking = moving || event.timeStamp < brakeUntil;
+        const stopped = moving ? brake() : null;
+        if (!moving) cancelGesture();
+        brakeUntil = 0;
         // WebView can focus xterm's hidden editor before the first touchmove.
         // Decide whether to focus only once a real tap is known on touchend.
         if (event.cancelable) event.preventDefault();
         const touch = event.touches[0];
         const rect = grid.getBoundingClientRect();
-        if (!rect.height || !rect.width) return;
+        if (!rect.height || !rect.width) return cancelGesture();
         document.addEventListener('touchstart', outsideTouch, {capture: true, passive: false});
         gesture = {
             x: touch.clientX, y: touch.clientY, lastY: touch.clientY, time: event.timeStamp,
-            rect, height: rect.height / term.rows, speed: 0, remainder: 0,
-            remote: tracksWheel() && !awayFromBottom(), pages: paging().available, moving, axis: ''
+            rect, height: rows?.firstChild?.getBoundingClientRect().height || rect.height / term.rows,
+            trail: [], remainder: 0, pending: 0, ...stopped,
+            remote: !moving && tracksWheel() && !awayFromBottom(), pages: paging().available, braking, axis: ''
         };
+        if (moving) motion = gesture;
         hold = setTimeout(() => {
             const drag = gesture;
+            if (motion) {
+                stopMomentum();
+                drag.rect = grid.getBoundingClientRect();
+            }
             drag.anchor = cellAt(drag, drag.x, drag.y);
             select(drag, drag.x, drag.y);
         }, 450);
@@ -282,13 +386,19 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
         }
         if (event.cancelable) event.preventDefault();
         if (drag.axis !== 'y' || drag.lastY === y) return;
-        const elapsed = Math.max(8, event.timeStamp - drag.time);
-        const distance = drag.lastY - y;
-        drag.time = event.timeStamp;
+        const previous = drag.lastY;
+        const distance = previous - y;
         drag.lastY = y;
         if (drag.pages) return;
-        drag.speed = 0.35 * drag.speed + 0.65 * distance / elapsed;
-        if (!scroll(drag, distance)) drag.speed = 0;
+        if (drag.remote) return wheel(drag, distance);
+        if (term.buffer.active.type !== 'normal') return;
+        const trail = drag.trail;
+        trail.push({time: drag.time, y: previous});
+        drag.time = event.timeStamp;
+        while (trail.length > 1 && (trail.length > 12 || drag.time - trail[1].time >= 60)) trail.shift();
+        drag.pending += distance;
+        motion = drag;
+        if (!frame) advance(drag);
     }
 
     function tap(drag) {
@@ -316,20 +426,15 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
         if (event.touches.length) return cancelGesture();
         // Chrome can coalesce a short swipe into touchend without a touchmove.
         move(event);
-        cancelGesture();
+        releaseTouch();
         if (event.cancelable) event.preventDefault();
-        if (!drag.axis && !drag.anchor && !drag.moving) return tap(drag);
-        if (drag.remote || drag.axis !== 'y') return;
-        if (drag.pages) return page(drag);
-        const distance = drag.y - drag.lastY;
-        // At large font sizes a deliberate short swipe can be less than half a row.
-        if (!drag.scrolled && Math.abs(distance) >= 9 && term.buffer.active.type === 'normal') {
-            term.scrollLines(Math.sign(distance));
-        }
-        if (Math.abs(distance) < 32 ||
-            event.timeStamp - drag.time > 80 || Math.abs(drag.speed) < 0.3) return;
-        drag.speed = Math.max(-3, Math.min(3, drag.speed));
-        coast(drag);
+        if (!drag.axis && !drag.anchor && !drag.braking) return tap(drag);
+        if (drag.pages && drag.axis === 'y') return page(drag);
+        if (motion !== drag) return;
+        const speed = releaseSpeed(drag, event.timeStamp);
+        // A brake tap can arrive just after the fling hit a boundary.
+        if (speed && drag.scrolled) brakeUntil = event.timeStamp + 165;
+        settle(drag, speed);
     }
 
     root.addEventListener('touchstart', start, {capture: true, passive: false});
@@ -344,17 +449,18 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
     }
     root.addEventListener('mousedown', blockTouchMouse, true);
     root.addEventListener('contextmenu', blockTouchMouse, true);
-    for (const control of [latestButton, selection]) {
-        control.addEventListener('mousedown', event => event.preventDefault());
-    }
-    latestButton.addEventListener('click', latest);
+    selection.addEventListener('mousedown', event => event.preventDefault());
     selection.firstChild.addEventListener('click', () => {
         const text = term.getSelection();
         if (text) copy(text);
         term.clearSelection();
     });
     selection.lastChild.addEventListener('click', () => term.clearSelection());
-    term.onData(stopMomentum);
+    function interruptScroll() {
+        if (motion) cancelGesture();
+    }
+    root.addEventListener('wheel', interruptScroll, true);
+    term.onData(interruptScroll);
     term.onScroll(update);
     term.onSelectionChange(update);
     term.onResize(() => {
@@ -366,6 +472,16 @@ function bindTerminalTouch(term, screen, icon, copy, font) {
         update();
     });
     term.onWriteParsed(() => {
+        // Live output can replace the clipped row when following the bottom
+        // or evict it at the top of a full scrollback ring.
+        if (motion && motion.remainder) {
+            const buffer = term.buffer.active;
+            if (buffer.viewportY === 0 || buffer.viewportY === buffer.baseY) {
+                motion.remainder = 0;
+                motion.edge = null;
+                paintOffset(motion);
+            }
+        }
         const state = paging();
         if (state.available === lastAvailable) return;
         if (state.available) notifyPaging();

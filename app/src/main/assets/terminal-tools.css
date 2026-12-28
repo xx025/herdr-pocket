@@ -53,11 +53,19 @@
 .terminal-sample span { color: var(--terminal-blue); }
 .xterm .xterm-viewport { background-color: var(--terminal-bg); }
 .screen .xterm { touch-action: none; }
-/* Keep the original scrollbar hit area but paint a narrow thumb beside the text. */
+/* Fractional glyph advances can put the last stroke just beyond xterm's
+   rounded row width. Extend the paint area without changing PTY columns. */
+.screen .xterm-rows > div {
+    box-sizing: content-box;
+    padding-right: 4px;
+}
+/* Use the screen's right padding for the thumb. The hit area stays 14px. */
+.xterm .scrollbar.vertical { margin-right: -4px; }
 .xterm .scrollbar.vertical .slider {
-    border-left: 9px solid transparent;
+    border-left: 10px solid transparent;
     border-right: 1px solid transparent;
-    background-clip: padding-box;
+    /* xterm injects a background shorthand for normal, hover and active. */
+    background-clip: padding-box !important;
 }
 #term-state { background: var(--terminal-key-surface); }
 #term-state .text-button { color: var(--terminal-key-active); }
@@ -138,6 +146,25 @@
 #term-keys [data-key="showKeyboard"],
 #term-extra [data-key="compose"] { color: var(--terminal-key-active); }
 
+/* A bar beneath the arrow distinguishes jumping to the end from the down key. */
+#term-keys .term-latest {
+    position: relative;
+    flex: 0 0 44px;
+    color: var(--terminal-key-active);
+    background: var(--terminal-key-pressed);
+}
+#term-keys .term-latest .ico { margin-bottom: 4px; }
+#term-keys .term-latest::after {
+    content: "";
+    position: absolute;
+    bottom: 13px;
+    width: 13px;
+    height: 2px;
+    background: currentColor;
+    border-radius: 1px;
+}
+#term-keys .term-latest:active { background: var(--terminal-key-selected); }
+
 #term-keys [data-key="more"] { transition: background-color .14s ease-out; }
 #term-keys [data-key="more"][aria-expanded="true"] { color: var(--terminal-key-active); background: var(--terminal-key-pressed); }
 
@@ -161,8 +188,13 @@
     #term-keys [data-key="enter"] { display: none; }
 }
 
-/* The space around the buttons remains available for scrolling and selection. */
-.screen .term-latest,
+/* Below 316px only six 44px keys fit. Keep Tab available beside the paging keys. */
+#term-extra [data-key="tabKey"] { display: none; }
+@media (max-width: 315.98px) {
+    #terminal.has-history #term-keys [data-key="tabKey"] { display: none; }
+    #terminal.has-history #term-extra [data-key="tabKey"] { display: inline-flex; }
+}
+
 .screen .term-selection {
     position: absolute;
     right: 10px;
@@ -170,25 +202,16 @@
     z-index: 12;
     display: inline-flex;
     align-items: center;
+    max-width: calc(100% - 20px);
     min-height: 44px;
+    border-radius: 16px;
+    overflow-x: auto;
     color: var(--terminal-key-ink);
     background: var(--terminal-float);
     border: 1px solid var(--terminal-float-line);
     box-shadow: var(--drop);
 }
 
-.screen .term-latest {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    color: var(--terminal-key-active);
-}
-
-.screen .term-selection {
-    max-width: calc(100% - 20px);
-    border-radius: 16px;
-    overflow-x: auto;
-}
 .screen .term-selection button {
     padding: 0 15px;
     min-width: 48px;
@@ -199,14 +222,12 @@
 }
 .screen .term-copy { color: var(--terminal-key-active); font-weight: 500; }
 .screen .term-cancel { border-left: 1px solid var(--terminal-float-line); }
-.screen .term-latest:active,
 .screen .term-selection button:active { background: var(--terminal-key-pressed); }
-.screen.selecting .term-latest { display: none; }
 
 @media (max-height: 380px) {
     #bar.terminal-bar { flex-basis: 48px; }
     #term-keys, #term-extra { padding-block: 0; }
-    .screen .term-latest, .screen .term-selection { bottom: 4px; }
+    .screen .term-selection { bottom: 4px; }
 }
 
 /* In a shallow landscape viewport, keep the paging strip next to the primary keys. */
@@ -216,6 +237,7 @@
         grid-template-columns: minmax(0, 1fr) 316px;
         grid-template-rows: minmax(0, 1fr) auto auto;
     }
+    #terminal.has-history { grid-template-columns: minmax(0, 1fr) 360px; }
     #screens { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
     #term-state { grid-column: 1 / -1; grid-row: 2; }
     #term-extra { grid-column: 1; grid-row: 3; min-width: 0; }

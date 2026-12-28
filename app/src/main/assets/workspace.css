@@ -122,21 +122,15 @@
     align-items: center;
     min-width: 0;
     min-height: 32px;
-    padding: 0 4px 0 12px;
+    padding: 0 12px;
     color: var(--text);
     font-size: var(--body);
     font-weight: 500;
     line-height: 1.4;
 }
 .workspace-tab .cut { padding-block: 5px; }
-.workspace-body [data-act="renameTab"] {
-    flex: 0 0 44px;
-    color: var(--muted);
-}
-.workspace-tab [data-act="renameTab"] { margin-left: auto; }
 .session-row + .workspace-tab,
 .session-row + .single-tab { border-top: 1px solid var(--line); }
-.workspace-body [data-act="renameTab"] .ico { font-size: 16px; }
 
 .session-row {
     min-height: 56px;
@@ -352,9 +346,8 @@ button.terminal-title:active { background: var(--tab-pressed); }
 .workspace-tab-list .row-info strong { font-size: var(--body); font-weight: 400; }
 .workspace-tab-list [aria-pressed="true"] strong { font-weight: 500; }
 .workspace-tab-list .row-main {
-    width: 100%;
     min-height: 50px;
-    padding: 9px 12px;
+    padding: 7px 12px;
     gap: 8px;
 }
 .workspace-tab-list .row-main[aria-pressed="true"] {
@@ -390,6 +383,9 @@ button.terminal-title:active { background: var(--tab-pressed); }
     .terminal-title { padding-inline: 2px; }
     .workspace-tab-button { padding-inline: 7px; gap: 1px; }
     .workspace-tab-button .pane-address { margin-left: 1px; }
+    .workspace-tab-list { padding-inline: 6px; }
+    .workspace-tab-list .row-main { padding-left: 10px; gap: 4px; }
+    .workspace-tab-list .row-main > .ico { font-size: 17px; }
 }
 @media (max-width: 299px) {
     .workspace-brand strong { font-size: 16px; letter-spacing: -.65px; }
@@ -420,7 +416,9 @@ button.terminal-title:active { background: var(--tab-pressed); }
 }
 
 /* Management actions in the workspace and pane pickers. */
-.icon-button.tab-close { flex: 0 0 44px; }
+.workspace-tab-row > .icon-button,
+.pane-list .row > .tab-close { flex: 0 0 44px; }
+.workspace-tab-row [data-act="renameTab"] .ico { font-size: 17px; }
 .workspace-tab-row .tab-close .ico,
 .pane-list .row .tab-close .ico { font-size: 19px; color: inherit; }
 .workspace-tab-row {
@@ -432,8 +430,7 @@ button.terminal-title:active { background: var(--tab-pressed); }
     background: var(--selected);
     color: var(--selected-ink);
 }
-.workspace-tab-row.is-current .tab-close { color: inherit; }
-.workspace-tab-row > .row-main { width: auto; }
+.workspace-tab-row.is-current > .icon-button { color: inherit; }
 .workspace-tab-row > .row-main:not(:only-child) { padding-right: 0; }
 .workspace-tab-row > .row-main[aria-pressed="true"]:not(:active) { background: transparent; }
 .pane-list .row > .tab-close { color: var(--sub); }

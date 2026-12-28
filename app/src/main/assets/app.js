@@ -272,7 +272,7 @@
         }
         termState.hidden = live;
         for (const key of screen.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
-            key.disabled = !live;
+            key.disabled = !live && key.dataset.key !== 'scrollToBottom';
         }
         if (live) return markVisible();
         const waiting = state.phase === 'connecting';
@@ -879,9 +879,13 @@
         const {group, tab} = place;
         const panel = layer.firstElementChild;
         if (modal.kind === 'panes') {
-            if (tab.id !== modal.tabId || tab.sessions.length < 2) return dismiss();
+            const target = group.tabs.get(modal.tabId);
+            if (!target || target.sessions.length < 2) return dismiss();
             const list = panel.querySelector('.pane-list');
-            const html = views.panes(group.host, tab, tabs.get(page.tab).info.address);
+            const title = ui.choosePane + ' · ' + workspaceTabTitle(target);
+            panel.setAttribute('aria-label', title);
+            panel.querySelector('.sheet-title').textContent = title;
+            const html = views.panes(group.host, target, tabs.get(page.tab).info.address);
             if (modal.rows !== html) list.innerHTML = modal.rows = html;
             return;
         }
@@ -892,17 +896,16 @@
         if (modal.rows !== html) panel.querySelector('.workspace-tab-list').innerHTML = modal.rows = html;
     }
 
-    function chooseTab(id, space, tabId) {
+    function chooseTab(id, space, tabId, showPanes = false) {
         const place = activePlace(id, space);
         const item = place?.group.tabs.get(tabId);
         if (!item?.sessions.length) return toast(ui.sessionChanged);
-        if (item === place.tab) {
+        if (showPanes || item === place.tab) {
             if (item.sessions.length === 1) return dismiss();
             const fromList = modal?.kind === 'workspaceTabs';
-            const rows = views.panes(place.group.host, item, tabs.get(page.tab).info.address);
-            sheet('panes', ui.choosePane, `<div class="pane-list">${rows}</div>`, id);
-            Object.assign(modal, {space, tabId, fromList, rows});
-            return;
+            sheet('panes', ui.choosePane, '<div class="pane-list"></div>', id);
+            Object.assign(modal, {space, tabId, fromList});
+            return refreshTabPicker(id);
         }
         const target = workspacePane(model.connection(id), place.group, item);
         openTerminal(id, target, item.index < place.tab.index ? -1 : 1);
@@ -912,7 +915,7 @@
         const {id, space, tab: tabId} = button.dataset;
         const state = model.connection(id);
         const tab = state.workspace?.groups.get(space)?.tabs.get(tabId);
-        if (page.kind === 'terminal' && !activePlace(id, space)) return toast(ui.sessionChanged);
+        if (!activePlace(id, space)) return toast(ui.sessionChanged);
         if (!tab?.writable || !tab.sessions.length) return toast(ui.workspaceUnavailable);
         sheet('renameTab', ui.renameTab, views.renameTabForm(tab), id);
         Object.assign(modal, {space, tabId, previous: tab.name});
@@ -1036,6 +1039,7 @@
             case 'terminalDetails': return showTerminalDetails(id);
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
+            case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
             case 'toggleAgentPin': {
                 const state = model.connection(id);
                 const info = state.terminals.find(item => item.address === address);
@@ -1060,8 +1064,8 @@
                     }
                 }
                 if (modal?.kind === 'panes') {
-                    const place = activePlace(id, modal.space);
-                    if (place?.tab.id !== modal.tabId || !place.tab.sessions.some(info => info.address === address)) {
+                    const target = activePlace(id, modal.space)?.group.tabs.get(modal.tabId);
+                    if (!target?.sessions.some(info => info.address === address)) {
                         dismiss();
                         return toast(ui.sessionChanged);
                     }
@@ -1114,7 +1118,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
-        '.workspace-body [data-act="renameTab"], [data-act="toggleAgentPin"], ' +
+        '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
     let tabPress;
@@ -1235,7 +1239,7 @@
             const {id, space, tabId, previous} = modal;
             const input = form.elements.tabName;
             const name = input.value.trim();
-            const tab = model.connection(id).workspace?.groups.get(space)?.tabs.get(tabId);
+            const tab = activePlace(id, space)?.group.tabs.get(tabId);
             if (!tab?.writable || !tab.sessions.length || (tab.name !== previous && tab.name !== name)) {
                 return fieldError(input, ui.tabChanged);
             }
@@ -1511,7 +1515,7 @@
                 post('init');
                 break;
         }
-        if (event.type === 'layout' || event.type === 'list') refreshTabPicker(id);
+        if (event.type === 'layout' || event.type === 'layoutUnavailable' || event.type === 'list') refreshTabPicker(id);
         refreshView();
         if (before?.size) {
             for (const [key, item] of sessionPositions()) {
