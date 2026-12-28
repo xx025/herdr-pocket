@@ -18,10 +18,23 @@ function bindTerminalInput(term) {
     // Android sends keyCode 229 around IME edits, sometimes immediately before
     // Enter. Let xterm handle real keys, but skip its deferred textarea diff.
     let hardwareKey = false;
+    const heldKeys = new Set();
     term.attachCustomKeyEventHandler(event => {
         const ime = event.keyCode === 229 || event.isComposing || !preview.hidden;
-        if (event.type === 'keydown') hardwareKey = !ime;
-        if (event.type === 'keyup') hardwareKey = false;
+        const key = event.code || event.key;
+        if (event.type === 'keydown') {
+            // A held key can keep repeating after focus moves to another tab.
+            if (!ime && event.repeat && !heldKeys.has(key)) {
+                event.preventDefault();
+                return false;
+            }
+            hardwareKey = !ime;
+            if (!ime) heldKeys.add(key);
+        }
+        if (event.type === 'keyup') {
+            heldKeys.delete(key);
+            hardwareKey = false;
+        }
         return !ime;
     });
 
@@ -68,6 +81,7 @@ function bindTerminalInput(term) {
     }
     term.onRender(positionPreview);
     editor.addEventListener('blur', () => {
+        heldKeys.clear();
         hardwareKey = false;
         clearPreview();
     });
@@ -258,11 +272,27 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         }
     }
 
-    // Keep the IME attached to xterm while tapping the accessory keys.
+    // Both rows are shared. Cancel a held button and keyboard repeat when
+    // its terminal ends or changes, before another tab can receive the click.
+    let pressedKey = null;
+    function resetKeys() {
+        pressedKey = null;
+        const focused = document.activeElement;
+        if (keyboard.contains(focused) || extra.contains(focused)) focused.blur();
+        hideExtra();
+    }
+
     for (const row of [keyboard, extra]) {
+        row.addEventListener('pointerdown', event => {
+            if (event.isPrimary) pressedKey = event.target.closest('button[data-key]:enabled');
+        });
+        row.addEventListener('pointercancel', () => { pressedKey = null; });
+        // Keep the IME attached to xterm while tapping the accessory keys.
         row.addEventListener('mousedown', event => event.preventDefault());
         row.addEventListener('click', event => {
             const button = event.target.closest('button[data-key]');
+            if (event.detail && button !== pressedKey) return;
+            pressedKey = null;
             if (button && !button.disabled) sendKey(button.dataset.key);
         });
     }
@@ -389,7 +419,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
             active.term.blur();
             if (active.state === 'live') send(active, 'focus', {active: false});
         }
-        hideExtra();
+        resetKeys();
         active = tab;
         if (!active) return;
         active.screen.classList.add('active');
@@ -473,7 +503,7 @@ function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
         tab.reason = reason;
         tab.message = message;
         if (tab === active) {
-            hideExtra();
+            resetKeys();
             tab.term.blur();
         }
     }

@@ -33,12 +33,16 @@
         connection(id) {
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
-                    spaces: [], writable: false, pinning: new Set(), lastPane: new Map()});
+                    spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
+                    settled: new Map(), finished: new Set(), seen: loadSeen(id)});
             }
             return connections.get(id);
         }
     };
-    let page = {kind: 'home'};
+    const roots = {home: {kind: 'home'}, workspacePage: {kind: 'workspacePage'}, attention: {kind: 'attention'}};
+    let page = roots.home;
+    let foreground = true;
+    let order = 0;
     const history = [];
     let modal = null;
     let night = false;
@@ -86,6 +90,37 @@
             toast(ui.storageWriteFailed);
         }
     }
+
+    // Store only the last viewed completion token per address, scoped to this profile.
+    function loadSeen(id) {
+        try {
+            return new Map(JSON.parse(localStorage.getItem('seen/' + id) || '[]'));
+        } catch {
+            return new Map();
+        }
+    }
+
+    function saveSeen(id, state) {
+        while (state.seen.size > 512) state.seen.delete(state.seen.keys().next().value);
+        savePreference('seen/' + id, JSON.stringify(Array.from(state.seen)));
+    }
+
+    function markVisible() {
+        const tab = tabs.get(page.tab);
+        if (!tab || tab.state !== 'live' || tab.info.status !== 'done' || modal || document.hidden || !foreground) return;
+        const state = model.connection(tab.host);
+        const token = stateToken(tab.info);
+        if (state.seen.get(tab.info.address) === token) return;
+        requestAnimationFrame(() => {
+            if (page.tab !== tab.id || tab.state !== 'live' || tab.info.status !== 'done' ||
+                tab.screen.hidden || !tab.screen.clientHeight || modal || document.hidden || !foreground ||
+                stateToken(tab.info) !== token || state.seen.get(tab.info.address) === token) return;
+            state.seen.delete(tab.info.address);
+            state.seen.set(tab.info.address, token);
+            saveSeen(tab.host, state);
+        });
+    }
+    document.addEventListener('visibilitychange', markVisible);
 
     function hideFontHint() {
         clearTimeout(fontTimer);
@@ -190,6 +225,7 @@
         bar.removeAttribute('inert');
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
+        markVisible();
     }
 
     function sheet(kind, title, body, id = '') {
@@ -221,7 +257,7 @@
         for (const key of screen.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
             key.disabled = !live;
         }
-        if (live) return;
+        if (live) return markVisible();
         const waiting = state.phase === 'connecting';
         const retry = tab.state === 'ended' && !waiting;
         const label = waiting ? (state.notice || ui[state.reason]) :
@@ -239,7 +275,7 @@
 
     function render(restore = false) {
         hideFontHint();
-        if (!valid(page)) page = {kind: 'home'};
+        if (!valid(page)) page = roots.home;
         const hasTerminal = page.kind === 'terminal';
         const grid = page.kind === 'tabs';
         bar.classList.toggle('tabs-bg', grid);
@@ -248,7 +284,10 @@
         screen.hidden = !hasTerminal;
         content.hidden = hasTerminal;
         terminal.show(hasTerminal ? tabs.get(page.tab) : null);
-        if (hasTerminal) rememberPane();
+        if (hasTerminal) {
+            tabs.get(page.tab).visited = ++order;
+            rememberPane();
+        }
         updateHeader();
         if (hasTerminal) {
             content.replaceChildren();
@@ -263,7 +302,7 @@
 
     function revealTab(smooth = false) {
         const strip = bar.querySelector('.workspace-tabs');
-        const current = strip?.querySelector('[aria-pressed="true"]');
+        const current = strip?.querySelector('.workspace-tab-item.is-current');
         if (!current) return;
         const bounds = strip.getBoundingClientRect();
         const button = current.getBoundingClientRect();
@@ -296,7 +335,8 @@
         const place = active && model.connection(active.host).workspace?.location.get(active.info.address);
         const sameGroup = place && selected?.dataset.id === active.host && selected.dataset.space === place.group.id;
         const sameTab = sameGroup && selected.dataset.tab === place.tab.id;
-        if (sameTab && (stripTimer || tabPress)) {
+        const samePane = sameTab && strip.querySelector('.tab-close')?.dataset.id === active.id;
+        if (samePane && (stripTimer || tabPress)) {
             pendingHeader = true;
             return;
         }
@@ -306,18 +346,19 @@
         const anchor = sameTab && position > 0 && Array.from(strip.children)
             .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
         const offset = anchor && anchor.getBoundingClientRect().left;
-        const focused = strip?.contains(document.activeElement) && document.activeElement.dataset.tab;
+        const focused = strip?.contains(document.activeElement) && document.activeElement.closest('.workspace-tab-item')?.dataset.tab;
+        const focusTarget = document.activeElement.matches('.tab-close') ? '.tab-close' : '.workspace-tab-button';
         lastHeader = markup;
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
         if (!next) return;
         const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
-        if (sameGroup && focused) find(focused)?.focus({preventScroll: true});
+        if (sameGroup && focused) find(focused)?.querySelector(focusTarget)?.focus({preventScroll: true});
         const item = anchor && find(anchor.dataset.tab);
         if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
         else next.scrollLeft = position;
-        if (!sameTab) revealTab(!!sameGroup);
+        if (!samePane) revealTab(!!sameGroup);
     }
     let layoutWidth = window.innerWidth;
     window.addEventListener('resize', () => {
@@ -350,9 +391,16 @@
         transition(target.direction || 1);
     }
 
-    function home() {
+    function home(kind = 'home') {
+        if (roots[page.kind]) page.scroll = content.scrollTop;
+        if (page === roots[kind]) return;
+        const reverse = Object.keys(roots).indexOf(kind) < Object.keys(roots).indexOf(page.kind);
+        dismiss(false);
         history.length = 0;
-        navigate({kind: 'home'}, true);
+        page = roots[kind];
+        model.selectedTab = '';
+        render(true);
+        transition(reverse ? -1 : 1);
     }
 
     function back() {
@@ -363,8 +411,9 @@
         }
         if (page.kind === 'terminal' && terminal.hideExtra()) return true;
         if (!history.length && page.kind === 'home') return false;
+        if (roots[page.kind]) page.scroll = content.scrollTop;
         do {
-            page = history.pop() || {kind: 'home'};
+            page = history.pop() || roots.home;
         } while (!valid(page));
         model.selectedTab = page.tab || '';
         render(true);
@@ -380,7 +429,7 @@
         } else if (page.kind === 'terminal') {
             updateHeader();
             updateTerminal();
-        } else if (['home', 'host', 'hosts', 'tabs'].includes(page.kind)) {
+        } else if (roots[page.kind] || ['host', 'hosts', 'tabs'].includes(page.kind)) {
             page.scroll = content.scrollTop;
             render(true);
         }
@@ -425,12 +474,34 @@
         if (!tab) return;
         const state = model.connection(tab.host);
         const place = state.workspace?.location.get(tab.info.address);
-        if (place) state.lastPane.set(JSON.stringify([place.group.id, place.tab.id]), tab.info.address);
+        if (!place) return;
+        const key = workspaceTabKey(place.group, place.tab);
+        tab.place = {space: place.group.id, key};
+        state.settled.delete(key);
+        state.lastPane.set(key, tab.info.address);
+    }
+
+    function indexWorkspaces(id, state) {
+        state.workspace = workspaceIndex(model.host(id), state);
+        for (const tab of tabs.values()) {
+            if (tab.host !== id) continue;
+            const place = state.workspace.location.get(tab.info.address);
+            if (place) tab.place = {space: place.group.id, key: workspaceTabKey(place.group, place.tab)};
+        }
+        for (const [key, previous] of state.settled) {
+            const [space, tabId] = JSON.parse(key);
+            const item = state.workspace.groups.get(space)?.tabs.get(tabId);
+            if (!item?.sessions.length) continue;
+            const stamp = attentionStamp(state, item);
+            if (stamp !== previous && stamp !== '[]') state.settled.delete(key);
+            else state.settled.set(key, stamp);
+        }
+        rememberPane();
     }
 
     function openTerminal(id, info, direction = 1) {
         const state = model.connection(id);
-        if (!info || state.phase !== 'online') return toast(ui.sessionChanged);
+        if (!info || state.phase !== 'online' || state.finished.has(info.address)) return toast(ui.sessionChanged);
         const tab = terminal.open(id, info);
         navigate({kind: 'terminal', tab: tab.id, direction}, ['tabs', 'terminal'].includes(page.kind));
         terminal.attach(tab);
@@ -445,13 +516,74 @@
         navigate({kind: 'terminal', tab: id}, true);
     }
 
-    function closeTab(id) {
-        const tab = tabs.get(id);
-        if (!tab) return;
+    function forgetPane(state, address) {
+        for (const [key, last] of state.lastPane) {
+            if (last === address) state.lastPane.delete(key);
+        }
+    }
+
+    function releaseTab(tab, manual) {
+        const state = model.connection(tab.host);
+        const place = state.workspace?.location.get(tab.info.address);
+        const key = tab.place?.key;
         terminal.close(tab);
-        if (model.selectedTab === id) model.selectedTab = '';
-        if (page.tab === id) back();
-        else refreshView();
+        if (model.selectedTab === tab.id) model.selectedTab = '';
+        if (state.resume === tab.id) state.resume = '';
+        for (let i = history.length - 1; i >= 0; i--) {
+            if (history[i].tab === tab.id) history.splice(i, 1);
+        }
+        forgetPane(state, tab.info.address);
+        if (!key) return;
+        // A closed split must never make its neighbours disappear or attach a new pane.
+        const siblings = Array.from(tabs.values()).filter(item => item.host === tab.host && item.place?.key === key);
+        siblings.sort((a, b) => b.visited - a.visited);
+        if (siblings.length) state.lastPane.set(key, siblings[0].info.address);
+        else if (manual) state.settled.set(key, place ? attentionStamp(state, place.tab) : '[]');
+    }
+
+    function replacementFor(tab) {
+        if (!tab.place) return;
+        const state = model.connection(tab.host);
+        const siblings = Array.from(tabs.values()).filter(item =>
+            item.host === tab.host && item.place?.space === tab.place.space &&
+            item.state === 'live' && state.workspace?.location.has(item.info.address));
+        siblings.sort((a, b) => b.visited - a.visited);
+        return siblings.find(item => item.place.key === tab.place.key) || siblings[0];
+    }
+
+    function closeTab(tab, manual) {
+        if (!tab) return;
+        const current = page.tab === tab.id;
+        releaseTab(tab, manual);
+        if (current) {
+            dismiss(false);
+            const next = replacementFor(tab);
+            if (next) navigate({kind: 'terminal', tab: next.id}, true);
+            else {
+                while (history[history.length - 1]?.kind === 'terminal') history.pop();
+                back();
+            }
+        } else {
+            refreshTabPicker(tab.host);
+            refreshView();
+        }
+        if (manual || current) toast(formatText(manual ? ui.closedHere : ui.remoteEnded, {address: tab.info.address}));
+    }
+
+    function terminalGone(id, state, address) {
+        if (!address || state.phase !== 'online' || state.finished.has(address)) return;
+        state.finished.add(address);
+        const tab = Array.from(tabs.values()).find(item => item.host === id && item.info.address === address);
+        const place = state.workspace?.location.get(address);
+        state.terminals = state.terminals.filter(info => info.address !== address);
+        state.pinning.delete(address);
+        if (state.seen.delete(address)) saveSeen(id, state);
+        if (place?.tab.sessions.length === 1) state.settled.delete(workspaceTabKey(place.group, place.tab));
+        forgetPane(state, address);
+        indexWorkspaces(id, state);
+        if (tab) return closeTab(tab, false);
+        refreshTabPicker(id);
+        refreshView();
     }
 
     function retry(tab) {
@@ -683,7 +815,9 @@
                 button.textContent = ui.retryingLoad;
                 return post('init');
             case 'back': return back();
-            case 'home': return home();
+            case 'home':
+            case 'workspacePage':
+            case 'attention': return home(act);
             case 'dismiss': return dismiss();
             case 'confirm': {
                 const callback = modal.callback;
@@ -779,6 +913,12 @@
                 return;
             }
             case 'terminal': {
+                if (page.kind === 'attention') {
+                    const place = model.connection(id).workspace?.location.get(address);
+                    if ((place?.group.id || '') !== space || (place?.tab.id || '') !== button.dataset.tab) {
+                        return toast(ui.sessionChanged);
+                    }
+                }
                 if (modal?.kind === 'panes') {
                     const place = activePlace(id, modal.space);
                     if (place?.tab.id !== modal.tabId || !place.tab.sessions.some(info => info.address === address)) {
@@ -791,10 +931,9 @@
                 return openTerminal(id, info);
             }
             case 'switch': return switchTab(id);
-            case 'closeTab': return closeTab(id);
+            case 'closeTab': return closeTab(tabs.get(id), true);
             case 'closeAll': return confirmAction(ui.closeAllTabs, ui.closeAllHint, ui.closeAll, () => {
-                for (const tab of tabs.values()) terminal.close(tab);
-                model.selectedTab = '';
+                for (const tab of tabs.values()) releaseTab(tab, true);
                 refreshView();
             });
             case 'retry': return retry(tabs.get(id));
@@ -827,10 +966,15 @@
         }
     }
 
-    // Only the tab strip supports press-and-hold. Scrolling it or adding a finger cancels the gesture.
+    // Dragging a title or a close button must not activate its neighbour on release.
     let tabPress;
     let suppressTap = false;
+    let lastClose = -Infinity;
     function cancelTabPress() {
+        if (tabPress) {
+            tabPress.target.removeEventListener('touchend', endTabPress, true);
+            tabPress.target.removeEventListener('touchcancel', abortTabPress, true);
+        }
         tabPress = null;
         if (pendingHeader && !stripTimer) updateHeader();
     }
@@ -841,10 +985,15 @@
             return cancelTabPress();
         }
         suppressTap = false;
-        const button = event.target.closest('.workspace-tab-button');
-        if (!button || modal) return;
+        const button = event.target.closest('.workspace-tab-button, .tab-close');
+        if (!button || (modal && !layer.contains(button))) return;
         const {clientX, clientY} = event.touches[0];
-        tabPress = {button, clientX, clientY, start: event.timeStamp};
+        // A remote exit can detach the pressed element. Its touchend still
+        // targets that element, but no longer reaches document.
+        const target = event.target;
+        tabPress = {button, target, clientX, clientY, start: event.timeStamp};
+        target.addEventListener('touchend', endTabPress, {passive: false, capture: true});
+        target.addEventListener('touchcancel', abortTabPress, true);
     }, {passive: true, capture: true});
     function checkTabDrag(event) {
         if (!tabPress || suppressTap) return;
@@ -852,13 +1001,16 @@
         if (Math.hypot(clientX - tabPress.clientX, clientY - tabPress.clientY) <= 9) return;
         suppressTap = true;
     }
-    bar.addEventListener('touchmove', checkTabDrag, {passive: true});
-    bar.addEventListener('touchcancel', () => {
+    document.addEventListener('touchmove', checkTabDrag, {passive: true, capture: true});
+    function abortTabPress() {
+        if (!tabPress) return;
         suppressTap = true;
         cancelTabPress();
-    });
-    bar.addEventListener('touchend', event => {
+    }
+    function endTabPress(event) {
+        if (!tabPress) return;
         checkTabDrag(event);
+        if (!tabPress.button.isConnected) suppressTap = true;
         // Wait for release so a slow drag cannot select text or hit a button in a new sheet.
         if (tabPress && !suppressTap && event.timeStamp - tabPress.start >= 500) {
             suppressTap = true;
@@ -867,7 +1019,7 @@
         }
         if (suppressTap && event.cancelable) event.preventDefault();
         cancelTabPress();
-    }, {passive: false});
+    }
     bar.addEventListener('contextmenu', event => {
         const button = event.target.closest('.workspace-tab-button[aria-keyshortcuts]');
         if (!button) return;
@@ -888,9 +1040,12 @@
     }, true);
     document.addEventListener('click', event => {
         // A release after dragging or holding can synthesize a click on the new dialog.
-        if (suppressTap && event.detail) {
+        const close = event.target.closest('[data-act="closeTab"]');
+        if (event.detail && (suppressTap || (close && event.timeStamp - lastClose < 380))) {
             event.preventDefault();
             event.stopPropagation();
+        } else if (close) {
+            lastClose = event.timeStamp;
         }
     }, true);
 
@@ -973,8 +1128,9 @@
             terminal.close(tab);
         }
         connections.delete(id);
-        for (const target of [...history, page]) {
-            if (target.kind !== 'home' && target.id !== id) continue;
+        localStorage.removeItem('seen/' + id);
+        for (const target of new Set([...history, page, roots.workspacePage])) {
+            if (target.kind !== 'workspacePage' && target.id !== id) continue;
             if (target.filter && JSON.parse(target.filter)[0] === id) delete target.filter;
             if (target.expanded) {
                 for (const key of target.expanded) {
@@ -1039,7 +1195,7 @@
 
     function sessionPositions() {
         const positions = new Map();
-        if (reducedMotion.matches || !['home', 'host'].includes(page.kind)) return positions;
+        if (reducedMotion.matches || !['workspacePage', 'host', 'attention'].includes(page.kind)) return positions;
         for (const row of content.querySelectorAll('.session-row .row-main')) {
             const rect = row.getBoundingClientRect();
             if (!rect.height || rect.bottom < 0 || rect.top > window.innerHeight) continue;
@@ -1064,6 +1220,7 @@
                 state.notice = event.message;
                 break;
             case 'connected':
+                state.finished.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '', canPin: event.canPin});
                 post('init');
                 break;
@@ -1071,12 +1228,12 @@
                 state.spaces = event.spaces;
                 state.writable = event.writable;
                 state.layoutError = false;
-                state.workspace = workspaceIndex(model.host(id), state);
+                indexWorkspaces(id, state);
                 break;
             case 'layoutUnavailable':
                 state.layoutError = true;
                 state.writable = false;
-                state.workspace = workspaceIndex(model.host(id), state);
+                indexWorkspaces(id, state);
                 break;
             case 'workspaceSaved':
                 if (pending) dismiss();
@@ -1096,16 +1253,24 @@
             }
             case 'list': {
                 state.loading = false;
-                state.terminals = event.terminals;
-                state.workspace = workspaceIndex(model.host(id), state);
-                const current = new Map(event.terminals.map(info => [info.address, info]));
+                state.terminals = event.terminals.filter(info => !state.finished.has(info.address));
+                const current = new Map(state.terminals.map(info => [info.address, info]));
+                let changed = false;
+                for (const info of state.terminals) {
+                    if (info.status !== 'done' && state.seen.delete(info.address)) changed = true;
+                }
+                if (changed) saveSeen(id, state);
+                indexWorkspaces(id, state);
                 for (const item of tabs.values()) {
                     if (item.host !== id) continue;
                     const info = current.get(item.info.address);
-                    if (info) item.info = info;
-                    if (item.id === state.resume) {
-                        if (info) terminal.attach(item);
-                        else terminal.end(item, 'terminalEnded');
+                    if (info) {
+                        item.info = info;
+                        item.checking = false;
+                        if (item.id === state.resume) terminal.attach(item);
+                    } else if (!item.checking) {
+                        item.checking = true;
+                        post('checkTerminal', {id, tab: item.id, address: item.info.address});
                     }
                 }
                 state.resume = '';
@@ -1113,11 +1278,15 @@
             }
             case 'created': {
                 const info = event.terminal;
+                if (state.finished.has(info.address)) {
+                    if (pending) dismiss();
+                    return toast(formatText(ui.remoteEnded, {address: info.address}));
+                }
                 if (!state.terminals.some(item => item.address === info.address)) state.terminals.push(info);
-                state.workspace = workspaceIndex(model.host(id), state);
+                indexWorkspaces(id, state);
                 if (pending) {
                     const group = state.workspace.location.get(info.address)?.group;
-                    if (group && ['home', 'host'].includes(page.kind)) {
+                    if (group && ['workspacePage', 'host'].includes(page.kind)) {
                         if (page.filter) page.filter = group.key;
                         if (!page.expanded) page.expanded = new Set();
                         page.expanded.add(group.key);
@@ -1128,12 +1297,20 @@
                 break;
             }
             case 'attached':
+                if (tab.state !== 'attaching') return;
                 terminal.attached(tab, state.version);
                 break;
             case 'data':
                 return terminal.data(tab, event.base64);
+            case 'terminalGone':
+                if (tab && tab.info.address !== event.address) return;
+                return terminalGone(id, state, event.address);
             case 'ended':
-                terminal.end(tab, 'terminalEnded');
+                if (event.finished) return terminalGone(id, state, tab.info.address);
+                if (tab.state === 'ended') return;
+                terminal.end(tab, 'streamClosed');
+                tab.checking = true;
+                post('checkTerminal', {id, tab: tab.id, address: tab.info.address});
                 post('refresh', {id});
                 break;
             case 'error':
@@ -1156,7 +1333,10 @@
                     canPin: false, layoutError: false});
                 state.pinning.clear();
                 for (const item of tabs.values()) {
-                    if (item.host === id) terminal.end(item, event.reason || 'disconnected');
+                    if (item.host === id) {
+                        item.checking = false;
+                        terminal.end(item, event.reason || 'disconnected');
+                    }
                 }
                 if (modal?.id === id && ['create', 'workspace', 'panes', 'workspaceTabs', 'renameTab'].includes(modal.kind)) {
                     if (modal.kind === 'renameTab') toast(ui.reconnectHost);
@@ -1166,10 +1346,7 @@
                 post('init');
                 break;
         }
-        if (event.type === 'layout' || event.type === 'list') {
-            rememberPane();
-            refreshTabPicker(id);
-        }
+        if (event.type === 'layout' || event.type === 'list') refreshTabPicker(id);
         refreshView();
         if (before?.size) {
             for (const [key, item] of sessionPositions()) {
@@ -1209,7 +1386,12 @@
                 night = event.night;
                 terminal.fitActive();
                 return applyTheme();
+            case 'pause':
+                foreground = false;
+                return;
             case 'resume':
+                foreground = true;
+                markVisible();
                 if (typeof event.night === 'boolean' && event.night !== night) {
                     night = event.night;
                     applyTheme();

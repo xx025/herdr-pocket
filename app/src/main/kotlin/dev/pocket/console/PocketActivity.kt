@@ -154,6 +154,7 @@ class PocketActivity : Activity() {
     }
 
     override fun onPause() {
+        send(json("type" to "pause"))
         background.pause()
         super.onPause()
     }

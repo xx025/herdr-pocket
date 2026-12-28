@@ -138,6 +138,31 @@ internal class CoreClient(
         request("terminal.attach", params, tab)
     }
 
+    // A stream can also close when a kept terminal loses its holder. Only
+    // discard a missing page once the Core confirms a final state.
+    fun checkTerminal(tab: String, address: String) {
+        if ("terminal.get" !in methods || address.isEmpty()) return
+        request("terminal.get", json("terminal" to address)) { result, error ->
+            val finished = result?.text("address") == address && result.text("state") == "finished" &&
+                (!result.optBoolean("keep") || result.text("reason") in setOf("exited", "killed"))
+            if (finished || error?.terminalGone() == true) {
+                notify(json("type" to "terminalGone", "address" to address, "tab" to tab))
+            }
+        }
+    }
+
+    private fun JSONObject.terminalGone() = optJSONObject("data")?.text("kind") in setOf("finished", "not_found")
+
+    private fun finalClose(payload: ByteArray): Boolean {
+        if (payload.isEmpty()) return false
+        val reason = try {
+            JSONObject(payload.toString(Charsets.UTF_8)).text("reason")
+        } catch (_: JSONException) {
+            return false
+        }
+        return reason == "exited" || reason == "killed"
+    }
+
     fun input(tab: String, bytes: ByteArray) {
         frame(channels[tab] ?: return, DATA, bytes)
     }
@@ -222,7 +247,9 @@ internal class CoreClient(
                 val tab = streams[channel] ?: return
                 if (kind == CLOSE) {
                     streams.remove(channel)
-                    if (channels.remove(tab, channel)) notify(json("type" to "ended", "tab" to tab))
+                    if (channels.remove(tab, channel)) {
+                        notify(json("type" to "ended", "tab" to tab, "finished" to finalClose(payload)))
+                    }
                 } else if (kind == DATA && channels[tab] == channel) {
                     val encoded = Base64.getEncoder().encodeToString(payload)
                     notify(json("type" to "data", "tab" to tab, "base64" to encoded))
@@ -238,6 +265,10 @@ internal class CoreClient(
         if (call.handler != null) return call.handler(if (error == null) reply.optJSONObject("result") else null, error)
         if (error != null) {
             if (call.method == "events.subscribe") throw IOException("无法订阅 Herdr 会话，请检查 hc 版本")
+            if (call.method == "terminal.attach" && error.terminalGone()) {
+                notify(json("type" to "ended", "tab" to call.tab, "finished" to true))
+                return
+            }
             notify(json("type" to "error", "method" to call.method, "tab" to call.tab,
                 "message" to error.text("message").take(1024)))
             return
@@ -296,6 +327,13 @@ internal class CoreClient(
             if (event.text("method") == "heartbeat") continue
             when (params?.text("type")) {
                 "size" -> Unit
+                "finished", "removed" -> {
+                    val address = params.text("terminal")
+                    if (address.isNotEmpty() && event.text("method") == "event") {
+                        notify(json("type" to "terminalGone", "address" to address))
+                    }
+                    refresh = true
+                }
                 "doc" -> if (workspaces.readable && params.optJSONObject("data")?.text("name") == WorkspaceLayout.NAME) {
                     layout = true
                 }
@@ -316,6 +354,8 @@ internal fun summary(terminal: JSONObject): JSONObject {
         "address" to terminal.text("address"), "name" to name.take(512),
         "program" to status.text("app").ifEmpty { foreground.text("name") }.take(128),
         "status" to status.text("state").take(64), "message" to status.text("msg").take(2048),
+        "statusMs" to terminal.optLong("status_ms", 0L), "turn" to terminal.optLong("turn", -1L),
+        "createdMs" to terminal.optLong("created_ms", 0L), "seen" to labels.optLong("herdr.seen", -1L),
         "where" to labels.text("where").take(512), "parent" to terminal.text("parent"),
         "space" to labels.text("herdr.space"), "workspaceTab" to labels.text("herdr.tab"),
         "pinned" to (labels.text("herdr.pinned") == "1"),

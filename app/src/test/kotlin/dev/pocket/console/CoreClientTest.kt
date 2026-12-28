@@ -83,6 +83,89 @@ class CoreClientTest {
         assertEquals(listOf("list", "changed"), events.map { it.text("type") })
     }
 
+    @Test fun agentTurnsDistinguishExplicitZeroFromOlderCoresWithoutReadMarkers() {
+        val report = json("status" to json("state" to "done"), "created_ms" to 101L, "status_ms" to 203L)
+        val old = summary(report)
+        assertEquals(-1L, old.getLong("turn"))
+        assertEquals(-1L, old.getLong("seen"))
+        report.put("labels", json("herdr.seen" to "0", "secret" to "private"))
+        val unseen = summary(report)
+        assertEquals(-1L, unseen.getLong("turn"))
+        assertEquals(0L, unseen.getLong("seen"))
+        report.put("turn", 0)
+        val seen = summary(report)
+        assertEquals(0L, seen.getLong("turn"))
+        assertEquals(0L, seen.getLong("seen"))
+        assertEquals(101L, seen.getLong("createdMs"))
+        assertEquals(203L, seen.getLong("statusMs"))
+        assertFalse(seen.toString().contains("private"))
+    }
+
+    @Test fun splitFinishAndRemovalEventsIdentifyOnlyTheEndedTerminals() {
+        val first = """{"method":"event","params":{"type":"fini"""
+        val last = """shed","terminal":"t1","data":{"reason":"exited","exit_code":7}}}
+            |{"method":"event","params":{"type":"lost","terminal":"t2"}}
+            |{"method":"event","params":{"type":"removed","terminal":"other/t3"}}
+            |""".trimMargin()
+        val core = client(subscription() + frame(7, first.toByteArray()) + frame(7, last.toByteArray()))
+        core.subscribe()
+        repeat(3) { core.readFrame() }
+        assertEquals(listOf("list", "terminalGone", "terminalGone", "changed"), events.map { it.text("type") })
+        assertEquals(listOf("t1", "other/t3"), events.filter { it.has("address") }.map { it.text("address") })
+    }
+
+    @Test fun closeIsFinalOnlyForExplicitExitOrKillAndNeverAStaleStream() {
+        fun close(channel: Int, text: String): ByteArray {
+            val bytes = text.toByteArray()
+            return header(channel, 2, bytes.size) + bytes
+        }
+        val reasons = listOf("", "invalid", "holder_lost", "server_stop", "exited", "killed")
+        for (reason in reasons) {
+            val payload = if (reason.isEmpty() || reason == "invalid") reason else json("reason" to reason).toString()
+            val core = client(reply(2, """{"channel":41}""") + reply(3, """{"channel":42}""") +
+                close(41, """{"reason":"exited"}""") + close(42, payload) + close(42, payload))
+            repeat(2) {
+                core.attach("tab", "t1", 80, 30)
+                core.readFrame()
+            }
+            events.clear()
+            repeat(3) { core.readFrame() }
+            assertEquals("ended", events.single().text("type"))
+            assertEquals(reason in setOf("exited", "killed"), events.single().getBoolean("finished"))
+        }
+    }
+
+    @Test fun missingFromListRequiresExplicitConfirmationBeforeClosingThePage() {
+        val hello = """{"id":1,"result":{"generation":1,"framed":true,"methods":["terminal.get"]}}"""
+        val core = client((hello + "\n").toByteArray() +
+            reply(2, """{"address":"t1","state":"finished","keep":true,"reason":"holder_lost"}""") +
+            reply(3, """{"address":"t2","state":"live"}""") +
+            reply(4, """{"address":"t3","state":"finished","keep":true,"reason":"exited"}""") +
+            frame(0, """{"id":5,"error":{"data":{"kind":"not_found"}}}""".toByteArray()) +
+            frame(0, """{"id":6,"error":{"data":{"kind":"unavailable"}}}""".toByteArray()))
+        core.handshake()
+        for (index in 1..5) {
+            core.checkTerminal("page$index", "t$index")
+            core.readFrame()
+        }
+        assertEquals(listOf("page3", "page4"), events.map { it.text("tab") })
+        assertTrue(events.all { it.text("type") == "terminalGone" })
+    }
+
+    @Test fun attachFailureUsesStructuredKindAndKeepsRetryForTemporaryErrors() {
+        for (kind in listOf("finished", "not_found", "unavailable")) {
+            events.clear()
+            val err = json("id" to 2, "error" to json("message" to "finished", "data" to json("kind" to kind)))
+            val core = client(frame(0, err.toString().toByteArray()))
+            core.attach("tab", "t1", 80, 30)
+            core.readFrame()
+            val event = events.single()
+            assertEquals("tab", event.text("tab"))
+            assertEquals(if (kind == "unavailable") "error" else "ended", event.text("type"))
+            assertEquals(kind != "unavailable", event.optBoolean("finished"))
+        }
+    }
+
     @Test fun newAndReattachedTerminalsReportTheirActualDisplayPalette() {
         val core = client(byteArrayOf())
         fun display(): JSONObject {

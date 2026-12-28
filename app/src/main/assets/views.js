@@ -56,8 +56,6 @@ function createViews(model, terminals) {
     const {tabs} = terminals;
     const palettes = ['blue', 'mint', 'peach', 'purple'];
     const divider = '<div class="divider"></div>';
-    const brand = `<div class="brand"><img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
-        <span>Herdr <span class="pocket">Pocket</span></span></div>`;
 
     function action(name, id = '') {
         return `type="button" data-act="${name}" data-id="${esc(id)}"`;
@@ -100,11 +98,6 @@ function createViews(model, terminals) {
             button('reloadProfiles', ui.retryLoad, '', 'primary', 'sync'))}</div>`;
     }
 
-    function shortcut(name, symbol, color, title, id = '') {
-        return `<button class="shortcut" ${action(name, id)}>${circle(symbol, color)}
-            <span class="cut">${esc(title)}</span></button>`;
-    }
-
     function addressBar(title, symbol = 'tune') {
         return `<button ${action('search')} class="address" aria-label="${esc(ui.searchLabel)}">${icon(symbol, 20)}
             <span class="cut">${esc(title)}</span></button>`;
@@ -119,12 +112,11 @@ function createViews(model, terminals) {
             <span class="tab-counter">${total > 99 ? ':)' : total}</span></button>`;
         switch (page.kind) {
             case 'home':
-                if (model.hosts.some(host => model.connection(host.id).phase === 'online')) {
-                    return `<div class="workspace-brand"><img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
-                        <strong>Herdr <span>Pocket</span></strong></div>` +
-                        iconButton('search', 'search', ui.searchLabel) + counter + menu;
-                }
-                return home + '<span class="spacer"></span>' + counter + menu;
+            case 'workspacePage':
+            case 'attention':
+                return `<div class="workspace-brand"><img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
+                    <strong>Herdr <span>Pocket</span></strong></div>` +
+                    iconButton('search', 'search', ui.searchLabel) + counter + menu;
             case 'search':
                 return `<form class="search-mode" id="search-form">${back}
                     <input id="query" name="query" type="search" placeholder="${esc(ui.queryHint)}"
@@ -189,7 +181,7 @@ function createViews(model, terminals) {
         return `<div class="row session-row">
             <button ${action('terminal', host.id)} ${attrs} class="row-main">
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                <small class="cut">${esc(description)}</small></span>${status(info.status)}
+                <small class="cut">${esc(description)}</small></span>${status(visibleStatus(state, info))}
             </button>${pin}</div>`;
     }
 
@@ -197,21 +189,39 @@ function createViews(model, terminals) {
         return `${action(name, group.host.id)} data-space="${esc(group.id)}" data-tab="${esc(tab.id)}"`;
     }
 
+    function closeButton(tab) {
+        if (!tab) return '';
+        const label = formatText(ui.closeNamedTab, {name: tab.info.address});
+        return `<button ${action('closeTab', tab.id)} class="icon-button tab-close"
+            aria-label="${esc(label)}">${icon('close')}</button>`;
+    }
+
+    function openPanes(host) {
+        const open = new Map();
+        for (const tab of tabs.values()) {
+            if (tab.host === host.id) open.set(tab.info.address, tab);
+        }
+        return open;
+    }
+
     function workspaceHeader(tab) {
-        const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
+        const state = model.connection(tab.host);
+        const place = state.workspace?.location.get(tab.info.address);
         if (!place) return `<div class="terminal-title row-info"><strong class="cut">${esc(terminalTitle(tab.info))}</strong>
-            <small class="cut">${esc(hostTitle(model.host(tab.host)))}</small></div>`;
+            <small class="cut">${esc(hostTitle(model.host(tab.host)))} · ${esc(tab.info.address)}</small></div>` + closeButton(tab);
         const {group, tab: current} = place;
         const visible = workspaceTabs(group);
         const buttons = visible.map(item => {
             const selected = current === item;
+            if (!selected && state.settled.has(workspaceTabKey(group, item))) return '';
             const split = selected && item.sessions.length > 1;
             const title = workspaceTabTitle(item);
             const pane = split ? `<span class="pane-address">${esc(tab.info.address)}</span>` : '';
-            return `<button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
+            return `<div class="workspace-tab-item${selected ? ' is-current' : ''}" data-tab="${esc(item.id)}">
+                <button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
                 aria-pressed="${selected}" ${item.writable ? 'aria-keyshortcuts="F2 Shift+F10"' : ''}
                 ${split ? 'aria-haspopup="dialog"' : ''}><span class="cut">${esc(title)}</span>${pane}
-                ${split ? icon('expand_more', 18) : ''}</button>`;
+                ${split ? icon('expand_more', 18) : ''}</button>${selected ? closeButton(tab) : ''}</div>`;
         });
         const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
         return `<div class="workspace-tabs" data-color="${group.color}" role="group"
@@ -223,6 +233,7 @@ function createViews(model, terminals) {
     function workspaceTabList(group, current) {
         const state = model.connection(group.host.id);
         const visible = workspaceTabs(group);
+        const open = openPanes(group.host);
         const titles = visible.map(tab => workspaceTabTitle(tab));
         return visible.map((tab, index) => {
             const title = titles[index];
@@ -231,9 +242,11 @@ function createViews(model, terminals) {
             const detail = tab.sessions.length > 1
                 ? formatText(ui.tabPanes, {count: tab.sessions.length, address: pane.address})
                 : titles.indexOf(title) !== titles.lastIndexOf(title) ? pane.address : '';
-            return `<button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}">
+            const close = tab.sessions.length === 1 ? closeButton(open.get(pane.address)) : '';
+            return `<div class="workspace-tab-row${selected ? ' is-current' : ''}">
+                <button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}">
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span>${selected ? icon('check') : ''}</button>`;
+                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span>${selected ? icon('check') : ''}</button>${close}</div>`;
         }).join('');
     }
 
@@ -337,10 +350,12 @@ function createViews(model, terminals) {
     }
 
     function panes(host, tab, current) {
+        const open = openPanes(host);
         return tab.sessions.map((info, index) => {
             const title = tab.names.get(info.address) || terminalTitle(info);
-            const detail = [formatText(ui.paneNumber, {number: index + 1}), info.address, info.cwd].filter(Boolean).join(' · ');
-            return row('terminal', host.id, '', title, detail, current === info.address ? icon('check') : '', '', info.address);
+            const detail = [info.address, formatText(ui.paneNumber, {number: index + 1}), info.cwd].filter(Boolean).join(' · ');
+            return row('terminal', host.id, '', title, detail, current === info.address ? icon('check') : '',
+                closeButton(open.get(info.address)), info.address);
         }).join('');
     }
 
@@ -351,39 +366,74 @@ function createViews(model, terminals) {
             const state = model.connection(host.id);
             if (state.phase !== 'online') continue;
             for (const info of state.terminals) {
-                const index = order.indexOf(info.status);
+                const index = order.indexOf(visibleStatus(state, info));
                 items.push({host, info, rank: index === -1 ? order.length : index});
             }
         }
         return items.sort((a, b) => a.rank - b.rank);
     }
 
+    function attentionPage(items) {
+        if (!items.length) return empty('check', ui.nothingPending, ui.attentionHint);
+        let lastLevel;
+        const sections = [];
+        for (const {host, place, sessions, level} of items) {
+            if (lastLevel !== level) sections.push(section(level === 2 ? ui.needsYou : ui.completed));
+            lastLevel = level;
+            const title = place ? workspaceTabTitle(place.tab) : terminalTitle(sessions[0].info);
+            const context = [hostTitle(host), place && workspaceTitle(place.group)].filter(Boolean).join(' · ');
+            const rows = sessions.map(({info}) => {
+                const name = place?.tab.names.get(info.address) || terminalTitle(info);
+                const label = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
+                const detail = [label, info.message || info.program].filter(Boolean).join(' · ');
+                return `<div class="row session-row"><button ${action('terminal', host.id)} class="row-main"
+                    data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}">
+                    <span class="row-info"><strong class="cut">${esc(name)}</strong><small class="cut">${esc(detail)}</small></span>
+                    <span class="pane-address">${esc(info.address)}</span></button></div>`;
+            }).join('');
+            sections.push(`<section class="attention-tab" data-color="${place?.group.color || 'slate'}">
+                <h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
+                <span class="cut">${esc(title)}</span><small class="cut">${esc(context)}</small></h3>${rows}</section>`);
+        }
+        return `<div class="attention-page">${sections.join('')}</div>`;
+    }
+
     function homePage(page) {
-        if (model.hosts.some(host => model.connection(host.id).phase === 'online')) {
-            return workspaceList(page) + divider + section(ui.myHosts, button('addHost', ui.add, '', 'text-button', 'add')) +
-                model.hosts.map(hostRow).join('');
-        }
-        const search = `<div class="search-box">
-            <button ${action('search')} class="search-main">${icon('search')}<span class="cut">${esc(ui.searchHint)}</span></button>
-            ${iconButton('addHost', 'add', ui.addHost)}</div>`;
-        const shortcuts = `<div class="shortcuts">
-            ${shortcut('hosts', 'computer', 'blue', ui.hosts)}
-            ${shortcut('keys', 'vpn_key', 'mint', ui.keys)}
-            ${shortcut('tabs', 'grid_view', 'peach', ui.tabs)}
-            ${shortcut('help', 'help', 'purple', ui.helpShortcut)}</div>`;
-        let body = '';
-        if (!model.hosts.length) {
-            body = `<div class="empty first-host">
-                <div class="illustration" aria-hidden="true"><div class="halo"></div>
-                <div class="window"><span class="prompt">›</span><span class="commands"><b></b><b></b><b></b></span></div>
-                <div class="shield">${icon('verified_user', 30)}</div></div>
-                <h2>${esc(ui.firstHost)}</h2><p>${esc(ui.firstHostHint)}</p>
-                ${button('addHost', ui.addHost, '', 'primary', 'add')}</div>`;
+        const items = attentionTabs(model);
+        const nav = (name, label) => {
+            const alerts = name === 'attention';
+            const bell = alerts ? '<span class="attention-bell" aria-hidden="true"></span>' : '';
+            const count = alerts && items.length;
+            const badge = count ? `<span class="attention-count" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : '';
+            const accessible = count ? formatText(ui.attentionCount, {count}) : label;
+            return `<button ${action(name)} ${page.kind === name ? 'aria-current="page"' : ''} aria-label="${esc(accessible)}">
+                ${bell}<span class="cut">${esc(label)}</span>${badge}</button>`;
+        };
+        const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
+        let body;
+        if (page.kind === 'home') {
+            const summary = formatText(ui.connectedHosts, {online: online.length, total: model.hosts.length});
+            const add = button('addHost', ui.addHost, '', 'text-button', 'add');
+            body = model.hosts.length ? `<section class="home-hosts">${section(summary, add)}
+                ${model.hosts.map(hostRow).join('')}</section>` :
+                empty('computer', ui.firstHost, ui.firstHostHint, button('addHost', ui.addHost, '', 'primary', 'add'));
+        } else if (!online.length) {
+            body = empty('wifi_off', ui.noConnectedHosts, ui.chooseHost, button('home', ui.myHosts));
+        } else if (online.every(host => model.connection(host.id).loading)) {
+            body = `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
+        } else if (page.kind === 'attention') {
+            body = attentionPage(items);
+        } else if (workspaceGroups(model).length || allTerminals().length || online.some(host => model.connection(host.id).layoutError)) {
+            body = workspaceList(page);
         } else {
-            const extra = button('addHost', ui.add, '', 'text-button', 'add');
-            body = section(ui.myHosts, extra) + model.hosts.map(hostRow).join('');
+            const writable = online.filter(host => model.connection(host.id).writable);
+            const add = writable.length ? button('newWorkspace', ui.newWorkspace,
+                writable.length === 1 ? writable[0].id : '', 'primary', 'add') : '';
+            body = empty('terminal', ui.noSessions, writable.length ? ui.emptyWorkspaceHint : '', add);
         }
-        return brand + search + shortcuts + body;
+        return `<div class="home-page"><nav class="home-actions" aria-label="${esc(ui.home)}">
+            ${nav('home', ui.myHosts)}${nav('workspacePage', ui.workspaces)}${nav('attention', ui.attention)}
+            </nav>${body}</div>`;
     }
 
     function hostsPage() {
@@ -540,7 +590,7 @@ function createViews(model, terminals) {
             const subtitle = [hostTitle(host), place && workspaceTitle(place.group), place && workspaceTabTitle(place.tab),
                 tab.info.address].filter(Boolean).join(' · ');
             const active = tab.id === model.selectedTab ? icon('check', 20) : '';
-            const close = iconButton('closeTab', 'close', formatText(ui.closeNamedTab, {name: title}), tab.id);
+            const close = closeButton(tab);
             items.push(row('switch', tab.id, circle('terminal', 'blue'), title, subtitle, active, close));
         }
         return `<div class="open-tabs">${items.join('')}</div>`;
@@ -596,7 +646,9 @@ function createViews(model, terminals) {
 
     function pageBody(page) {
         switch (page.kind) {
-            case 'home': return homePage(page);
+            case 'home':
+            case 'workspacePage':
+            case 'attention': return homePage(page);
             case 'hosts': return hostsPage();
             case 'host': return hostPage(page);
             case 'search': return searchResults(page.query);
@@ -619,6 +671,7 @@ function createViews(model, terminals) {
                 special += `<button ${tabAction('renameTab', place.group, place.tab)} class="setting">${icon('edit')}
                     <span class="row-info"><strong class="cut">${esc(ui.renameTab)}</strong></span></button>`;
             }
+            special += setting('closeTab', 'close', ui.closeTab, '', page.tab);
         }
         if (page.kind === 'terminal' || page.kind === 'host') {
             if (model.connection(id).phase === 'online') {
@@ -633,11 +686,10 @@ function createViews(model, terminals) {
             } else if (model.connection(id).phase === 'offline') {
                 special += setting('connect', 'refresh', ui.reconnect, '', id);
             }
-            if (page.kind === 'terminal') special += setting('closeTab', 'close', ui.closeTab, '', page.tab);
             special += setting('edit', 'edit', ui.editHost, '', id) + divider;
         } else if (page.kind === 'tabs' && tabs.size) {
             special = setting('closeAll', 'close', ui.closeAllTabs) + divider;
-        } else if (page.kind === 'home' && model.hosts.some(host => model.connection(host.id).phase === 'online')) {
+        } else if (['home', 'workspacePage', 'attention'].includes(page.kind) && model.hosts.some(host => model.connection(host.id).phase === 'online')) {
             special = setting('refreshAll', 'refresh', ui.refreshSessions) + divider;
         }
         if (page.kind === 'terminal') return special + setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);

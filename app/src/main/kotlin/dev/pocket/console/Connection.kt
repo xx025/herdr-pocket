@@ -127,6 +127,7 @@ internal class Connection(
             "renameWorkspace" -> core.renameWorkspace(data)
             "renameTab" -> core.renameTab(data)
             "toggleAgentPin" -> core.pin(data.text("address"), data.optBoolean("pinned"))
+            "checkTerminal" -> core.checkTerminal(tab, data.text("address"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {
                 core.attach(tab, data.text("address"), cells("cols"), cells("rows"), data.optBoolean("dark", true))
             }
