@@ -12,7 +12,7 @@
   <a href="docs/images/demo-en.png">
     <picture>
       <source media="(max-width: 640px)" srcset="docs/images/session-en.png">
-      <img src="docs/images/demo-en.png" width="840" alt="Herdr Pocket showing a Python greeting for Pip the lamb. Open the image to see the home screen and a remote workspace with three tabs and a pinned session.">
+      <img src="docs/images/demo-en.png" width="840" alt="A Python greeting for Pip the lamb in Herdr Pocket. The full image also shows one task awaiting input, two completed tasks, and a remote workspace with three tabs and a pinned session.">
     </picture>
   </a>
 </p>

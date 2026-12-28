@@ -12,7 +12,7 @@
   <a href="docs/images/demo-zh-CN.png">
     <picture>
       <source media="(max-width: 640px)" srcset="docs/images/session-zh-CN.png">
-      <img src="docs/images/demo-zh-CN.png" width="840" alt="Herdr Pocket 终端里给小羊 Pip 写的 Python 欢迎语。点开图片可查看首页、远程工作区里的三个标签和置顶会话。">
+      <img src="docs/images/demo-zh-CN.png" width="840" alt="Herdr Pocket 终端里给小羊 Pip 写的 Python 欢迎语。全图还展示了一个待处理任务、两个已完成任务，以及远程工作区里的三个标签和置顶会话。">
     </picture>
   </a>
 </p>
