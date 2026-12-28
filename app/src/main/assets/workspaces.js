@@ -18,9 +18,10 @@ function workspaceIndex(host, state) {
         return groups.get(id);
     }
 
-    function tabFor(group, id, name = '') {
+    function tabFor(group, id, layout) {
         if (!group.tabs.has(id)) {
-            group.tabs.set(id, {id, name, index: group.tabs.size + 1, sessions: [], names: new Map()});
+            group.tabs.set(id, {id, name: layout?.name || '', writable: !!layout && group.writable,
+                index: group.tabs.size + 1, sessions: [], names: new Map()});
         }
         return group.tabs.get(id);
     }
@@ -36,7 +37,7 @@ function workspaceIndex(host, state) {
     for (const layout of state.spaces) {
         const group = groupFor(layout.id, layout);
         for (const item of layout.tabs) {
-            const tab = tabFor(group, item.id, item.name);
+            const tab = tabFor(group, item.id, item);
             for (const pane of item.panes) add(group, tab, live.get(pane.address), pane.name);
         }
     }
@@ -78,9 +79,18 @@ function workspaceTitle(group) {
     return prefix + (folder || formatText(ui.workspaceNumber, {number: group.number}));
 }
 
-function workspaceTabTitle(tab) {
+function workspaceTabTitle(tab, automatic = false) {
     const agent = tab.sessions.find(info => info.status && info.name);
-    return tab.name || agent?.name || formatText(ui.tabNumber, {number: tab.index});
+    return (!automatic && tab.name) || agent?.name || formatText(ui.tabNumber, {number: tab.index});
+}
+
+function workspaceTabs(group) {
+    return Array.from(group.tabs.values()).filter(tab => tab.sessions.length);
+}
+
+function workspacePane(state, group, tab) {
+    const last = state.lastPane.get(JSON.stringify([group.id, tab.id]));
+    return tab.sessions.find(info => info.address === last) || tab.sessions[0];
 }
 
 function workspaceGroups(model, hostId) {

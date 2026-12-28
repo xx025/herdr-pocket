@@ -2,6 +2,7 @@
 
 function bindTerminalInput(term) {
     const editor = term.textarea;
+    const grid = term.element.querySelector('.xterm-screen');
     editor.setAttribute('autocapitalize', 'off');
     editor.setAttribute('autocomplete', 'off');
     editor.setAttribute('autocorrect', 'off');
@@ -45,16 +46,27 @@ function bindTerminalInput(term) {
         }
         preview.hidden = false;
         preview.textContent = event.data;
+        positionPreview();
+    }
+
+    function positionPreview() {
+        if (preview.hidden) return;
+        // The hidden textarea keeps its previous pixel coordinates until the
+        // next cursor move. Read the current grid when a resize occurs mid-IME.
+        const buffer = term.buffer.active;
+        const height = grid.offsetHeight / term.rows;
+        const left = buffer.cursorX * grid.offsetWidth / term.cols;
         preview.style.fontSize = term.options.fontSize + 'px';
-        preview.style.top = editor.style.top;
-        preview.style.lineHeight = editor.style.lineHeight;
+        preview.style.top = buffer.cursorY * height + 'px';
+        preview.style.lineHeight = height + 'px';
         const lastLeft = term.element.clientWidth - preview.offsetWidth;
-        preview.style.left = Math.max(0, Math.min(editor.offsetLeft, lastLeft)) + 'px';
+        preview.style.left = Math.max(0, Math.min(left, lastLeft)) + 'px';
     }
 
     for (const name of ['compositionstart', 'compositionupdate', 'compositionend']) {
         term.element.addEventListener(name, composition, true);
     }
+    term.onRender(positionPreview);
     editor.addEventListener('blur', () => {
         hardwareKey = false;
         clearPreview();
@@ -103,7 +115,7 @@ function bindTerminalInput(term) {
     }, true);
 }
 
-function terminalTabs(post, icon, onCompose) {
+function terminalTabs(post, icon, onCompose, {min = 9, max = 22} = {}) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
     const extra = document.querySelector('#term-extra');
@@ -116,6 +128,23 @@ function terminalTabs(post, icon, onCompose) {
     let active = null;
     let nextTab = 1;
     let fontSize = 13;
+    const lightTheme = {
+        background: '#ffffff', foreground: '#202124', cursor: '#0b57d0', cursorAccent: '#ffffff',
+        selectionBackground: '#bed7fb', selectionForeground: '#0b2856', selectionInactiveBackground: '#dbe5f1',
+        black: '#202124', red: '#b3261e', green: '#146c43', yellow: '#8a5300',
+        blue: '#0b57d0', magenta: '#8136a0', cyan: '#006970', white: '#e1e5ea',
+        brightBlack: '#606873', brightRed: '#c21c36', brightGreen: '#00784b', brightYellow: '#9c5900',
+        brightBlue: '#185abc', brightMagenta: '#9b268d', brightCyan: '#00747c', brightWhite: '#ffffff'
+    };
+    const darkTheme = {
+        background: '#101318', foreground: '#e3e5ea', cursor: '#a8c7fa', cursorAccent: '#101318',
+        selectionBackground: '#254c78', selectionForeground: '#ffffff', selectionInactiveBackground: '#303d50',
+        black: '#1b1e24', red: '#ff928a', green: '#86d6a4', yellow: '#fdd663',
+        blue: '#8ab4f8', magenta: '#d6b7fa', cyan: '#8adbe2', white: '#e3e5ea',
+        brightBlack: '#8a929f', brightRed: '#ffb4ab', brightGreen: '#a7efbc', brightYellow: '#ffe392',
+        brightBlue: '#bad5ff', brightMagenta: '#e6c8ff', brightCyan: '#a0edf4', brightWhite: '#ffffff'
+    };
+    let theme = document.documentElement.classList.contains('dark') ? darkTheme : lightTheme;
     let control = false;
     let pendingFit = 0;
     const arrows = {up: 'A', down: 'B', right: 'C', left: 'D'};
@@ -238,10 +267,80 @@ function terminalTabs(post, icon, onCompose) {
         });
     }
 
+    // A physical row can split, merge, or fall out of the scrollback ring.
+    // Count logical lines from the end so the same text stays at the top.
+    function historyAnchor(buffer, cols) {
+        if (buffer.viewportY === buffer.baseY) return null;
+        let following = 0;
+        for (let y = buffer.viewportY + 1; y < buffer.length; y++) {
+            if (!buffer.getLine(y).isWrapped) following++;
+        }
+        let start = buffer.viewportY;
+        while (start > 0 && buffer.getLine(start).isWrapped) start--;
+        return {following, offset: (buffer.viewportY - start) * cols};
+    }
+
+    function historyRow(buffer, cols, anchor) {
+        let y = buffer.length - 1;
+        let remaining = anchor.following;
+        while (y > 0 && (remaining || buffer.getLine(y).isWrapped)) {
+            if (!buffer.getLine(y).isWrapped) remaining--;
+            y--;
+        }
+        for (let offset = anchor.offset; offset >= cols && buffer.getLine(y + 1)?.isWrapped; offset -= cols) y++;
+        return Math.min(y, buffer.baseY - 1);
+    }
+
+    function fitTab(tab) {
+        // Core's history and screen replacement use the geometry requested in
+        // terminal.attach. Changing it before xterm parses the paint erases rows.
+        if (tab.paint) return;
+        const {term, fit, layout} = tab;
+        const root = term.element;
+        const width = root.clientWidth;
+        const height = root.clientHeight;
+        if (!width || !height) return;
+        const dpr = window.devicePixelRatio;
+        const changed = term.options.fontSize !== fontSize;
+        // FitAddon divides rounded canvas pixels by the current row/column
+        // count. Measuring the same layout again can change the result by one.
+        if (!changed && layout && layout.width === width && layout.height === height && layout.dpr === dpr) return;
+        if (changed) term.options.fontSize = fontSize;
+        const proposed = fit.proposeDimensions();
+        if (!proposed) return;
+        // FitAddon reads the border-box parent, which includes the screen padding.
+        const grid = root.querySelector('.xterm-screen');
+        const cols = Math.max(2, Math.min(proposed.cols, Math.floor(width * term.cols / grid.offsetWidth)));
+        const rows = Math.max(1, Math.min(proposed.rows, Math.floor(height * term.rows / grid.offsetHeight)));
+        tab.layout = {width, height, dpr};
+        if (!changed && cols === term.cols && rows === term.rows) return;
+        const buffer = term.buffer.active;
+        const anchor = historyAnchor(buffer, term.cols);
+        term.resize(cols, rows);
+        term.refresh(0, term.rows - 1);
+        if (buffer.type !== 'normal' || !buffer.baseY) return;
+
+        // Register after reflow so output arriving before the next frame can
+        // trim history without moving our anchor to an unrelated line.
+        const marker = anchor && term.registerMarker(historyRow(buffer, cols, anchor) - buffer.baseY - buffer.cursorY);
+        const generation = tab.generation;
+        const position = buffer.viewportY;
+        requestAnimationFrame(() => {
+            if (tab.generation === generation && tab.state !== 'closed' && term.buffer.active === buffer &&
+                buffer.viewportY === position && buffer.baseY) {
+                // xterm keeps the old pixel offset across cell-size changes.
+                // Synchronize that offset before its relative scrollToLine call.
+                term.scrollLines(position ? -1 : 1);
+                term.scrollToLine(marker ? Math.max(0, marker.line) : buffer.baseY);
+            }
+            if (marker) marker.dispose();
+        });
+    }
+
     function fitActive() {
         cancelAnimationFrame(pendingFit);
         pendingFit = requestAnimationFrame(() => {
-            if (active && screens.clientHeight > 0) active.fit.fit();
+            if (active) fitTab(active);
         });
     }
 
@@ -264,12 +363,7 @@ function terminalTabs(post, icon, onCompose) {
         screen.className = 'screen';
         screens.appendChild(screen);
         const term = new Terminal({
-            theme: {
-                background: '#101318', foreground: '#e3e5ea', cursor: '#a8c7fa',
-                selectionBackground: '#254c78', black: '#1b1e24', brightBlack: '#8a929f',
-                green: '#86d6a4', blue: '#8ab4f8', red: '#ff928a', yellow: '#fdd663',
-                cyan: '#8adbe2', magenta: '#d6b7fa'
-            },
+            theme: {...theme}, minimumContrastRatio: 4.5, reflowCursorLine: true,
             fontSize, fontFamily: 'monospace', lineHeight: 1.12,
             cursorBlink: true, cursorStyle: 'block', cursorInactiveStyle: 'outline',
             scrollback: 1500, allowTransparency: false, scrollOnUserInput: true,
@@ -304,9 +398,10 @@ function terminalTabs(post, icon, onCompose) {
             bindTerminalInput(tab.term);
             tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
             tab.term.textarea.addEventListener('blur', updateKeyboardLabel);
-            tab.touch = bindTerminalTouch(tab.term, tab.screen, icon, text => post('copySelection', {text}));
+            tab.touch = bindTerminalTouch(tab.term, tab.screen, icon,
+                text => post('copySelection', {text}), {min, max, setFontSize});
         }
-        tab.fit.fit();
+        fitTab(tab);
         updatePaging(tab.touch.paging());
         if (tab.state === 'live') send(tab, 'focus', {active: true});
         fitActive();
@@ -318,33 +413,53 @@ function terminalTabs(post, icon, onCompose) {
         tab.state = 'attaching';
         tab.reason = '';
         tab.message = '';
-        if (tab === active) tab.fit.fit();
+        if (tab === active) fitTab(tab);
         const {cols, rows} = tab.term;
+        tab.paint = {tail: '', timer: 0};
         send(tab, 'attach', {address: tab.info.address, cols, rows});
     }
 
-    function attached(tab) {
+    function attached(tab, version) {
         if (tab.touch) tab.touch.cancel();
         tab.term.reset();
         tab.term.options.disableStdin = false;
         tab.state = 'live';
-        send(tab, 'focus', {active: tab === active && !document.hidden});
-        if (tab === active) {
-            const {cols, rows} = tab.term;
-            send(tab, 'resize', {cols, rows});
+        const paint = tab.paint;
+        if (paint) {
+            // 0.1.23 may stream a large paint over a slow connection. Older
+            // cores can send no bytes or omit the marker even on a busy stream.
+            const timeout = version === '0.1.23' ? 45000 : 2000;
+            paint.timer = setTimeout(() => finishPaint(tab, paint), timeout);
         }
+        send(tab, 'focus', {active: tab === active && !document.hidden});
+    }
+
+    function finishPaint(tab, paint = tab.paint) {
+        if (!paint || paint !== tab.paint) return;
+        clearTimeout(paint.timer);
+        tab.paint = null;
+        if (tab === active && tab.state === 'live') fitActive();
     }
 
     function data(tab, base64) {
         if (tab.state !== 'live') return;
-        const generation = tab.generation;
+        const {generation, paint} = tab;
         const raw = atob(base64);
+        let last = false;
+        if (paint) {
+            // Core 0.1.23 finishes its initial paint with DECSET/DECRST 9001.
+            // A paint can span many DATA frames, including a split final CSI.
+            const chunk = paint.tail + raw;
+            last = /\x1b\[\?9001[hl]/.test(chunk);
+            paint.tail = chunk.slice(-7);
+        }
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
         // Acknowledge only consumed bytes; the core grants 256 KiB of initial stream credit.
         tab.term.write(bytes, () => {
             if (tab.state === 'live' && tab.generation === generation) {
                 send(tab, 'credit', {bytes: bytes.length});
+                if (last) finishPaint(tab, paint);
             }
         });
     }
@@ -354,6 +469,7 @@ function terminalTabs(post, icon, onCompose) {
         tab.generation++;
         tab.term.options.disableStdin = true;
         tab.state = 'ended';
+        finishPaint(tab);
         tab.reason = reason;
         tab.message = message;
         if (tab === active) {
@@ -366,15 +482,31 @@ function terminalTabs(post, icon, onCompose) {
         if (tab === active) show(null);
         if (tab.state === 'live' || tab.state === 'attaching') send(tab, 'detach');
         tab.state = 'closed';
+        finishPaint(tab);
         tabs.delete(tab.id);
         tab.term.dispose();
         tab.screen.remove();
     }
 
+    function setTheme(dark) {
+        const next = dark ? darkTheme : lightTheme;
+        if (theme === next) return;
+        theme = next;
+        for (const {term} of tabs.values()) {
+            term.options.theme = {...theme};
+            if (term.element) term.refresh(0, term.rows - 1);
+        }
+    }
+
     function setFontSize(size) {
-        fontSize = size;
-        for (const tab of tabs.values()) tab.term.options.fontSize = size;
-        fitActive();
+        if (!Number.isFinite(size)) return;
+        const next = Math.max(min, Math.min(max, Math.round(size)));
+        if (next === fontSize) return;
+        fontSize = next;
+        if (active) {
+            active.touch.cancelGesture();
+            fitActive();
+        }
     }
 
     function paste(text, enter) {
@@ -385,7 +517,7 @@ function terminalTabs(post, icon, onCompose) {
     }
 
     return {
-        tabs, open, show, attach, attached, data, end, close, setFontSize, fitActive,
+        tabs, open, show, attach, attached, data, end, close, setFontSize, setTheme, fitActive,
         paste, updateLanguage, showExtra, hideExtra
     };
 }

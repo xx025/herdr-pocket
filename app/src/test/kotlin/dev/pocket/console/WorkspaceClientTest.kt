@@ -34,6 +34,80 @@ class WorkspaceClientTest {
 
     private fun conflict() = json("data" to json("kind" to "conflict"))
 
+    private fun tabEdit(name: String = "Phone") = json("request" to "change",
+        "space" to "sp1", "tabId" to "tb1", "previous" to "Work", "name" to name)
+
+    private fun firstSpace(result: JSONObject) = result.getJSONObject("value").getJSONArray("spaces").getJSONObject(0)
+
+    @Test fun tabRenameOnlyChangesOneNameAndPreservesTheLatestSplitDocument() {
+        client.renameTab(tabEdit("   Build  测试  "))
+        take("doc.get").reply(desktop(), null)
+        take("doc.set").reply(null, conflict())
+        val latest = desktop(3, "Updated on desktop")
+        val tabs = firstSpace(latest).getJSONArray("tabs")
+        tabs.put(json("id" to "tb2", "name" to "Work", "root" to json("type" to "row", "children" to JSONArray())))
+        tabs.getJSONObject(0).put("custom", 5)
+        val expected = JSONObject(latest.toString())
+        firstSpace(expected).getJSONArray("tabs").getJSONObject(0).put("name", "Build  测试")
+        take("doc.get").reply(latest, null)
+        val write = take("doc.set")
+        assertEquals(3, write.params.getInt("version"))
+        assertEquals(expected.getJSONObject("value").toString(), write.params.getJSONObject("value").toString())
+        write.reply(json("version" to 4), null)
+        assertEquals("workspaceSaved", events.last().text("type"))
+        assertEquals("change", events.last().text("request"))
+        take("doc.get").reply(expected.put("version", 4), null)
+        assertEquals("Build  测试", events.last().getJSONArray("spaces").getJSONObject(0)
+            .getJSONArray("tabs").getJSONObject(0).text("name"))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun tabNameCanBeClearedAndAnAlreadyAppliedChangeIsIdempotent() {
+        client.renameTab(tabEdit("  "))
+        take("doc.get").reply(desktop(), null)
+        val write = take("doc.set")
+        assertEquals("", firstSpace(write.params).getJSONArray("tabs").getJSONObject(0).getString("name"))
+        write.reply(null, null)
+        assertEquals("workspaceUnavailable", events.last().text("reason"))
+        val updated = write.params.put("version", 2)
+        take("doc.get").reply(updated, null)
+        client.renameTab(tabEdit(""))
+        take("doc.get").reply(updated, null)
+        assertEquals("workspaceSaved", events.last().text("type"))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun tabRenameRejectsMissingMovedOrConcurrentlyRenamedTabs() {
+        for (change in listOf("missing", "moved", "renamed")) {
+            client.renameTab(tabEdit())
+            take("doc.get").reply(desktop(), null)
+            take("doc.set").reply(null, conflict())
+            val next = desktop(2)
+            val space = firstSpace(next)
+            when (change) {
+                "missing" -> space.put("tabs", JSONArray())
+                "moved" -> space.put("id", "sp2")
+                "renamed" -> space.getJSONArray("tabs").getJSONObject(0).put("name", "Desktop")
+            }
+            take("doc.get").reply(next, null)
+            assertEquals("tabChanged", events.last().text("reason"))
+            assertTrue(calls.isEmpty())
+        }
+    }
+
+    @Test fun absentOrInvalidFieldsAndReadOnlyCoreCannotClearTabNames() {
+        for (key in listOf("space", "tabId", "name", "previous")) {
+            client.renameTab(tabEdit().put(key, JSONObject.NULL))
+            client.renameTab(tabEdit().put(key, 0))
+            client.renameTab(tabEdit().apply { remove(key) })
+        }
+        client.renameTab(tabEdit("First\nSecond"))
+        client.writable = false
+        client.renameTab(tabEdit(""))
+        assertTrue(calls.isEmpty())
+        assertTrue(events.all { it.text("type") == "error" && it.text("request") == "change" })
+    }
+
     @Test fun readsSplitOrderButKeepsModPropsAndUnknownFieldsNative() {
         client.refresh()
         take("doc.get").reply(desktop(), null)

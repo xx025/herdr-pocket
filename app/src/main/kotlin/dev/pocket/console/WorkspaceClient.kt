@@ -42,6 +42,18 @@ internal class WorkspaceClient(
         edit(data, false) { layout -> layout.rename(id, data.text("previous"), name) }
     }
 
+    fun renameTab(data: JSONObject) {
+        val space = data.opt("space")
+        val tabId = data.opt("tabId")
+        val previous = data.opt("previous")
+        val name = (data.opt("name") as? String)?.trim()
+        // An explicit empty name restores the desktop's automatic title.
+        if (!readable || !writable || space !is String || space.isBlank() || tabId !is String ||
+            tabId.isBlank() || previous !is String || name == null) return problem(data, "workspaceUnavailable")
+        if (name.isNotEmpty() && !validName(name)) return problem(data, "invalidTabName")
+        edit(data, false, conflictReason = "tabChanged") { layout -> layout.renameTab(space, tabId, previous, name) }
+    }
+
     private fun validName(name: String) = name.length in 1..96 && name.none { it.isISOControl() }
 
     fun create(data: JSONObject, params: JSONObject) {
@@ -78,7 +90,10 @@ internal class WorkspaceClient(
         }
     }
 
-    private fun edit(data: JSONObject, started: Boolean, retries: Int = 2, change: (WorkspaceLayout) -> Boolean) {
+    private fun edit(
+        data: JSONObject, started: Boolean, retries: Int = 2, conflictReason: String = "workspaceChanged",
+        change: (WorkspaceLayout) -> Boolean
+    ) {
         fun fail(reason: String, error: JSONObject? = null) {
             if (started) notify(json("type" to "error", "reason" to "workspacePartial"))
             else problem(data, reason, error)
@@ -91,7 +106,7 @@ internal class WorkspaceClient(
             val changed = try {
                 change(layout)
             } catch (_: IllegalArgumentException) {
-                return@read fail("workspaceChanged")
+                return@read fail(conflictReason)
             }
             if (!changed) return@read saved()
             if (layout.document.toString().toByteArray().size > 1024 * 1024) return@read fail("workspaceTooLarge")
@@ -99,8 +114,12 @@ internal class WorkspaceClient(
             request("doc.set", params) { result, error ->
                 val conflict = error?.optJSONObject("data")?.text("kind") == "conflict"
                 when {
-                    conflict && retries > 0 -> edit(data, started, retries - 1, change)
-                    conflict -> fail("workspaceChanged")
+                    conflict && retries > 0 -> edit(data, started, retries - 1, conflictReason, change)
+                    conflict -> fail(conflictReason)
+                    result == null && error == null -> {
+                        fail("workspaceUnavailable")
+                        refresh()
+                    }
                     result == null || result.optLong("version", -1) <= layout.version -> fail("workspaceUnavailable", error)
                     else -> {
                         latestVersion = maxOf(latestVersion, result.getLong("version"))

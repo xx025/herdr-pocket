@@ -1,6 +1,6 @@
 'use strict';
 
-function bindTerminalTouch(term, screen, icon, copy) {
+function bindTerminalTouch(term, screen, icon, copy, font) {
     const root = term.element;
     const grid = root.querySelector('.xterm-screen');
     const latestButton = document.createElement('button');
@@ -12,6 +12,7 @@ function bindTerminalTouch(term, screen, icon, copy) {
     selection.innerHTML = '<button type="button" class="term-copy"></button><button type="button" class="term-cancel"></button>';
     screen.append(latestButton, selection);
     let gesture = null;
+    let pinch = null;
     let hold = 0;
     let frame = 0;
     let pageEnabled = false;
@@ -48,6 +49,8 @@ function bindTerminalTouch(term, screen, icon, copy) {
         stopMomentum();
         clearTimeout(hold);
         gesture = null;
+        document.removeEventListener('touchstart', outsideTouch, true);
+        if (pinch) finishPinch(false);
     }
 
     function cancel() {
@@ -169,16 +172,78 @@ function bindTerminalTouch(term, screen, icon, copy) {
         term.select(start % term.cols, Math.floor(start / term.cols), end - start);
     }
 
+    function notifyFont(phase, size) {
+        screen.dispatchEvent(new CustomEvent('terminal-font', {bubbles: true, detail: {phase, size}}));
+    }
+
+    function span(a, b) {
+        return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    }
+
+    function beginPinch(a, b) {
+        clearTimeout(hold);
+        gesture = null;
+        const rect = root.getBoundingClientRect();
+        const initial = term.options.fontSize;
+        pinch = {initial, size: initial, distance: span(a, b), moved: false};
+        const x = (a.clientX + b.clientX) / 2 - rect.left;
+        const y = (a.clientY + b.clientY) / 2 - rect.top;
+        root.style.transformOrigin = x + 'px ' + y + 'px';
+    }
+
+    function previewPinch(a, b) {
+        const distance = span(a, b);
+        if (pinch.distance < 16) {
+            pinch.distance = distance;
+            return;
+        }
+        if (!pinch.moved && Math.abs(distance - pinch.distance) < 4) return;
+        pinch.moved = true;
+        // Keep xterm and the remote PTY at their original dimensions until release.
+        const size = Math.max(font.min, Math.min(font.max, pinch.initial * distance / pinch.distance));
+        root.style.transform = 'scale(' + size / pinch.initial + ')';
+        if (pinch.size === Math.round(size)) return;
+        pinch.size = Math.round(size);
+        notifyFont('preview', pinch.size);
+    }
+
+    function finishPinch(commit) {
+        const {initial, size, moved} = pinch;
+        pinch = null;
+        root.style.transform = '';
+        root.style.transformOrigin = '';
+        if (commit && size !== initial) {
+            font.setFontSize(size);
+            notifyFont('commit', size);
+        } else if (moved) {
+            notifyFont('cancel', initial);
+        }
+    }
+
+    // Another finger on the toolbar must not turn the first one into a terminal tap.
+    function outsideTouch(event) {
+        if (event.touches.length > 1 && !root.contains(event.target)) {
+            if (event.cancelable) event.preventDefault();
+            cancelGesture();
+        }
+    }
+
     function start(event) {
+        if (event.touches.length > 1) {
+            if (event.cancelable) event.preventDefault();
+            if (event.touches.length !== 2 || !gesture) return cancelGesture();
+            return beginPinch(event.touches[0], event.touches[1]);
+        }
         const moving = !!frame;
         cancelGesture();
-        if (event.touches.length !== 1 || event.target.closest('.scrollbar')) return;
+        if (event.target.closest('.scrollbar')) return;
         // WebView can focus xterm's hidden editor before the first touchmove.
         // Decide whether to focus only once a real tap is known on touchend.
         if (event.cancelable) event.preventDefault();
         const touch = event.touches[0];
         const rect = grid.getBoundingClientRect();
         if (!rect.height || !rect.width) return;
+        document.addEventListener('touchstart', outsideTouch, {capture: true, passive: false});
         gesture = {
             x: touch.clientX, y: touch.clientY, lastY: touch.clientY, time: event.timeStamp,
             rect, height: rect.height / term.rows, speed: 0, remainder: 0,
@@ -192,6 +257,11 @@ function bindTerminalTouch(term, screen, icon, copy) {
     }
 
     function move(event) {
+        if (pinch) {
+            if (event.cancelable) event.preventDefault();
+            if (event.touches.length !== 2) return cancelGesture();
+            return previewPinch(event.touches[0], event.touches[1]);
+        }
         const drag = gesture;
         if (!drag) return;
         if (event.touches.length > 1) return cancelGesture();
@@ -235,6 +305,12 @@ function bindTerminalTouch(term, screen, icon, copy) {
     }
 
     function end(event) {
+        if (pinch) {
+            if (event.cancelable) event.preventDefault();
+            finishPinch(true);
+            // Ignore remaining contacts until a fresh one-finger touchstart.
+            return cancelGesture();
+        }
         const drag = gesture;
         if (!drag) return;
         if (event.touches.length) return cancelGesture();
@@ -261,7 +337,7 @@ function bindTerminalTouch(term, screen, icon, copy) {
     root.addEventListener('touchend', end, {passive: false});
     root.addEventListener('touchcancel', cancelGesture);
     function blockTouchMouse(event) {
-        if (gesture || (event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents)) {
+        if (gesture || pinch || (event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents)) {
             event.preventDefault();
             event.stopImmediatePropagation();
         }
@@ -297,5 +373,5 @@ function bindTerminalTouch(term, screen, icon, copy) {
     });
     updateLanguage();
     update();
-    return {cancel, latest, updateLanguage, paging, setPaging};
+    return {cancel, cancelGesture, latest, updateLanguage, paging, setPaging};
 }

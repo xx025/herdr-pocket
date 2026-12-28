@@ -69,11 +69,19 @@ internal class WorkspaceLayout(result: JSONObject) {
 
     fun contains(space: String) = space in spaces
 
-    fun rename(space: String, previous: String, name: String): Boolean {
-        val target = requireNotNull(spaces[space])
-        if (target.title() == name) return false
-        require(target.title() == previous)
-        target.put("name", name)
+    fun rename(space: String, previous: String, name: String) =
+        requireNotNull(spaces[space]).renameTo(previous, name)
+
+    fun renameTab(space: String, tabId: String, previous: String, name: String): Boolean {
+        require(tabSpaces[tabId] == space)
+        val target = requireNotNull(spaces[space]).objects("tabs").single { it.identifier() == tabId }
+        return target.renameTo(previous, name)
+    }
+
+    private fun JSONObject.renameTo(previous: String, name: String): Boolean {
+        if (title() == name) return false
+        require(title() == previous)
+        put("name", name)
         return true
     }
 

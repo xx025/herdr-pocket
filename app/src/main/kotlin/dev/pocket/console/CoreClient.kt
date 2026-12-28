@@ -101,6 +101,8 @@ internal class CoreClient(
 
     fun renameWorkspace(data: JSONObject) = workspaces.rename(data)
 
+    fun renameTab(data: JSONObject) = workspaces.renameTab(data)
+
     fun pin(address: String, pinned: Boolean) {
         require(canPin && address.isNotEmpty())
         val labels = json("herdr.pinned" to if (pinned) "1" else "")
@@ -114,17 +116,24 @@ internal class CoreClient(
     }
 
     fun create(data: JSONObject) {
-        val params = json("size" to json("cols" to 80, "rows" to 30), "no_parent" to true)
+        val params = json("size" to json("cols" to 80, "rows" to 30), "no_parent" to true,
+            "display" to display(data.optBoolean("dark", true)))
         for (key in listOf("name", "cwd", "line")) {
             if (data.text(key).isNotEmpty()) params.put(key, data.text(key))
         }
         workspaces.create(data, params)
     }
 
-    fun attach(tab: String, address: String, cols: Int, rows: Int) {
+    private fun display(dark: Boolean) = if (dark) {
+        json("bg" to "#101318", "fg" to "#e3e5ea", "cursor" to "#a8c7fa")
+    } else {
+        json("bg" to "#ffffff", "fg" to "#202124", "cursor" to "#0b57d0")
+    }
+
+    fun attach(tab: String, address: String, cols: Int, rows: Int, dark: Boolean = true) {
         val params = json(
             "terminal" to address, "cols" to cols, "rows" to rows, "history" to 1500,
-            "display" to json("bg" to "#101318", "fg" to "#e3e5ea")
+            "display" to display(dark)
         )
         request("terminal.attach", params, tab)
     }

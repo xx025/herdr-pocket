@@ -63,8 +63,9 @@ function createViews(model, terminals) {
         return `type="button" data-act="${name}" data-id="${esc(id)}"`;
     }
 
-    function iconButton(name, symbol, label, id = '') {
-        return `<button ${action(name, id)} class="icon-button" aria-label="${esc(label)}">${icon(symbol)}</button>`;
+    function iconButton(name, symbol, label, id = '', disabled = false) {
+        return `<button ${action(name, id)} class="icon-button" aria-label="${esc(label)}"
+            ${disabled ? 'disabled' : ''}>${icon(symbol)}</button>`;
     }
 
     function button(name, label, id = '', style = 'text-button', symbol = '') {
@@ -130,10 +131,7 @@ function createViews(model, terminals) {
                         value="${esc(page.query)}" aria-label="${esc(ui.searchHint)}" enterkeyhint="go"
                         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
                     ${iconButton('clearQuery', 'close', ui.clear)}</form>`;
-            case 'terminal': {
-                const tab = tabs.get(page.tab);
-                return back + workspaceHeader(tab) + counter + menu;
-            }
+            case 'terminal': return back + workspaceHeader(tabs.get(page.tab)) + menu;
             case 'host': {
                 const host = model.host(page.id);
                 return home + addressBar(profileAddress(host), model.connection(host.id).phase === 'online' ?
@@ -195,25 +193,48 @@ function createViews(model, terminals) {
             </button>${pin}</div>`;
     }
 
+    function tabAction(name, group, tab) {
+        return `${action(name, group.host.id)} data-space="${esc(group.id)}" data-tab="${esc(tab.id)}"`;
+    }
+
     function workspaceHeader(tab) {
         const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
         if (!place) return `<div class="terminal-title row-info"><strong class="cut">${esc(terminalTitle(tab.info))}</strong>
             <small class="cut">${esc(hostTitle(model.host(tab.host)))}</small></div>`;
         const {group, tab: current} = place;
-        const buttons = [];
-        for (const item of group.tabs.values()) {
-            if (!item.sessions.length) continue;
+        const visible = workspaceTabs(group);
+        const buttons = visible.map(item => {
             const selected = current === item;
             const split = selected && item.sessions.length > 1;
             const title = workspaceTabTitle(item);
             const pane = split ? `<span class="pane-address">${esc(tab.info.address)}</span>` : '';
-            buttons.push(`<button ${action('workspaceTab', tab.host)} class="workspace-tab-button"
-                data-space="${esc(group.id)}" data-tab="${esc(item.id)}" aria-pressed="${selected}"
+            return `<button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
+                aria-pressed="${selected}" ${item.writable ? 'aria-keyshortcuts="F2 Shift+F10"' : ''}
                 ${split ? 'aria-haspopup="dialog"' : ''}><span class="cut">${esc(title)}</span>${pane}
-                ${split ? icon('expand_more', 18) : ''}</button>`);
-        }
+                ${split ? icon('expand_more', 18) : ''}</button>`;
+        });
+        const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
         return `<div class="workspace-tabs" data-color="${group.color}" role="group"
-            aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>`;
+            aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>
+            <button ${action('workspaceTabs', tab.host)} data-space="${esc(group.id)}" class="icon-button"
+                aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>`;
+    }
+
+    function workspaceTabList(group, current) {
+        const state = model.connection(group.host.id);
+        const visible = workspaceTabs(group);
+        const titles = visible.map(tab => workspaceTabTitle(tab));
+        return visible.map((tab, index) => {
+            const title = titles[index];
+            const selected = tab === current;
+            const pane = workspacePane(state, group, tab);
+            const detail = tab.sessions.length > 1
+                ? formatText(ui.tabPanes, {count: tab.sessions.length, address: pane.address})
+                : titles.indexOf(title) !== titles.lastIndexOf(title) ? pane.address : '';
+            return `<button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}">
+                <span class="row-info"><strong class="cut">${esc(title)}</strong>
+                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span>${selected ? icon('check') : ''}</button>`;
+        }).join('');
     }
 
     function workspaceGroup(group, page, index) {
@@ -227,9 +248,11 @@ function createViews(model, terminals) {
         const controls = group.writable ? groupAction('create', 'add', ui.createInWorkspace) +
             groupAction('renameWorkspace', 'edit', ui.renameWorkspace) : '';
         const body = [];
-        for (const tab of group.tabs.values()) {
-            if (!tab.sessions.length) continue;
-            body.push(`<h3 class="workspace-tab" data-tab="${esc(tab.id)}">${esc(workspaceTabTitle(tab))}</h3>`);
+        for (const tab of workspaceTabs(group)) {
+            const title = workspaceTabTitle(tab);
+            const edit = tab.writable ? `<button ${tabAction('renameTab', group, tab)} class="icon-button"
+                aria-label="${esc(formatText(ui.renameNamedTab, {name: title}))}">${icon('edit', 17)}</button>` : '';
+            body.push(`<h3 class="workspace-tab" data-tab="${esc(tab.id)}"><span class="cut">${esc(title)}</span>${edit}</h3>`);
             for (const info of tab.sessions) body.push(terminalRow(group.host, info));
         }
         return `<section class="workspace-group" data-color="${group.color}" data-id="${esc(id)}" data-space="${esc(group.id)}">
@@ -297,7 +320,15 @@ function createViews(model, terminals) {
             ${field(ui.workspaceName, 'workspaceName', group?.name || '', group ? workspaceTitle(group) : '', 'maxlength="96"')}
             ${group ? '' : `<p>${esc(ui.workspaceFirstTerminal)}</p>`}
             <div class="form-actions">${button('dismiss', ui.cancel)}
-            <button type="submit" class="primary">${esc(group ? ui.save : ui.createWorkspace)}</button></div></form>`;
+            <button type="submit" class="primary">${esc(group ? ui.saveName : ui.createWorkspace)}</button></div></form>`;
+    }
+
+    function renameTabForm(tab) {
+        return `<form id="rename-tab-form" class="form stack" autocomplete="off">
+            ${field(ui.tabName, 'tabName', tab.name, workspaceTabTitle(tab, true), 'enterkeyhint="done" aria-describedby="tab-name-hint"')}
+            <p id="tab-name-hint">${esc(ui.autoTabName)}</p>
+            <div class="form-actions">${button('dismiss', ui.cancel)}
+            <button type="submit" class="primary">${esc(ui.saveName)}</button></div></form>`;
     }
 
     function workspaceHosts() {
@@ -506,12 +537,23 @@ function createViews(model, terminals) {
             const host = model.host(tab.host);
             const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
             const title = place?.tab.names.get(tab.info.address) || terminalTitle(tab.info);
-            const subtitle = [hostTitle(host), place && workspaceTitle(place.group), tab.info.address].filter(Boolean).join(' · ');
+            const subtitle = [hostTitle(host), place && workspaceTitle(place.group), place && workspaceTabTitle(place.tab),
+                tab.info.address].filter(Boolean).join(' · ');
             const active = tab.id === model.selectedTab ? icon('check', 20) : '';
             const close = iconButton('closeTab', 'close', formatText(ui.closeNamedTab, {name: title}), tab.id);
             items.push(row('switch', tab.id, circle('terminal', 'blue'), title, subtitle, active, close));
         }
         return `<div class="open-tabs">${items.join('')}</div>`;
+    }
+
+    function fontControls(label) {
+        const {font, fontRange} = model;
+        return `<div class="font-controls" role="group" aria-label="${esc(label)}">
+            <span class="font-label">${esc(label)}</span>
+            ${iconButton('smaller', 'remove', ui.decreaseFont, '', font <= fontRange.min)}
+            <output class="font-value">${font} px</output>
+            ${iconButton('larger', 'add', ui.increaseFont, '', font >= fontRange.max)}
+            ${button('resetFont', ui.resetFont)}</div>`;
     }
 
     function settingsPage() {
@@ -522,9 +564,7 @@ function createViews(model, terminals) {
             <div class="inset">${choices('language', languages, locale.preference)}</div>
             ${divider}<h3 class="subheading">${esc(ui.appearance)}</h3>
             <div class="inset">${choices('theme', themes, model.theme)}</div>
-            <div class="setting">${icon('terminal')}<div class="row-info"><strong>${esc(ui.fontSize)}</strong>
-            <small>${model.font}px</small></div>${iconButton('smaller', 'remove', ui.decreaseFont)}
-            ${iconButton('larger', 'add', ui.increaseFont)}</div>
+            ${fontControls(ui.fontSize)}
             <div class="inset"><pre class="terminal-sample" style="font-size:${model.font}px">$ hc ls\n<span>Herdr Pocket</span></pre></div>
             ${divider}<h3 class="subheading">${esc(ui.connections)}</h3>
             <button ${action('background')} class="setting" role="switch" aria-checked="${model.background}"
@@ -572,6 +612,14 @@ function createViews(model, terminals) {
     function menu(page) {
         let special = '';
         const id = page.kind === 'terminal' ? tabs.get(page.tab).host : page.id;
+        if (page.kind === 'terminal') {
+            const place = model.connection(id).workspace?.location.get(tabs.get(page.tab).info.address);
+            special = fontControls(ui.fontLabel);
+            if (place?.tab.writable) {
+                special += `<button ${tabAction('renameTab', place.group, place.tab)} class="setting">${icon('edit')}
+                    <span class="row-info"><strong class="cut">${esc(ui.renameTab)}</strong></span></button>`;
+            }
+        }
         if (page.kind === 'terminal' || page.kind === 'host') {
             if (model.connection(id).phase === 'online') {
                 if (page.kind === 'terminal' && tabs.get(page.tab).state === 'live') {
@@ -592,6 +640,7 @@ function createViews(model, terminals) {
         } else if (page.kind === 'home' && model.hosts.some(host => model.connection(host.id).phase === 'online')) {
             special = setting('refreshAll', 'refresh', ui.refreshSessions) + divider;
         }
+        if (page.kind === 'terminal') return special + setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
         return special + setting('newTab', 'add', ui.newTab) + setting('addHost', 'add_circle', ui.addHost) +
             setting('hosts', 'computer', ui.hosts) + setting('keys', 'vpn_key', ui.keys) + divider +
             setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
@@ -608,5 +657,6 @@ function createViews(model, terminals) {
     }
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
-        hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts, panes};
+        hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
+        workspaceTabList, renameTabForm, panes};
 }

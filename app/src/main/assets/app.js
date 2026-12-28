@@ -12,15 +12,22 @@
     const content = $('#content');
     const layer = $('#layer');
     const screen = $('#terminal');
+    const screens = $('#screens');
+    const fontHint = screens.querySelector('.font-hint');
     const termState = $('#term-state');
     const snack = $('#snack');
     const esc = escapeText;
     const connections = new Map();
+    const fontRange = {min: 9, max: 22};
+    const defaultFont = 13;
+    function fontSize(value) {
+        return Math.max(fontRange.min, Math.min(fontRange.max, Math.round(Number(value) || defaultFont)));
+    }
     const model = {
         hosts: [], keys: [], selectedTab: '',
         background: false, backgroundIssue: '',
         theme: localStorage.getItem('theme') || 'auto',
-        font: Math.min(22, Math.max(9, Number(localStorage.getItem('font')) || 13)),
+        fontRange, font: fontSize(localStorage.getItem('font')),
         host: id => model.hosts.find(host => host.id === id),
         key: id => model.keys.find(key => key.id === id),
         connection(id) {
@@ -37,6 +44,7 @@
     let night = false;
     let ready = false;
     let snackTimer;
+    let fontTimer;
     let keyBusy = false;
     let saving = false;
     let requestId = 0;
@@ -44,6 +52,7 @@
     const ease = 'cubic-bezier(.2, 0, 0, 1)';
 
     function post(op, payload = {}) {
+        if (op === 'attach' || op === 'create') payload.dark = document.documentElement.classList.contains('dark');
         window.Pocket.post(JSON.stringify({op, ...payload}));
     }
 
@@ -54,7 +63,7 @@
         modal.generation = tab.generation;
         $('#compose').focus();
     }
-    const terminal = terminalTabs(post, icon, compose);
+    const terminal = terminalTabs(post, icon, compose, fontRange);
     const {tabs} = terminal;
     const views = createViews(model, terminal);
     terminal.setFontSize(model.font);
@@ -66,14 +75,98 @@
         snackTimer = setTimeout(() => { snack.hidden = true; }, 3200);
     }
 
-    $('#screens').addEventListener('terminal-paging', event => {
+    screens.addEventListener('terminal-paging', event => {
         if (event.target === tabs.get(page.tab)?.screen && event.detail.prompt) toast(ui.swipePageHint);
     });
+
+    function savePreference(key, value) {
+        try {
+            localStorage.setItem(key, String(value));
+        } catch {
+            toast(ui.storageWriteFailed);
+        }
+    }
+
+    function hideFontHint() {
+        clearTimeout(fontTimer);
+        fontHint.hidden = true;
+    }
+
+    function setFont(value, applied = false) {
+        const size = fontSize(value);
+        if (model.font === size) return;
+        model.font = size;
+        if (!applied) terminal.setFontSize(size);
+        savePreference('font', size);
+        for (const controls of document.querySelectorAll('.font-controls')) {
+            controls.querySelector('.font-value').value = size + ' px';
+            controls.querySelector('[data-act="smaller"]').disabled = size === fontRange.min;
+            controls.querySelector('[data-act="larger"]').disabled = size === fontRange.max;
+        }
+        const sample = $('.terminal-sample');
+        if (sample) sample.style.fontSize = size + 'px';
+    }
+
+    screens.addEventListener('terminal-font', event => {
+        if (event.target !== tabs.get(page.tab)?.screen) return;
+        const {phase, size} = event.detail;
+        if (phase === 'cancel') return hideFontHint();
+        clearTimeout(fontTimer);
+        fontHint.value = size + ' px';
+        fontHint.hidden = false;
+        if (phase === 'commit') {
+            setFont(size, true);
+            fontTimer = setTimeout(hideFontHint, 700);
+        }
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) hideFontHint();
+    });
+
+    let barsFrame;
+    let lastBars = '';
+    function syncBars() {
+        if (barsFrame) return;
+        barsFrame = requestAnimationFrame(() => {
+            barsFrame = null;
+            // Resolve the same surfaces and scrim as the WebView, including the closing transition.
+            const rgb = element => getComputedStyle(element).backgroundColor.match(/[\d.]+/g).map(Number);
+            const [red, green, blue, alpha = 1] = layer.hidden ? [0, 0, 0, 0] : rgb(layer);
+            function blend(element, opacity = alpha) {
+                const [r, g, b] = rgb(element);
+                const mix = (value, tint) => Math.round(value * (1 - opacity) + tint * opacity);
+                return (mix(r, red) << 16) + (mix(g, green) << 8) + mix(b, blue);
+            }
+            const surface = screen.hidden ? (page.kind === 'tabs' ? content : document.documentElement) : screen;
+            const bottom = screen.hidden ? surface : $('#term-keys');
+            const sheet = !layer.hidden && !layer.classList.contains('closing') && layer.querySelector('.sheet');
+            const flush = sheet && sheet.offsetWidth === window.innerWidth && sheet.offsetHeight + sheet.offsetTop >= window.innerHeight;
+            const colors = {
+                top: blend(bar.offsetHeight ? bar : surface), surface: blend(surface),
+                bottom: flush ? blend(sheet, 0) : blend(bottom),
+                headerHeight: bar.offsetHeight,
+                footerHeight: screen.hidden ? 0 : screen.clientHeight - screens.clientHeight
+            };
+            const dark = document.documentElement.classList.contains('dark');
+            const key = JSON.stringify([dark, colors]);
+            if (lastBars !== key) {
+                lastBars = key;
+                post('theme', {dark, colors});
+            }
+            if (!layer.hidden && layer.getAnimations().length) syncBars();
+        });
+    }
+    if (typeof ResizeObserver === 'function') {
+        const observer = new ResizeObserver(syncBars);
+        observer.observe(bar);
+        observer.observe(screens);
+    }
 
     function applyTheme() {
         const dark = model.theme === 'dark' || (model.theme === 'auto' && night);
         document.documentElement.classList.toggle('dark', dark);
-        post('theme', {dark});
+        terminal.setTheme(dark);
+        syncBars();
     }
 
     function dismiss(animate = true) {
@@ -84,10 +177,12 @@
             if (modal || layer.firstElementChild !== panel) return;
             layer.hidden = true;
             layer.replaceChildren();
+            syncBars();
         }
         if (!animate || reducedMotion.matches) clear();
         else {
             layer.classList.add('closing');
+            syncBars();
             panel.setAttribute('inert', '');
             const transform = panel.classList.contains('menu') ? 'scale(.94)' : 'translateY(20px)';
             panel.animate([{opacity: 1}, {opacity: 0, transform}], {duration: 135, easing: 'ease-in'}).onfinish = clear;
@@ -103,12 +198,13 @@
         const menu = kind === 'menu';
         layer.classList.toggle('menu-open', menu);
         layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${esc(title)}"
-            class="${menu ? 'menu' : 'sheet'}">
+            class="${menu ? 'menu' : 'sheet'}${kind === 'renameTab' ? ' rename-tab-sheet' : ''}">
             ${menu ? '' : `<h2 class="sheet-title">${esc(title)}</h2>`}${body}</section>`;
         bar.setAttribute('inert', '');
         content.setAttribute('inert', '');
         screen.setAttribute('inert', '');
         layer.hidden = false;
+        syncBars();
     }
 
     function confirmAction(title, message, label, callback) {
@@ -142,6 +238,7 @@
     }
 
     function render(restore = false) {
+        hideFontHint();
         if (!valid(page)) page = {kind: 'home'};
         const hasTerminal = page.kind === 'terminal';
         const grid = page.kind === 'tabs';
@@ -161,6 +258,7 @@
             content.scrollTop = restore ? (page.scroll || 0) : 0;
         }
         bar.classList.toggle('shadow', !hasTerminal && content.scrollTop > 4);
+        syncBars();
     }
 
     function revealTab(smooth = false) {
@@ -169,25 +267,66 @@
         if (!current) return;
         const bounds = strip.getBoundingClientRect();
         const button = current.getBoundingClientRect();
-        const delta = Math.min(0, button.left - bounds.left) || Math.max(0, button.right - bounds.right);
+        const inset = Math.min(12, Math.max(0, (bounds.width - button.width) / 2));
+        const delta = Math.min(0, button.left - bounds.left - inset) || Math.max(0, button.right - bounds.right + inset);
         if (delta) strip.scrollBy({left: delta, behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto'});
     }
 
     let lastHeader = '';
+    let stripTimer;
+    let pendingHeader = false;
+
+    // Let native flings finish before applying remote title, order or status changes.
+    bar.addEventListener('scroll', event => {
+        if (!event.target.matches('.workspace-tabs')) return;
+        clearTimeout(stripTimer);
+        stripTimer = setTimeout(() => {
+            stripTimer = null;
+            if (pendingHeader && !tabPress) updateHeader();
+        }, 150);
+    }, true);
+
     function updateHeader() {
         const markup = views.header(page);
+        pendingHeader = false;
         if (markup === lastHeader && page.kind === 'terminal') return;
         const strip = bar.querySelector('.workspace-tabs');
-        const position = strip?.scrollLeft || 0;
+        const selected = strip?.querySelector('[aria-pressed="true"]');
+        const active = tabs.get(page.tab);
+        const place = active && model.connection(active.host).workspace?.location.get(active.info.address);
+        const sameGroup = place && selected?.dataset.id === active.host && selected.dataset.space === place.group.id;
+        const sameTab = sameGroup && selected.dataset.tab === place.tab.id;
+        if (sameTab && (stripTimer || tabPress)) {
+            pendingHeader = true;
+            return;
+        }
+        const position = sameGroup ? strip.scrollLeft : 0;
+        const atEnd = position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
+        // If a label before the visible range changes width, keep the first visible tab in place.
+        const anchor = sameTab && position > 0 && Array.from(strip.children)
+            .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
+        const offset = anchor && anchor.getBoundingClientRect().left;
+        const focused = strip?.contains(document.activeElement) && document.activeElement.dataset.tab;
         lastHeader = markup;
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
-        if (next) {
-            next.scrollLeft = position;
-            revealTab(!!strip);
-        }
+        if (!next) return;
+        const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
+        if (sameGroup && focused) find(focused)?.focus({preventScroll: true});
+        const item = anchor && find(anchor.dataset.tab);
+        if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
+        else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
+        else next.scrollLeft = position;
+        if (!sameTab) revealTab(!!sameGroup);
     }
-    window.addEventListener('resize', () => revealTab());
+    let layoutWidth = window.innerWidth;
+    window.addEventListener('resize', () => {
+        syncBars();
+        if (window.innerWidth !== layoutWidth) {
+            layoutWidth = window.innerWidth;
+            revealTab();
+        }
+    });
 
     function transition(direction) {
         if (reducedMotion.matches) return;
@@ -218,6 +357,7 @@
 
     function back() {
         if (modal) {
+            if (modal.kind === 'panes' && modal.fromList) return showWorkspaceTabs(modal.id, modal.space);
             dismiss();
             return true;
         }
@@ -422,13 +562,6 @@
             </div></div>`, id);
     }
 
-    function editFont(delta) {
-        model.font = Math.max(9, Math.min(22, model.font + delta));
-        localStorage.setItem('font', model.font);
-        terminal.setFontSize(model.font);
-        render(true);
-    }
-
     function toggleGroup(button, group) {
         if (!group) return refreshView();
         const body = document.getElementById(button.getAttribute('aria-controls'));
@@ -453,20 +586,78 @@
         };
     }
 
-    function chooseTab(id, group, tabId) {
-        const state = model.connection(id);
-        const item = group?.tabs.get(tabId);
+    function activePlace(id, space) {
         const active = tabs.get(page.tab);
-        if (!active || !item?.sessions.length) return toast(ui.sessionChanged);
-        const current = state.workspace.location.get(active.info.address)?.tab;
-        if (item === current) {
-            if (item.sessions.length > 1) sheet('panes', ui.choosePane,
-                views.panes(group.host, item, active.info.address), id);
+        if (!active || active.host !== id) return;
+        const place = model.connection(id).workspace?.location.get(active.info.address);
+        if (place?.group.id === space) return place;
+    }
+
+    function showWorkspaceTabs(id, space) {
+        const place = activePlace(id, space);
+        if (!place) {
+            dismiss();
+            toast(ui.sessionChanged);
+            return true;
+        }
+        const title = workspaceTitle(place.group);
+        sheet('workspaceTabs', title, '<div class="workspace-tab-list"></div>', id);
+        modal.space = space;
+        const panel = layer.firstElementChild;
+        panel.classList.add('workspace-tabs-sheet');
+        panel.querySelector('.sheet-title').innerHTML = '<span class="workspace-dot" aria-hidden="true"></span><span class="cut"></span>';
+        refreshTabPicker(id);
+        panel.querySelector('[aria-pressed="true"]')?.scrollIntoView({block: 'nearest'});
+        return true;
+    }
+
+    function refreshTabPicker(id) {
+        if (modal?.id !== id || !['workspaceTabs', 'panes'].includes(modal.kind)) return;
+        const place = activePlace(id, modal.space);
+        if (!place) return dismiss();
+        const {group, tab} = place;
+        const panel = layer.firstElementChild;
+        if (modal.kind === 'panes') {
+            if (tab.id !== modal.tabId || tab.sessions.length < 2) return dismiss();
+            const list = panel.querySelector('.pane-list');
+            const html = views.panes(group.host, tab, tabs.get(page.tab).info.address);
+            if (modal.rows !== html) list.innerHTML = modal.rows = html;
             return;
         }
-        const last = state.lastPane.get(JSON.stringify([group.id, item.id]));
-        const previous = item.sessions.find(info => info.address === last);
-        openTerminal(id, previous || item.sessions[0], item.index < current?.index ? -1 : 1);
+        panel.dataset.color = group.color;
+        panel.setAttribute('aria-label', workspaceTitle(group));
+        panel.querySelector('.sheet-title .cut').textContent = workspaceTitle(group);
+        const html = views.workspaceTabList(group, tab);
+        if (modal.rows !== html) panel.querySelector('.workspace-tab-list').innerHTML = modal.rows = html;
+    }
+
+    function chooseTab(id, space, tabId) {
+        const place = activePlace(id, space);
+        const item = place?.group.tabs.get(tabId);
+        if (!item?.sessions.length) return toast(ui.sessionChanged);
+        if (item === place.tab) {
+            if (item.sessions.length === 1) return dismiss();
+            const fromList = modal?.kind === 'workspaceTabs';
+            const rows = views.panes(place.group.host, item, tabs.get(page.tab).info.address);
+            sheet('panes', ui.choosePane, `<div class="pane-list">${rows}</div>`, id);
+            Object.assign(modal, {space, tabId, fromList, rows});
+            return;
+        }
+        const target = workspacePane(model.connection(id), place.group, item);
+        openTerminal(id, target, item.index < place.tab.index ? -1 : 1);
+    }
+
+    function renameTabDialog(button) {
+        const {id, space, tab: tabId} = button.dataset;
+        const state = model.connection(id);
+        const tab = state.workspace?.groups.get(space)?.tabs.get(tabId);
+        if (page.kind === 'terminal' && !activePlace(id, space)) return toast(ui.sessionChanged);
+        if (!tab?.writable || !tab.sessions.length) return toast(ui.workspaceUnavailable);
+        sheet('renameTab', ui.renameTab, views.renameTabForm(tab), id);
+        Object.assign(modal, {space, tabId, previous: tab.name});
+        const input = $('#rename-tab-form input');
+        input.focus();
+        input.select();
     }
 
     function workspaceDialog(id, group) {
@@ -481,6 +672,9 @@
 
     function perform(button) {
         const {act, id, address, space} = button.dataset;
+        if (act === 'larger') return setFont(model.font + 1);
+        if (act === 'smaller') return setFont(model.font - 1);
+        if (act === 'resetFont') return setFont(defaultFont);
         const group = space && model.connection(id).workspace?.groups.get(space);
         if (modal && ['menu', 'hostMenu', 'checkCreation'].includes(modal.kind)) dismiss();
         switch (act) {
@@ -561,7 +755,9 @@
             case 'renameWorkspace':
                 if (!group?.writable) return toast(ui.workspaceUnavailable);
                 return workspaceDialog(id, group);
-            case 'workspaceTab': return chooseTab(id, group, button.dataset.tab);
+            case 'renameTab': return renameTabDialog(button);
+            case 'workspaceTabs': return showWorkspaceTabs(id, space);
+            case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'toggleAgentPin': {
                 const state = model.connection(id);
                 const info = state.terminals.find(item => item.address === address);
@@ -583,6 +779,14 @@
                 return;
             }
             case 'terminal': {
+                if (modal?.kind === 'panes') {
+                    const place = activePlace(id, modal.space);
+                    if (place?.tab.id !== modal.tabId || !place.tab.sessions.some(info => info.address === address)) {
+                        dismiss();
+                        return toast(ui.sessionChanged);
+                    }
+                    if (tabs.get(page.tab).info.address === address) return dismiss();
+                }
                 const info = model.connection(id).terminals.find(item => item.address === address);
                 return openTerminal(id, info);
             }
@@ -616,16 +820,82 @@
                 return post('language', {id});
             case 'theme':
                 model.theme = id;
-                localStorage.setItem('theme', id);
+                savePreference('theme', id);
                 applyTheme();
                 render(true);
                 return;
-            case 'larger': return editFont(1);
-            case 'smaller': return editFont(-1);
         }
     }
 
+    // Only the tab strip supports press-and-hold. Scrolling it or adding a finger cancels the gesture.
+    let tabPress;
+    let suppressTap = false;
+    function cancelTabPress() {
+        tabPress = null;
+        if (pendingHeader && !stripTimer) updateHeader();
+    }
+
+    document.addEventListener('touchstart', event => {
+        if (event.touches.length !== 1) {
+            if (tabPress) suppressTap = true;
+            return cancelTabPress();
+        }
+        suppressTap = false;
+        const button = event.target.closest('.workspace-tab-button');
+        if (!button || modal) return;
+        const {clientX, clientY} = event.touches[0];
+        tabPress = {button, clientX, clientY, start: event.timeStamp};
+    }, {passive: true, capture: true});
+    function checkTabDrag(event) {
+        if (!tabPress || suppressTap) return;
+        const {clientX, clientY} = event.changedTouches[0];
+        if (Math.hypot(clientX - tabPress.clientX, clientY - tabPress.clientY) <= 9) return;
+        suppressTap = true;
+    }
+    bar.addEventListener('touchmove', checkTabDrag, {passive: true});
+    bar.addEventListener('touchcancel', () => {
+        suppressTap = true;
+        cancelTabPress();
+    });
+    bar.addEventListener('touchend', event => {
+        checkTabDrag(event);
+        // Wait for release so a slow drag cannot select text or hit a button in a new sheet.
+        if (tabPress && !suppressTap && event.timeStamp - tabPress.start >= 500) {
+            suppressTap = true;
+            const {button} = tabPress;
+            if (button.hasAttribute('aria-keyshortcuts') && bar.contains(button) && !modal) renameTabDialog(button);
+        }
+        if (suppressTap && event.cancelable) event.preventDefault();
+        cancelTabPress();
+    }, {passive: false});
+    bar.addEventListener('contextmenu', event => {
+        const button = event.target.closest('.workspace-tab-button[aria-keyshortcuts]');
+        if (!button) return;
+        event.preventDefault();
+        if (!modal && !tabPress && !suppressTap && !event.sourceCapabilities?.firesTouchEvents) renameTabDialog(button);
+    });
+    bar.addEventListener('keydown', event => {
+        const button = event.target.closest('.workspace-tab-button[aria-keyshortcuts]');
+        if (!button || modal || event.isComposing) return;
+        if (event.key === 'F2' || (event.shiftKey && event.key === 'F10')) {
+            event.preventDefault();
+            renameTabDialog(button);
+        }
+    });
+
+    document.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch') suppressTap = false;
+    }, true);
     document.addEventListener('click', event => {
+        // A release after dragging or holding can synthesize a click on the new dialog.
+        if (suppressTap && event.detail) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    }, true);
+
+    document.addEventListener('click', event => {
+        if (modal && !layer.contains(event.target)) return;
         if (event.target === layer) return dismiss();
         if (layer.contains(event.target) && !modal) return;
         const button = event.target.closest('button[data-act]');
@@ -647,9 +917,25 @@
         const form = event.target;
         if (form.id === 'host-form') return saveHost(true);
         if (form.id === 'search-form') return runSearch();
-        if (form.id === 'workspace-form' || form.id === 'create-form') {
+        if (['workspace-form', 'create-form', 'rename-tab-form'].includes(form.id)) {
             if (!modal || modal.request) return;
             if (model.connection(modal.id).phase !== 'online') return toast(ui.reconnectHost);
+        }
+        if (form.id === 'rename-tab-form') {
+            const {id, space, tabId, previous} = modal;
+            const input = form.elements.tabName;
+            const name = input.value.trim();
+            const tab = model.connection(id).workspace?.groups.get(space)?.tabs.get(tabId);
+            if (!tab?.writable || !tab.sessions.length || (tab.name !== previous && tab.name !== name)) {
+                return fieldError(input, ui.tabChanged);
+            }
+            if (name === tab.name) return dismiss();
+            if (name.length > 96 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) return fieldError(input, ui.invalidTabName);
+            modal.request = String(++requestId);
+            form.querySelector('[type="submit"]').disabled = true;
+            input.readOnly = true;
+            post('renameTab', {id, space, tabId, previous, name, request: modal.request});
+            return;
         }
         if (form.id === 'workspace-form') {
             const input = form.elements.workspaceName;
@@ -677,7 +963,7 @@
     });
 
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && (modal || page.kind !== 'terminal')) back();
+        if (event.key === 'Escape' && !event.isComposing && (modal || page.kind !== 'terminal')) back();
     });
 
     function invalidateHost(id) {
@@ -842,7 +1128,7 @@
                 break;
             }
             case 'attached':
-                terminal.attached(tab);
+                terminal.attached(tab, state.version);
                 break;
             case 'data':
                 return terminal.data(tab, event.base64);
@@ -856,6 +1142,11 @@
                 if (pending) {
                     modal.request = '';
                     $('#layer [type="submit"]').disabled = false;
+                    if (modal.kind === 'renameTab') {
+                        const input = $('#rename-tab-form input');
+                        input.readOnly = false;
+                        return fieldError(input, event.message || ui[event.reason] || ui.tryAgain);
+                    }
                 }
                 toast(event.message || ui[event.reason] || ui.tryAgain);
                 break;
@@ -867,12 +1158,18 @@
                 for (const item of tabs.values()) {
                     if (item.host === id) terminal.end(item, event.reason || 'disconnected');
                 }
-                if (modal?.id === id && ['create', 'workspace', 'panes'].includes(modal.kind)) dismiss(false);
+                if (modal?.id === id && ['create', 'workspace', 'panes', 'workspaceTabs', 'renameTab'].includes(modal.kind)) {
+                    if (modal.kind === 'renameTab') toast(ui.reconnectHost);
+                    dismiss(false);
+                }
                 if (modal?.kind === 'compose' && tabs.get(modal.id)?.host === id) dismiss(false);
                 post('init');
                 break;
         }
-        if (event.type === 'layout' || event.type === 'list') rememberPane();
+        if (event.type === 'layout' || event.type === 'list') {
+            rememberPane();
+            refreshTabPicker(id);
+        }
         refreshView();
         if (before?.size) {
             for (const [key, item] of sessionPositions()) {
@@ -910,8 +1207,13 @@
             case 'host': return onHost(event.id, event.event);
             case 'system':
                 night = event.night;
+                terminal.fitActive();
                 return applyTheme();
             case 'resume':
+                if (typeof event.night === 'boolean' && event.night !== night) {
+                    night = event.night;
+                    applyTheme();
+                }
                 terminal.fitActive();
                 for (const [id, state] of connections) {
                     if (state.phase === 'online') post('refresh', {id});

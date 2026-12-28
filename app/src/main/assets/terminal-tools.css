@@ -1,11 +1,58 @@
-/* Load after style.css. Terminal input, scroll physics and IME focus belong to the terminal controller. */
-#terminal {
+/* Use the app's resolved theme, including manual overrides of the system theme. */
+:root {
+    --terminal-bg: #fff;
+    --terminal-ink: #202124;
+    --terminal-blue: #0b57d0;
+    --terminal-key-surface: #f0f4f9;
+    --terminal-key-extra: #f7f9fc;
+    --terminal-key-ink: #283544;
+    --terminal-key-active: #0b57d0;
+    --terminal-key-pressed: #dbe5f2;
+    --terminal-key-line: #d7dfe8;
+    --terminal-key-selected: #d3e3fd;
+    --terminal-key-selected-ink: #041e49;
+    --terminal-float: #fff;
+    --terminal-float-line: #c2cfdf;
+}
+:root.dark {
+    --terminal-bg: #101318;
+    --terminal-ink: #e3e5ea;
+    --terminal-blue: #8ab4f8;
     --terminal-key-surface: #1a1f27;
+    --terminal-key-extra: #151a21;
     --terminal-key-ink: #e5ebf3;
     --terminal-key-active: #bad5ff;
     --terminal-key-pressed: #334359;
     --terminal-key-line: #303945;
+    --terminal-key-selected: #bad5ff;
+    --terminal-key-selected-ink: #092e5e;
+    --terminal-float: #293440;
+    --terminal-float-line: #506075;
 }
+
+#terminal, #screens, .screen, .ime-preview, .xterm .composition-view, .terminal-sample {
+    background: var(--terminal-bg);
+    color: var(--terminal-ink);
+}
+.terminal-sample {
+    padding: 12px 14px;
+    border-radius: 12px;
+    line-height: 1.45;
+    box-shadow: inset 0 0 0 1px var(--terminal-key-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.terminal-sample span { color: var(--terminal-blue); }
+.xterm .xterm-viewport { background-color: var(--terminal-bg); }
+.screen .xterm { touch-action: none; }
+/* Keep the original scrollbar hit area but paint a narrow thumb beside the text. */
+.xterm .scrollbar.vertical .slider {
+    border-left: 9px solid transparent;
+    border-right: 1px solid transparent;
+    background-clip: padding-box;
+}
+#term-state { background: var(--terminal-key-surface); }
+#term-state .text-button { color: var(--terminal-key-active); }
 
 /* Keep xterm, the IME preview and the floating controls inside the screen stacking context. */
 #screens { isolation: isolate; }
@@ -44,10 +91,13 @@
 }
 
 #term-extra {
-    background: #151a21;
+    background: var(--terminal-key-extra);
     scroll-snap-type: x proximity;
-    scroll-padding-inline: 4px;
+    scroll-padding-inline: 12px;
 }
+
+#term-keys .ico, #term-extra .ico { font-size: 21px; }
+#term-keys [data-key="showKeyboard"] .ico { font-size: 23px; }
 
 #term-extra button {
     flex: 1 0 auto;
@@ -69,19 +119,19 @@
     width: 26px;
     height: 16px;
     border-radius: 16px;
-    border: 1px solid #98a8bc;
-    background: radial-gradient(circle at 7px center, #dbe4ef 4px, transparent 5px);
+    border: 1px solid var(--muted);
+    background: radial-gradient(circle at 7px center, var(--sub) 4px, transparent 5px);
 }
 #term-extra [data-key="swipePage"][aria-pressed="true"]::before {
-    border-color: #123664;
-    background: radial-gradient(circle at 19px center, #fff 5px, transparent 6px), #144882;
+    border-color: var(--terminal-key-selected-ink);
+    background: radial-gradient(circle at 19px center, var(--terminal-key-selected) 5px, transparent 6px), var(--terminal-key-selected-ink);
 }
 
 #term-keys [data-key="showKeyboard"],
 #term-extra [data-key="compose"] { color: var(--terminal-key-active); }
 
 #term-keys [data-key="more"] { transition: background-color .14s ease-out; }
-#term-keys [data-key="more"][aria-expanded="true"] { color: var(--terminal-key-active); background: #29374c; }
+#term-keys [data-key="more"][aria-expanded="true"] { color: var(--terminal-key-active); background: var(--terminal-key-pressed); }
 
 #term-keys button:active,
 #term-extra button:active { background: var(--terminal-key-pressed); }
@@ -89,8 +139,8 @@
 #term-keys button.active,
 #term-extra button.active,
 #term-extra button[aria-pressed="true"] {
-    color: #092e5e;
-    background: var(--terminal-key-active);
+    color: var(--terminal-key-selected-ink);
+    background: var(--terminal-key-selected);
 }
 
 #terminal button:focus-visible { outline: 2px solid var(--terminal-key-active); outline-offset: -3px; }
@@ -113,10 +163,10 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    color: #f1f5fb;
-    background: #293440;
-    border: 1px solid #506075;
-    box-shadow: 0 2px 8px #0004;
+    color: var(--terminal-key-ink);
+    background: var(--terminal-float);
+    border: 1px solid var(--terminal-float-line);
+    box-shadow: var(--drop);
 }
 
 .screen .term-latest {
@@ -140,9 +190,9 @@
     white-space: nowrap;
 }
 .screen .term-copy { color: var(--terminal-key-active); font-weight: 500; }
-.screen .term-cancel { border-left: 1px solid #506075; }
+.screen .term-cancel { border-left: 1px solid var(--terminal-float-line); }
 .screen .term-latest:active,
-.screen .term-selection button:active { background: #43556c; }
+.screen .term-selection button:active { background: var(--terminal-key-pressed); }
 .screen.selecting .term-latest { display: none; }
 
 @media (max-height: 380px) {
@@ -166,5 +216,31 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    #term-keys [data-key="more"] { transition: none; }
+    #term-keys [data-key="more"],
+    .xterm .xterm-scrollable-element > .visible,
+    .xterm .xterm-scrollable-element > .invisible.fade { transition: none; }
+}
+
+/* Opening and reconnecting must use the same grid size as the live session. */
+#term-state.term-overlay {
+    position: absolute;
+    z-index: 2;
+    grid-area: auto;
+    top: 6px;
+    left: 8px;
+    right: 8px;
+    margin-inline: auto;
+    max-width: 480px;
+    padding: 0 6px 0 14px;
+    background: var(--terminal-float);
+    color: var(--terminal-key-ink);
+    border: 1px solid var(--terminal-float-line);
+    border-radius: 14px;
+    box-shadow: var(--drop);
+}
+#term-state.term-overlay .wrap { padding-block: 8px; }
+#term-state.term-overlay .text-button { max-width: 45%; }
+@media (max-height: 275px) {
+    #term-state.term-overlay { top: 2px; }
+    #term-state.term-overlay .wrap { max-height: 44px; padding-block: 2px; }
 }

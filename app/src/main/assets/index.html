@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="workspace.css">
     <link rel="stylesheet" href="terminal-tools.css">
+    <link rel="stylesheet" href="terminal-options.css">
 </head>
 <body>
     <header id="bar"></header>
@@ -22,8 +23,8 @@
         </section>
     </main>
     <section id="terminal" hidden>
-        <div id="screens"></div>
-        <div id="term-state" hidden></div>
+        <div id="screens"><output class="font-hint" hidden></output></div>
+        <div id="term-state" class="term-overlay" hidden></div>
         <div id="term-extra" role="toolbar" hidden>
             <button type="button" data-key="enter"><span class="ico" aria-hidden="true">keyboard_return</span></button>
             <button type="button" data-key="pageUp">PgUp</button>

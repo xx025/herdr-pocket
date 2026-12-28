@@ -1,0 +1,103 @@
+/* Shared by the overflow menu and the Settings preview. */
+.font-controls {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) 44px minmax(44px, max-content) 44px max-content;
+    min-height: 50px;
+    padding: 4px 12px 4px 20px;
+}
+.font-label {
+    font-size: var(--body);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.font-controls .icon-button { color: var(--primary); }
+.font-controls .ico { font-size: 20px; }
+.font-value {
+    display: block;
+    font-size: var(--body);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: nowrap;
+    color: var(--text);
+}
+.font-controls [data-act="resetFont"] {
+    min-width: 52px;
+    padding-inline: 8px;
+    font-size: 14px;
+    white-space: nowrap;
+}
+.menu .font-controls {
+    padding: 2px 8px 5px 18px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+}
+@media (max-width: 359px) {
+    .page .font-controls { padding-inline: 16px 8px; }
+}
+@media (max-width: 299px) {
+    .font-controls, .menu .font-controls {
+        padding-inline: 12px 4px;
+        grid-template-columns: minmax(0, 1fr) 44px minmax(40px, max-content) 44px max-content;
+    }
+    .font-controls [data-act="resetFont"] { min-width: 48px; padding-inline: 6px; }
+}
+
+/* The reading floats above xterm without entering its touch or selection path. */
+#screens > .font-hint {
+    position: absolute;
+    z-index: 13;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 76px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    background: var(--terminal-float);
+    color: var(--terminal-key-ink);
+    border: 1px solid var(--terminal-float-line);
+    box-shadow: var(--drop);
+    font-size: 15px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+}
+.rename-tab-sheet .sheet-title {
+    -webkit-user-select: none;
+    user-select: none;
+}
+#rename-tab-form { gap: 10px; }
+#rename-tab-form p {
+    line-height: 1.45;
+    font-size: 13px;
+    color: var(--muted);
+}
+#rename-tab-form input { min-height: 48px; }
+
+@media (max-height: 320px) {
+    #screens > .font-hint { top: 4px; padding-block: 3px; }
+    .rename-tab-sheet.sheet {
+        padding: 10px 0 4px;
+        margin-bottom: 0;
+        max-height: 100%;
+    }
+    .rename-tab-sheet.sheet::before { display: none; }
+    .rename-tab-sheet .sheet-title { font-size: 18px; padding-block: 0 4px; }
+    #rename-tab-form { gap: 5px 12px; }
+    #rename-tab-form .field { gap: 3px; }
+    #rename-tab-form input { min-height: 44px; padding-block: 8px; }
+}
+@media (min-width: 470px) and (max-height: 260px) {
+    #rename-tab-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max-content;
+        align-items: end;
+    }
+    #rename-tab-form .form-actions { grid-column: 2; grid-row: 1; }
+    #rename-tab-form p { grid-column: 1 / -1; }
+}

@@ -83,6 +83,25 @@ class CoreClientTest {
         assertEquals(listOf("list", "changed"), events.map { it.text("type") })
     }
 
+    @Test fun newAndReattachedTerminalsReportTheirActualDisplayPalette() {
+        val core = client(byteArrayOf())
+        fun display(): JSONObject {
+            val payload = sent.toByteArray()
+            sent.reset()
+            return JSONObject(String(payload, 9, payload.size - 9, Charsets.UTF_8))
+                .getJSONObject("params").getJSONObject("display")
+        }
+        for (dark in listOf(false, true)) {
+            core.create(json("dark" to dark))
+            val launch = display()
+            assertEquals(if (dark) "#101318" else "#ffffff", launch.text("bg"))
+            assertEquals(if (dark) "#e3e5ea" else "#202124", launch.text("fg"))
+            assertEquals(if (dark) "#a8c7fa" else "#0b57d0", launch.text("cursor"))
+            core.attach("tab", "t1", 80, 30, dark)
+            assertEquals(launch.toString(), display().toString())
+        }
+    }
+
     @Test fun terminalDataStaysBinaryAndCreditWaitsForRenderer() {
         val data = byteArrayOf(0, -1, 27, 91)
         val core = client(subscription() + reply(3, """{"channel":42}""") + frame(42, data))

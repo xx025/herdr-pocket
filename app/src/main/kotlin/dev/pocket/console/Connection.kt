@@ -125,9 +125,10 @@ internal class Connection(
             "refresh" -> core.refresh(data.optBoolean("layout", true))
             "create" -> core.create(data)
             "renameWorkspace" -> core.renameWorkspace(data)
+            "renameTab" -> core.renameTab(data)
             "toggleAgentPin" -> core.pin(data.text("address"), data.optBoolean("pinned"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {
-                core.attach(tab, data.text("address"), cells("cols"), cells("rows"))
+                core.attach(tab, data.text("address"), cells("cols"), cells("rows"), data.optBoolean("dark", true))
             }
             "detach" -> {
                 tabs.remove(tab)

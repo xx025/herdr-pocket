@@ -106,8 +106,8 @@ internal class LoginDialogs(
         text = title
         isAllCaps = false
         setTextColor(color)
-        textSize = 15f
-        setPadding(dp(16), 0, dp(16), 0)
+        textSize = 14f
+        setPadding(dp(16), dp(6), dp(16), dp(6))
         minHeight = dp(46)
         background = shape(fill, 26)
     }
@@ -150,10 +150,10 @@ internal class LoginDialogs(
 
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(20), dp(24), dp(18))
+            setPadding(dp(20), dp(16), dp(20), dp(16))
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
-        panel.addView(label(heading, 23, foreground))
+        panel.addView(label(heading, 19, foreground))
         panel.addView(label(clean(question.destination), 14, accent))
         if (challenge.kind == Challenge.Kind.HOST_KEY) {
             val instructions = strings["verifyFingerprintHint"].replace("{algorithm}", challenge.algorithm)
@@ -176,7 +176,7 @@ internal class LoginDialogs(
                 else -> clean(prompt.label).ifEmpty { strings["response"] }
             }
             val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-            row.addView(label(title, 15, foreground).apply {
+            row.addView(label(title, 14, foreground).apply {
                 setPadding(0, dp(12), 0, dp(7))
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             panel.addView(row)
@@ -187,12 +187,13 @@ internal class LoginDialogs(
                 contentDescription = title
                 inputType = textMode
                 setTextColor(foreground)
-                textSize = 17f
+                textSize = 16f
                 isSaveEnabled = false
                 val next = if (index == challenge.prompts.lastIndex) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
                 imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or next
                 background = shape(input, 14)
-                setPadding(dp(14), 0, dp(14), 0)
+                minHeight = dp(50)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
             }
             if (challenge.kind == Challenge.Kind.INTERACTIVE && prompt.numericCode) {
                 // Suggest a number pad, retaining a text key listener for alphanumeric recovery codes.
@@ -210,11 +211,24 @@ internal class LoginDialogs(
                 }
                 row.addView(toggle)
             }
-            panel.addView(field, MATCH_PARENT, dp(54))
+            panel.addView(field, MATCH_PARENT, WRAP_CONTENT)
             field
         }
-        val actions = LinearLayout(activity).apply {
-            setPadding(0, dp(22), 0, 0)
+        val actions = object : LinearLayout(activity) {
+            // Measure translated actions at the user's font scale, including after rotation.
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                var needed = paddingLeft + paddingRight
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    child.measure(natural, natural)
+                    needed += child.measuredWidth
+                }
+                orientation = if (needed > MeasureSpec.getSize(widthMeasureSpec)) VERTICAL else HORIZONTAL
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
+            setPadding(0, dp(16), 0, 0)
             gravity = Gravity.END
             addView(action(strings["cancel"], accent, surface).apply {
                 setOnClickListener { question.result.complete(null) }

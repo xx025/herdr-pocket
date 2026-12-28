@@ -16,8 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -51,7 +49,7 @@ class PocketActivity : Activity() {
     private lateinit var language: AppLanguage
     private lateinit var vault: Vault
     private lateinit var web: WebView
-    private lateinit var frame: FrameLayout
+    private lateinit var frame: InsetsFrame
     private var fileLabel: String? = null
     private var pasteDialog: AlertDialog? = null
     @Volatile private var stopped = false
@@ -68,29 +66,13 @@ class PocketActivity : Activity() {
         background = BackgroundSsh(this, language, ::deliver) {
             onControl { sessions.keys.toList().forEach { disconnect(it) } }
         }
-        frame = FrameLayout(this)
+        frame = InsetsFrame(this, ::keyboardChanged)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
         web = WebView(this)
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         setContentView(frame)
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-            frame.setOnApplyWindowInsetsListener { view, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or
-                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                keyboardChanged(insets.isVisible(WindowInsets.Type.ime()))
-                WindowInsets.CONSUMED
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            frame.setOnApplyWindowInsetsListener { view, insets ->
-                keyboardChanged(insets.systemWindowInsetBottom > insets.stableInsetBottom)
-                view.onApplyWindowInsets(insets)
-            }
-        }
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         setBars(isNight())
         web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -152,22 +134,11 @@ class PocketActivity : Activity() {
     private fun isNight() =
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-    @Suppress("DEPRECATION")
-    private fun setBars(night: Boolean) {
+    private fun setBars(night: Boolean, colors: JSONObject? = null) {
         dark = night
         val color = Color.parseColor(if (night) "#202124" else "#FFFFFF")
-        frame.setBackgroundColor(color)
+        frame.update(color, colors)
         web.setBackgroundColor(color)
-        window.statusBarColor = color
-        window.navigationBarColor = color
-        if (Build.VERSION.SDK_INT >= 30) {
-            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
-        } else {
-            frame.systemUiVisibility = if (night) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        }
     }
 
     override fun onConfigurationChanged(configuration: Configuration) {
@@ -179,7 +150,7 @@ class PocketActivity : Activity() {
         super.onResume()
         background.resume()
         sessions.values.forEach { active -> network.execute(active.connection::checkLogin) }
-        send(json("type" to "resume"))
+        send(json("type" to "resume", "night" to isNight()))
     }
 
     override fun onPause() {
@@ -314,7 +285,7 @@ class PocketActivity : Activity() {
             }
             "background" -> main.post { background.select(data.optBoolean("enabled")) }
             "notificationSettings" -> main.post { background.notificationSettings() }
-            "theme" -> main.post { if (!stopped) setBars(data.optBoolean("dark")) }
+            "theme" -> main.post { if (!stopped) setBars(data.optBoolean("dark"), data.optJSONObject("colors")) }
             "save" -> {
                 val host = Host(data.getJSONObject("host"))
                 vault.saveHost(host)
