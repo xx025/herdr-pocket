@@ -59,8 +59,12 @@
     box-sizing: content-box;
     padding-right: 4px;
 }
-/* Use the screen's right padding for the thumb. The hit area stays 14px. */
-.xterm .scrollbar.vertical { margin-right: -4px; }
+/* Keep both the track and thumb in the right gutter. The transparent
+   part of xterm's track would otherwise intercept taps on the last cells. */
+.xterm .scrollbar.vertical {
+    margin-right: -4px;
+    clip-path: inset(0 0 0 10px);
+}
 .xterm .scrollbar.vertical .slider {
     border-left: 10px solid transparent;
     border-right: 1px solid transparent;
