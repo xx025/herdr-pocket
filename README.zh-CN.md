@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.5 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.6 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.5.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.5.apk
+sha256sum -c herdr-pocket-0.1.6.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.6.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.5)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.4 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.6)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.5 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -59,15 +59,29 @@ apksigner verify --print-certs herdr-pocket-0.1.5.apk
 
 在「所有工作区」中查找项目。要新建工作区，点「新建工作区」，输入名称并点「创建」，即可打开第一个终端。
 
-在终端顶栏左右滑动，浏览当前工作区的标签页。点按标签页即可切换，再点当前标签页可选择分屏。顶栏数字只统计当前工作区的标签页，多个分屏算一个标签页。点数字可查看列表。要查看全部已打开的标签页，点首页的标签页计数。
+展开工作区后，只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
 
-长按工作区标签页，或在当前终端点「⋮ → 重命名标签页」。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
+在终端顶栏左右滑动可浏览标签页，点按即可切换，再点当前标签页可选择分屏。
+
+| 数字位置 | 统计范围 |
+| --- | --- |
+| 工作区名称旁 | 运行中的终端会话，包括子终端。置顶的会话只计一次。 |
+| 终端顶栏 | 点开数字后，列表中有运行会话的标签页。一个标签页有多个分屏也只计一次。 |
+| 首页顶栏 | 首页本身和这台设备上已打开的终端。 |
+
+例如，两个标签页里共有五个运行中的会话。从本机移出某个标签页的最后一个终端后，顶栏可能只剩一个标签，但数字仍显示 **2**。点开数字，就能从列表重新打开另一个标签页。
+
+按住某一行时，如果桌面端调整顺序让另一行移到指下，松手时会取消这次点按，避免打开、重命名或置顶其他会话。请重新点按目标控件。
+
+在「工作区」列表中，点标签页所在行右侧的铅笔即可改名。只有可编辑的标签页才显示铅笔。在终端内，长按顶栏标签页，或点「⋮ → 重命名标签页」为当前标签页改名。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
 
 点智能体旁的图钉，即可在「已置顶」中找到它。连接到同一 Herdr Core 实例的其他客户端也能看到置顶状态。再点一次图钉即可取消置顶。
 
 ## 查找已保存的主机
 
 在首页打开「我的主机」，可切换主机或管理已保存的 SSH 连接。
+
+若两个连接的名称、用户名和主机地址都相同，只有端口不同，点首页的标签页计数即可区分。列表把端口放在 SSH 账号前，默认端口 22 也会显示。在小屏上切换或移出终端前，可先看 `t3 · :22` 和 `t3 · :2222` 这样的标记。
 
 ## 离开终端或结束远端任务
 

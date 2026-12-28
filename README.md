@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.5 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.5/herdr-pocket-0.1.5.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.6 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.6/herdr-pocket-0.1.6.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.5.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.5.apk
+sha256sum -c herdr-pocket-0.1.6.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.6.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.5). Open the APK on your phone to install it. If you have v0.1.4, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.6). Open the APK on your phone to install it. If you have v0.1.5, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -59,15 +59,29 @@ On the home screen, tap **Workspaces** to browse projects on connected hosts. Ea
 
 Use **All workspaces** to find a project. To start a new one, choose **New workspace**, give it a name, and tap **Create** to open its first shell.
 
-Swipe left or right along the terminal’s top bar to browse tabs in this workspace. Tap a tab to switch to it. Tap the active tab again to choose a pane. The number in the bar counts tabs in this workspace, with each split tab counted once. Tap the number to see the list. To see all open tabs, tap the count on the home screen.
+Expand a workspace to see its terminals. A single-pane tab shares one row with its terminal. Split tabs keep a heading with a row for each session below it. The terminal ID, such as `t3`, comes before long paths so it stays visible on a narrow screen.
 
-To rename a workspace tab, long-press it or open **⋮ → Rename tab** in the active terminal. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
+Swipe along the terminal’s top bar to browse tabs. Tap a tab to switch to it, or tap the active tab again to choose a pane.
+
+| Where to look | What the number counts |
+| --- | --- |
+| Beside a workspace name | Live terminal sessions, including child terminals. Pinning a session doesn’t count it twice. |
+| In the terminal’s top bar | Tabs in the list that opens when you tap the number. Each tab with live sessions counts once, even with several panes. |
+| On the home screen | Home plus the terminals open on this device. |
+
+For example, two tabs can hold five live sessions. If you remove one tab’s last local terminal, you may see just one tab in the bar. The number still reads **2**. Tap it to reopen the other tab.
+
+If a desktop edit replaces a row while you’re pressing it, lifting your finger won’t open, rename or pin the row that took its place. Tap the intended control again.
+
+In **Workspaces**, tap the pencil on the right of the tab’s row to rename it. The pencil appears only for editable tabs. In the terminal, long-press a tab in the top bar or choose **⋮ → Rename tab** for the active tab. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
 
 Tap the pin next to an agent to keep it in **Pinned**. Other clients connected to the same Herdr Core instance can see the pin. Tap the pin again to unpin the agent.
 
 ## Find a saved host
 
-Open **My hosts** on the home screen to switch hosts or manage your saved SSH connections.
+Open **My hosts** on the home screen to switch hosts or manage saved SSH connections.
+
+If two connections have the same name, username and host address, tap the tab count on the home screen. The list shows the port before the SSH account, even for port 22. On a small screen, look for `t3 · :22` or `t3 · :2222` before switching or removing a terminal.
 
 ## Leave a terminal or end a remote task
 
