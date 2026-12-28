@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.9 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.10 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.9.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.9.apk
+sha256sum -c herdr-pocket-0.1.10.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.10.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.9)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.8 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.10)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.9 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -77,7 +77,7 @@ apksigner verify --print-certs herdr-pocket-0.1.9.apk
 
 按住某一行时，如果桌面端调整顺序让另一行移到指下，松手时会取消这次点按，避免打开、重命名或置顶其他会话。请重新点按目标控件。
 
-在「工作区」列表中，点标签页所在行右侧的铅笔即可改名。只有可编辑的标签页才显示铅笔。在终端内，长按顶栏标签页，或点「⋮ → 重命名标签页」为当前标签页改名。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
+在「工作区」列表中，点标签页所在行右侧的铅笔即可改名。只有可编辑的标签页才显示铅笔。在终端内，长按顶栏标签页即可改名。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
 
 点智能体旁的图钉，即可在「已置顶」中找到它。连接到同一 Herdr Core 实例的其他客户端也能看到置顶状态。再点一次图钉即可取消置顶。
 
@@ -101,9 +101,13 @@ apksigner verify --print-certs herdr-pocket-0.1.9.apk
 
 **结束远端终端会为所有设备停止列表中的任务。** 请先保存工作。
 
-1. 在终端点「⋮ → 结束远端终端…」。横屏时若键盘使顶栏收起，可在键盘按钮旁找到「⋮」。
-2. 有多个分屏时，默认选中「仅此分屏」。要一起结束标签页里的所有终端，选择「整个标签页」。
-3. 核对 SSH 账号、终端地址和列表中的关联子任务，再点「结束终端」或显示终端数量的确认按钮。点「取消」可让任务继续运行。
+横屏时若键盘挡住顶栏，请先收起键盘。打开要结束的终端，再按以下方式查看受影响的任务。
+
+- **单分屏** — 点终端顶栏的数字，在当前工作区的标签页列表中点对应行的「×」。
+- **多分屏** — 点当前标签页，在分屏列表中点目标分屏旁的「×」。默认选中「仅此分屏」，选择「整个标签页」可一起结束该页所有终端。
+- **未分组** — 点终端标题打开「管理终端」，再点会话右侧的「×」。
+
+核对 SSH 账号、终端地址和列表中的关联子任务，再点「结束终端」或显示终端数量的确认按钮。点「取消」可让任务继续运行。
 
 若任务列表发生变化，请重新核对。若主机未确认结果，请先检查还有哪些会话在运行，再决定是否重试。标签页中若还有其他类型的窗格，请在 Herdr 桌面端关闭整个标签页。结束最后一个标签页时，桌面端也可能关闭对应工作区。
 
@@ -113,7 +117,7 @@ apksigner verify --print-certs herdr-pocket-0.1.9.apk
 
 菜单和标签文字跟随 Android 系统字号。应用打开时调整系统字号，界面会自动更新。终端文字单独设置，范围为 9 至 22 px。
 
-在终端内双指捏合可缩小文字，双指张开可放大文字。也可以点「⋮」，在「字号」一栏点「−」「+」或「还原」。调整结果会同步保存到「设置 → 终端字号」。
+在终端内双指捏合可缩小文字，双指张开可放大文字。也可回到首页，在「设置 → 终端字号」中点「−」「+」或「还原」。
 
 在「设置 → 外观」中选择「跟随系统」，应用和已打开的终端会随 Android 系统实时切换主题。也可以选「浅色」或「深色」来固定外观。
 
@@ -124,7 +128,8 @@ apksigner verify --print-certs herdr-pocket-0.1.9.apk
 | 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容，或点「回到最新」。 |
 | 在全屏程序中翻页 | 若程序开启了鼠标跟踪，滑动会发送滚轮事件。在未开启鼠标跟踪的备用屏幕上，可点 PgUp、PgDn，或开启「滑动翻页」，下滑翻到上一页，上滑翻到下一页。 |
 | 复制几行文字 | 长按起始字符，拖动选中文字，再点「复制」。点「取消」可清除选区。 |
-| 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（•••）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |
+| 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（…）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |
+| 撰写或粘贴 | 点终端底部的「更多快捷键」（…），再点铅笔。输入或粘贴内容后，选「仅粘贴」或「粘贴并回车」。 |
 
 ## 切换应用时保持 SSH 连接
 
@@ -134,7 +139,7 @@ apksigner verify --print-certs herdr-pocket-0.1.9.apk
 
 如果你手动关闭「后台 SSH 连接」或拒绝通知，应用会记住你的选择。你仍可以在应用内使用 SSH。之后如需开启，请前往「设置 → 后台 SSH 连接」。若提示通知受限，点「通知设置」，允许 Herdr Pocket 和「SSH 连接」通知渠道显示通知，再返回应用开启「后台 SSH 连接」。
 
-登录后若网络短暂波动，应用会留出恢复时间。若 SSH 已断开，请等网络恢复后点「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
+登录后若网络短暂波动，应用会留出恢复时间。若 SSH 已断开，请等网络恢复后，在断线提示中点「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
 
 ## 无法读取本机数据时
 

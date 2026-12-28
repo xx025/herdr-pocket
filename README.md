@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.9 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.9/herdr-pocket-0.1.9.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.10 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.9.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.9.apk
+sha256sum -c herdr-pocket-0.1.10.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.10.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.9). Open the APK on your phone to install it. If you have v0.1.8, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.10). Open the APK on your phone to install it. If you have v0.1.9, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -77,7 +77,7 @@ For example, two tabs can hold five live sessions. If you remove one tab’s las
 
 If a desktop edit replaces a row while you’re pressing it, lifting your finger won’t open, rename or pin the row that took its place. Tap the intended control again.
 
-In **Workspaces**, tap the pencil on the right of the tab’s row to rename it. The pencil appears only for editable tabs. In the terminal, long-press a tab in the top bar or choose **⋮ → Rename tab** for the active tab. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
+In **Workspaces**, tap the pencil on the right of the tab’s row to rename it. The pencil appears only for editable tabs. In the terminal, long-press the tab in the top bar to rename it. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
 
 Tap the pin next to an agent to keep it in **Pinned**. Other clients connected to the same Herdr Core instance can see the pin. Tap the pin again to unpin the agent.
 
@@ -101,9 +101,13 @@ To keep a task running, go back from the terminal. To clear it from your phone�
 
 **Ending a remote terminal stops the listed tasks for everyone.** Save your work first.
 
-1. In the terminal, choose **⋮ → End remote terminal…**. If the keyboard hides the tab bar in landscape, tap **⋮** beside the keyboard button.
-2. In a split tab, **This pane** is selected by default. Choose **Entire tab** to end all its terminals together.
-3. Check the SSH account, terminal addresses and any child tasks in the list. Confirm with **End terminal** or the button showing the number of terminals. Tap **Cancel** to keep them running.
+Open the terminal you want to close. In landscape, dismiss the keyboard first to see the top bar.
+
+- **One pane** — Tap the number in the terminal’s top bar, then **×** beside the tab in the workspace list.
+- **Multiple panes** — Tap the active tab, then **×** beside the pane. **This pane** is selected by default. Choose **Entire tab** to end all its terminals together.
+- **No workspace** — Tap the terminal title to open **Manage terminal**, then tap **×** beside the session.
+
+Check the SSH account, terminal addresses and any child tasks in the list. Confirm with **End terminal** or the button showing the number of terminals. Tap **Cancel** to keep them running.
 
 If the task list changes, review it again. If the host can’t confirm the result, check which sessions are still running before trying again. For tabs with a mix of terminal and other panes, use Herdr Desktop to close the entire tab. Ending the last tab may also close its workspace on the desktop.
 
@@ -113,7 +117,7 @@ To finish a shell normally, type `exit` at its prompt and press **Enter**. Herdr
 
 Android’s font size controls the app’s menus and labels. If you change it while Herdr Pocket is open, the interface updates automatically. Terminal text has its own size, from 9 to 22 px.
 
-Pinch two fingers together in the terminal to shrink the text or spread them apart to enlarge it. You can also open **⋮** and use **−**, **+**, or **Reset** under **Font size**. Herdr Pocket saves your choice in **Settings → Terminal font size**.
+Pinch two fingers together in the terminal to shrink the text or spread them apart to enlarge it. For precise adjustments, go to the home screen and open **Settings → Terminal font size** and tap **−**, **+**, or **Reset**.
 
 In **Settings → Appearance**, choose **System** to follow Android’s theme as it changes, including in open terminals. Choose **Light** or **Dark** to keep that theme all day.
 
@@ -124,7 +128,8 @@ In **Settings → Appearance**, choose **System** to follow Android’s theme as
 | Review earlier output | Swipe down with one finger in a regular shell. Swipe up toward newer output or tap **Jump to latest**. |
 | Scroll inside a full-screen program | If the program tracks the mouse, swipes send wheel events. On an alternate screen without mouse tracking, tap **PgUp** or **PgDn**, or turn on **Swipe to page**. Swipe down for the previous page and up for the next. |
 | Copy a few lines | Long-press the first character, drag across the text, then tap **Copy**. Tap **Cancel** to clear the selection. |
-| Send a keyboard shortcut | Use **Esc**, **Tab**, or the arrow keys on the terminal toolbar. Open **More shortcuts** (•••) for **Shift+Tab**, **Ctrl+C**, **Ctrl+D**, and paging keys. |
+| Send a keyboard shortcut | Use **Esc**, **Tab**, or the arrow keys on the terminal toolbar. Open **More shortcuts** (…) for **Shift+Tab**, **Ctrl+C**, **Ctrl+D**, and paging keys. |
+| Compose or paste text | Tap **More shortcuts** (…) at the bottom of the terminal, then tap the pencil. Enter your text, then choose **Paste** or **Paste and press Enter**. |
 
 ## Keep SSH connected while switching apps
 
@@ -134,7 +139,7 @@ One notification shows the SSH connection count. Tap **Return** to reopen Herdr 
 
 If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **Notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
 
-After sign-in, Herdr Pocket allows time for brief network interruptions to clear. If SSH disconnects, wait for the network to recover, tap **Reconnect** and use a fresh code if prompted. You can resume a terminal that’s still running on the host.
+After sign-in, Herdr Pocket allows time for brief network interruptions to clear. If SSH disconnects, wait for the network to recover, tap **Reconnect** on the disconnection prompt and use a fresh code if prompted. You can resume a terminal that’s still running on the host.
 
 ## If saved data won’t load
 
