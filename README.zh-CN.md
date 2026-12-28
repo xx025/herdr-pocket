@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.7 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.8 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.7.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.7.apk
+sha256sum -c herdr-pocket-0.1.8.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.8.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.7)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.6 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.8)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.7 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -41,7 +41,7 @@ apksigner verify --print-certs herdr-pocket-0.1.7.apk
 ## 连接主机
 
 1. 确认手机能访问 SSH 服务，远程账号能运行 `herdr-core connect` 或 `hc connect`。若 SSH 会话找不到命令，请在「高级设置 → Herdr Core 路径」中填写可执行文件的绝对路径。
-2. 点「添加主机」，填写域名或 IP 地址、端口和用户名。选择「密码」「私钥」或「交互验证」。你可以导入私钥，也可以在设备上生成 Ed25519 密钥。
+2. 打开「我的主机 → 添加主机」，填写域名或 IP 地址、端口和用户名。也可以点首页的搜索图标，输入 `user@host:22` 查找已有连接或添加新主机。选择「密码」「私钥」或「交互验证」。你可以导入私钥，也可以在设备上生成 Ed25519 密钥。
 3. 点「保存并连接」。首次连接时，先向服务器管理员核对主机密钥指纹，确认一致后再信任。应用会保存指纹，若指纹发生变化则阻止连接。
 4. 若服务器要求两步验证，请按提示输入一次性验证码或批准推送请求。登录后，选择已有会话或点「新建终端」。
 
@@ -57,7 +57,11 @@ apksigner verify --print-certs herdr-pocket-0.1.7.apk
 
 点首页的「工作区」，查看已连接主机上的项目。每个工作区将相关标签页放在一起。例如，在同一个项目里，你可以从智能体写代码的会话切换到运行测试的终端。
 
-在「所有工作区」中查找项目。要新建工作区，点「新建工作区」，输入名称并点「创建」，即可打开第一个终端。
+在「所有工作区」中查找项目。
+
+- 要启动 Shell，在已连接的主机详情页点「新建终端」。
+- 要创建工作区，在主机详情页点「⋮ → 新建工作区」，输入名称后点「创建」，即可打开第一个终端。
+- 要在已有工作区内再开一个终端，点工作区名称旁的「＋」。
 
 展开工作区后，只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
 
@@ -79,7 +83,11 @@ apksigner verify --print-certs herdr-pocket-0.1.7.apk
 
 ## 查找已保存的主机
 
-在首页打开「我的主机」，可切换主机或管理已保存的 SSH 连接。
+打开「我的主机」选择已保存的连接。也可以点首页的标签页计数，再点「打开标签页」，搜索主机或会话，或输入 SSH 地址。
+
+输入 `dev@host:22` 这样的完整地址并按回车时，应用会精确匹配用户名、主机地址和端口。匹配到一条时直接打开，多条时可从列表选择。没有匹配项时会打开预填好的表单。例如，输入端口 `:22` 不会连到 `:2222`。
+
+在已连接的主机详情页，点刷新图标更新会话列表。点「⋮」打开主机选项。确认「删除主机」前，请核对用户名、地址和端口。默认端口 22 也会显示。删除已保存的主机时，会同时关闭它在本机的标签页。
 
 若两个连接的名称、用户名和主机地址都相同，只有端口不同，点首页的标签页计数即可区分。列表把端口放在 SSH 账号前，默认端口 22 也会显示。在小屏上切换或移出终端前，可先看 `t3 · :22` 和 `t3 · :2222` 这样的标记。
 
@@ -89,7 +97,7 @@ apksigner verify --print-certs herdr-pocket-0.1.7.apk
 
 **结束远端终端会为所有设备停止列表中的任务。** 请先保存工作。
 
-1. 点当前标签页旁的「×」，或点「⋮ → 结束远端终端…」。
+1. 点当前标签页旁的「×」。若「×」已滑出屏幕或只露出一部分，点「⋮ → 结束远端终端…」。横屏时若键盘使顶栏收起，可在键盘按钮旁找到「⋮」。
 2. 有多个分屏时，默认选中「仅此分屏」。要一起结束标签页里的所有终端，选择「整个标签页」。
 3. 核对 SSH 账号、终端地址和列表中的关联子任务，再点「结束终端」或显示终端数量的确认按钮。点「取消」可让任务继续运行。
 

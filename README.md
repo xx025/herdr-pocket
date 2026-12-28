@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.7 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.7/herdr-pocket-0.1.7.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.8 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.8/herdr-pocket-0.1.8.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.7.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.7.apk
+sha256sum -c herdr-pocket-0.1.8.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.8.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.7). Open the APK on your phone to install it. If you have v0.1.6, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.8). Open the APK on your phone to install it. If you have v0.1.7, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -41,7 +41,7 @@ In **Settings → Language**, select **English**, **简体中文**, or **System*
 ## Connect to a host
 
 1. Make sure your phone can reach the SSH server and your account can run `herdr-core connect` or `hc connect`. If SSH can’t find the executable, enter its absolute path under **Advanced → Herdr Core path**.
-2. Tap **Add host** and enter the hostname or IP address, port, and username. Choose **Password**, **Key**, or **Interactive** for SSH keyboard-interactive authentication. You can import a private key or generate an Ed25519 key on the device.
+2. Open **My hosts → Add host** and enter the hostname or IP address, port and username. You can also tap the search icon on the home screen and enter `user@host:22` to find a saved connection or add a new one. Choose **Password**, **Key**, or **Interactive** for SSH keyboard-interactive authentication. You can import a private key or generate an Ed25519 key on the device.
 3. Tap **Save and connect**. On first connection, check the host key fingerprint with the server administrator before accepting it. Herdr Pocket saves the fingerprint and blocks connections if it changes.
 4. If the server requires a second factor, follow its prompts to enter a one-time code or approve a push request. Select an existing session or tap **New terminal**.
 
@@ -57,7 +57,11 @@ Tap a row to open the corresponding pane. A completion alert is marked as read o
 
 On the home screen, tap **Workspaces** to browse projects on connected hosts. Each workspace groups related tabs. For example, you can switch between an agent writing code and a shell running tests in the same project.
 
-Use **All workspaces** to find a project. To start a new one, choose **New workspace**, give it a name, and tap **Create** to open its first shell.
+Use **All workspaces** to find a project.
+
+- To start a shell, open a connected host and tap **New terminal**.
+- To create a workspace, choose **⋮ → New workspace** on the connected host’s page. Enter a name and tap **Create** to open the first shell.
+- To start another terminal in an existing workspace, tap **+** beside the workspace name.
 
 Expand a workspace to see its terminals. A single-pane tab shares one row with its terminal. Split tabs keep a heading with a row for each session below it. The terminal ID, such as `t3`, comes before long paths so it stays visible on a narrow screen.
 
@@ -79,7 +83,11 @@ Tap the pin next to an agent to keep it in **Pinned**. Other clients connected t
 
 ## Find a saved host
 
-Open **My hosts** on the home screen to switch hosts or manage saved SSH connections.
+Open **My hosts** to choose a saved connection. To search from the list of open tabs, tap the tab count on the home screen, then **Open tab**. Search for a host or session, or enter an SSH address.
+
+When you enter a full address such as `dev@host:22` and press **Enter**, the username, host and port must match a saved connection exactly. One match opens that host. If several match, choose one from the list. If none match, you get a prefilled form. For example, entering `:22` won’t connect you to `:2222`.
+
+On a connected host’s page, tap the refresh icon to update the session list. Open **⋮** for host options. Before confirming **Delete host**, check the username, address and port, including the default port 22. Deleting a saved host closes its tabs on this device.
 
 If two connections have the same name, username and host address, tap the tab count on the home screen. The list shows the port before the SSH account, even for port 22. On a small screen, look for `t3 · :22` or `t3 · :2222` before switching or removing a terminal.
 
@@ -89,7 +97,7 @@ To keep a task running, go back from the terminal. To clear it from your phone�
 
 **Ending a remote terminal stops the listed tasks for everyone.** Save your work first.
 
-1. Tap **×** beside the active tab or choose **⋮ → End remote terminal…**.
+1. Tap **×** beside the active tab. If the button is partly or fully out of view, choose **⋮ → End remote terminal…** instead. When the keyboard hides the tab bar in landscape, look for **⋮** beside the keyboard control.
 2. In a split tab, **This pane** is selected by default. Choose **Entire tab** to end all its terminals together.
 3. Check the SSH account, terminal addresses and any child tasks in the list. Confirm with **End terminal** or the button showing the number of terminals. Tap **Cancel** to keep them running.
 
