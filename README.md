@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.12/herdr-pocket-0.1.12.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.11 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.12 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.12/herdr-pocket-0.1.12.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.12/herdr-pocket-0.1.12.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.11.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.11.apk
+sha256sum -c herdr-pocket-0.1.12.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.12.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.11). Open the APK on your phone to install it. If you have v0.1.10, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.12). Open the APK on your phone to install it. If you have v0.1.11, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
