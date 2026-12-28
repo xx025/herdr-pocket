@@ -259,6 +259,17 @@
         const tab = tabs.get(page.tab);
         const state = model.connection(tab.host);
         const live = tab.state === 'live';
+        if (modal?.kind === 'terminalDetails') {
+            // The same address can reappear with a different process or move into a workspace.
+            if (modal.tab !== tab || !live || tab.checking || tab.generation !== modal.generation ||
+                tab.info.createdMs !== modal.createdMs || tab.info.address !== modal.address ||
+                state.workspace?.location.has(tab.info.address)) {
+                dismiss(false);
+            } else {
+                const row = views.terminalDetails(tab);
+                if (row !== modal.row) layer.querySelector('.pane-list').innerHTML = modal.row = row;
+            }
+        }
         termState.hidden = live;
         for (const key of screen.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
             key.disabled = !live;
@@ -832,6 +843,17 @@
         if (place?.group.id === space) return place;
     }
 
+    function showTerminalDetails(id) {
+        const tab = tabs.get(page.tab);
+        if (!tab || tab.id !== id || tab.state !== 'live' || tab.checking) return;
+        const {address, createdMs} = tab.info;
+        if (model.connection(tab.host).workspace?.location.has(address)) return;
+        const row = views.terminalDetails(tab);
+        sheet('terminalDetails', ui.manageTerminal, `<div class="pane-list">${row}</div>`, tab.host);
+        Object.assign(modal, {tab, address, createdMs, generation: tab.generation, row});
+        layer.querySelector('.row-main').focus({preventScroll: true});
+    }
+
     function showWorkspaceTabs(id, space) {
         const place = activePlace(id, space);
         if (!place) {
@@ -970,12 +992,7 @@
             case 'mode': return selectMode(button);
             case 'save': return saveHost(false);
             case 'host':
-            case 'connect': {
-                if (page.kind === 'terminal' && tabs.get(page.tab).host === id && act === 'connect') {
-                    return retry(tabs.get(page.tab));
-                }
-                return visitHost(id);
-            }
+            case 'connect': return visitHost(id);
             case 'disconnect': return post('disconnect', {id});
             case 'refresh': return post('refresh', {id});
             case 'refreshAll':
@@ -1016,6 +1033,7 @@
                 if (!group?.writable) return toast(ui.workspaceUnavailable);
                 return workspaceDialog(id, group);
             case 'renameTab': return renameTabDialog(button);
+            case 'terminalDetails': return showTerminalDetails(id);
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'toggleAgentPin': {
@@ -1028,14 +1046,10 @@
                 return post('toggleAgentPin', {id, address, pinned: !info.pinned});
             }
             case 'create': {
-                const current = tabs.get(page.tab)?.info;
-                const place = current && model.connection(id).workspace?.location.get(current.address);
-                const target = group || (place?.group.writable ? place.group : null);
-                if (space && !target?.writable) return toast(ui.workspaceUnavailable);
-                const name = target ? ui.newTerminal + ' · ' + workspaceTitle(target) : ui.newTerminal;
-                const folder = target && (current || target.sessions[0])?.cwd;
-                sheet('create', name, views.newTerminal(folder || ''), id);
-                modal.space = target?.id || '';
+                if (space && !group?.writable) return toast(ui.workspaceUnavailable);
+                const name = group ? ui.newTerminal + ' · ' + workspaceTitle(group) : ui.newTerminal;
+                sheet('create', name, views.newTerminal(group?.sessions[0]?.cwd || ''), id);
+                modal.space = group?.id || '';
                 return;
             }
             case 'terminal': {
@@ -1068,7 +1082,6 @@
                 refreshView();
             });
             case 'retry': return retry(tabs.get(id));
-            case 'compose': return compose();
             case 'readClipboard':
                 if (modal?.kind !== 'compose') return;
                 modal.clipboard = String(++requestId);
@@ -1100,6 +1113,7 @@
     // A list refresh or a closed pane can replace the control under a finger.
     const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="workspaceTab"], [data-act="terminal"], ' +
+        '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
         '.workspace-body [data-act="renameTab"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;

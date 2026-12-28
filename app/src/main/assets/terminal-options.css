@@ -1,4 +1,4 @@
-/* Shared by the overflow menu and the Settings preview. */
+/* Terminal font controls in Settings. */
 .font-controls {
     display: grid;
     align-items: center;
@@ -28,16 +28,11 @@
     font-size: 14px;
     white-space: nowrap;
 }
-.menu .font-controls {
-    padding: 2px 8px 5px 18px;
-    margin-bottom: 4px;
-    border-bottom: 1px solid var(--line);
-}
 @media (max-width: 359px) {
-    .page .font-controls { padding-inline: 16px 8px; }
+    .font-controls { padding-inline: 16px 8px; }
 }
 @media (max-width: 299px) {
-    .font-controls, .menu .font-controls {
+    .font-controls {
         padding-inline: 12px 4px;
         grid-template-columns: minmax(0, 1fr) 44px minmax(40px, max-content) 44px max-content;
     }

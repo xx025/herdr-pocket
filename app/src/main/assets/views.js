@@ -137,7 +137,7 @@ function createViews(model, terminals) {
                         value="${esc(page.query)}" aria-label="${esc(ui.searchHint)}" enterkeyhint="go"
                         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
                     ${iconButton('clearQuery', 'close', ui.clear)}</form>`;
-            case 'terminal': return back + workspaceHeader(tabs.get(page.tab)) + menu;
+            case 'terminal': return back + workspaceHeader(tabs.get(page.tab));
             case 'host': {
                 const host = model.host(page.id);
                 return home + addressBar(host) + iconButton('menu', 'more_vert', ui.hostOptions);
@@ -285,8 +285,17 @@ function createViews(model, terminals) {
     function workspaceHeader(tab) {
         const state = model.connection(tab.host);
         const place = state.workspace?.location.get(tab.info.address);
-        if (!place) return `<div class="terminal-title row-info"><strong class="cut">${esc(terminalTitle(tab.info))}</strong>
-            <small class="cut">${esc(hostTitle(model.host(tab.host)))} · ${esc(tab.info.address)}</small></div>`;
+        if (!place) {
+            const {address, createdMs} = tab.info;
+            const title = terminalTitle(tab.info);
+            const host = hostTitle(model.host(tab.host));
+            const text = `<span class="row-info"><strong class="cut">${esc(title)}</strong>
+                <small class="cut">${esc(address.slice(address.lastIndexOf('/') + 1))} · ${esc(host)}</small></span>`;
+            if (tab.state !== 'live' || tab.checking) return `<div class="terminal-title">${text}</div>`;
+            const label = [ui.manageTerminal, title, host, address].join(' · ');
+            return `<button ${action('terminalDetails', tab.id)} data-created="${esc(createdMs)}" class="terminal-title"
+                aria-haspopup="dialog" aria-label="${esc(label)}">${text}${icon('expand_more', 18)}</button>`;
+        }
         const {group, tab: current} = place;
         const visible = workspaceTabs(group);
         const buttons = visible.map(item => {
@@ -433,6 +442,12 @@ function createViews(model, terminals) {
     function workspaceHosts() {
         return model.hosts.filter(host => model.connection(host.id).writable)
             .map(host => setting('newWorkspace', 'computer', hostTitle(host), profileAddress(host), host.id)).join('');
+    }
+
+    function terminalDetails(tab) {
+        const {info} = tab;
+        const detail = info.address + ' · ' + profileAddress(model.host(tab.host));
+        return row('dismiss', tab.id, '', terminalTitle(info), detail, icon('check'), closeButton(tab), info.address);
     }
 
     function panes(host, tab, current) {
@@ -742,7 +757,7 @@ function createViews(model, terminals) {
             <h3>${esc(ui.addHost)}</h3><p>${addHost}</p>
             <h3>${esc(ui.twoStep)}</h3><p>${esc(ui.helpAuthentication)}</p>
             <p>${esc(ui.helpDuo)}</p>
-            <h3>${esc(ui.helpTabsTitle)}</h3><p>${esc(ui.helpTabs)}</p>
+            <h3>${esc(ui.helpTabsTitle)}</h3><p>${esc(ui.helpTabs)}</p><p>${esc(ui.helpManageTerminal)}</p>
             <h3>${esc(ui.helpStorageTitle)}</h3><p>${esc(ui.helpStorage)}</p>
             </div>`;
     }
@@ -764,31 +779,8 @@ function createViews(model, terminals) {
         }
     }
 
-    function terminalMenu(tab) {
-        const id = tab.host;
-        const state = model.connection(id);
-        const place = state.workspace?.location.get(tab.info.address);
-        let items = fontControls(ui.fontLabel);
-        if (place?.tab.writable) {
-            items += `<button ${tabAction('renameTab', place.group, place.tab)} class="setting">${icon('edit')}
-                <span class="row-info"><strong class="cut">${esc(ui.renameTab)}</strong></span></button>`;
-        }
-        items += setting('closeTab', 'close', ui.closeTab, '', tab.id);
-        if (state.phase === 'online') {
-            if (tab.state === 'live') items += setting('compose', 'content_paste', ui.composeOrPaste);
-            items += setting('create', 'add', ui.newTerminal, '', id);
-            if (state.writable) items += setting('newWorkspace', 'add_circle', ui.newWorkspace, '', id);
-            items += setting('host', 'computer', ui.hostSessions, '', id);
-            items += setting('disconnect', 'logout', ui.disconnect, '', id);
-        } else if (state.phase === 'offline' && tab.state !== 'ended') {
-            items += setting('connect', 'refresh', ui.reconnect, '', id);
-        }
-        return items + setting('edit', 'edit', ui.editHost, '', id);
-    }
-
     function menu(page) {
         const preferences = setting('settings', 'settings', ui.settings) + setting('help', 'help', ui.help);
-        if (page.kind === 'terminal') return terminalMenu(tabs.get(page.tab)) + divider + preferences;
         const tools = setting('keys', 'vpn_key', ui.keys) + preferences;
         if (page.kind === 'host') {
             const openTabs = tabs.size ? setting('tabs', 'tab', ui.tabs) : '';
@@ -819,5 +811,5 @@ function createViews(model, terminals) {
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
         hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
-        workspaceTabList, renameTabForm, panes, closeDialog};
+        workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog};
 }
