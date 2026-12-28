@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.10 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.11 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.10.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.10.apk
+sha256sum -c herdr-pocket-0.1.11.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.11.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.10)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.9 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.11)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.10 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -62,6 +62,7 @@ apksigner verify --print-certs herdr-pocket-0.1.10.apk
 - 要启动 Shell，在已连接的主机详情页点「新建终端」。
 - 要创建工作区，在主机详情页点「⋮ → 新建工作区」，输入名称后点「创建」，即可打开第一个终端。
 - 要在已有工作区内再开一个终端，点工作区名称旁的「＋」。
+- 要给可编辑的工作区改名，点工作区名称旁的铅笔。
 
 展开工作区后，只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
 
@@ -77,7 +78,7 @@ apksigner verify --print-certs herdr-pocket-0.1.10.apk
 
 按住某一行时，如果桌面端调整顺序让另一行移到指下，松手时会取消这次点按，避免打开、重命名或置顶其他会话。请重新点按目标控件。
 
-在「工作区」列表中，点标签页所在行右侧的铅笔即可改名。只有可编辑的标签页才显示铅笔。在终端内，长按顶栏标签页即可改名。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
+在终端左上角点返回箭头旁的数字，屏幕底部会弹出当前工作区的标签页列表。点所在行可切换标签页，点可编辑标签页旁的铅笔可改名。也可以长按顶栏标签页改名。使用实体键盘时，可将焦点移到标签页上，再按 F2。输入名称后点「保存」，连接到同一 Herdr Core 实例的其他客户端也能看到新名称。清空名称后再点「保存」，即可恢复自动命名。
 
 点智能体旁的图钉，即可在「已置顶」中找到它。连接到同一 Herdr Core 实例的其他客户端也能看到置顶状态。再点一次图钉即可取消置顶。
 
@@ -101,10 +102,10 @@ apksigner verify --print-certs herdr-pocket-0.1.10.apk
 
 **结束远端终端会为所有设备停止列表中的任务。** 请先保存工作。
 
-横屏时若键盘挡住顶栏，请先收起键盘。打开要结束的终端，再按以下方式查看受影响的任务。
+横屏时若键盘挡住顶栏，请先收起键盘。在工作区内，点左上角返回箭头旁的数字可打开标签页列表。只要终端已在本机打开，即使它所在的标签页未选中，也可以点「×」核对要结束的任务。
 
-- **单分屏** — 点终端顶栏的数字，在当前工作区的标签页列表中点对应行的「×」。
-- **多分屏** — 点当前标签页，在分屏列表中点目标分屏旁的「×」。默认选中「仅此分屏」，选择「整个标签页」可一起结束该页所有终端。
+- **单分屏** — 直接点目标标签页所在行的「×」。
+- **多分屏** — 点目标标签页行末的下拉箭头，无须先切换标签页就能查看分屏。当前标签页也可直接点顶栏标题。点已打开分屏旁的「×」，默认选中「仅此分屏」。选择「整个标签页」可一起结束该页所有终端。
 - **未分组** — 点终端标题打开「管理终端」，再点会话右侧的「×」。
 
 核对 SSH 账号、终端地址和列表中的关联子任务，再点「结束终端」或显示终端数量的确认按钮。点「取消」可让任务继续运行。
@@ -125,7 +126,7 @@ apksigner verify --print-certs herdr-pocket-0.1.10.apk
 
 | 操作 | 手势或按键 |
 | --- | --- |
-| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容，或点「回到最新」。 |
+| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容。快速滑动后，轻触屏幕即可停下。点快捷键栏中带底线的下箭头即可回到最新输出。 |
 | 在全屏程序中翻页 | 若程序开启了鼠标跟踪，滑动会发送滚轮事件。在未开启鼠标跟踪的备用屏幕上，可点 PgUp、PgDn，或开启「滑动翻页」，下滑翻到上一页，上滑翻到下一页。 |
 | 复制几行文字 | 长按起始字符，拖动选中文字，再点「复制」。点「取消」可清除选区。 |
 | 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（…）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |

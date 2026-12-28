@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.10 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.10/herdr-pocket-0.1.10.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.11 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.11/herdr-pocket-0.1.11.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.10.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.10.apk
+sha256sum -c herdr-pocket-0.1.11.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.11.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.10). Open the APK on your phone to install it. If you have v0.1.9, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.11). Open the APK on your phone to install it. If you have v0.1.10, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -62,6 +62,7 @@ Use **All workspaces** to find a project.
 - To start a shell, open a connected host and tap **New terminal**.
 - To create a workspace, choose **⋮ → New workspace** on the connected host’s page. Enter a name and tap **Create** to open the first shell.
 - To start another terminal in an existing workspace, tap **+** beside the workspace name.
+- To rename an editable workspace, tap the pencil beside the workspace name.
 
 Expand a workspace to see its terminals. A single-pane tab shares one row with its terminal. Split tabs keep a heading with a row for each session below it. The terminal ID, such as `t3`, comes before long paths so it stays visible on a narrow screen.
 
@@ -77,7 +78,7 @@ For example, two tabs can hold five live sessions. If you remove one tab’s las
 
 If a desktop edit replaces a row while you’re pressing it, lifting your finger won’t open, rename or pin the row that took its place. Tap the intended control again.
 
-In **Workspaces**, tap the pencil on the right of the tab’s row to rename it. The pencil appears only for editable tabs. In the terminal, long-press the tab in the top bar to rename it. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
+In a terminal, tap the number beside the back arrow at the top left. A list of tabs in the current workspace opens at the bottom of the screen. Tap a row to switch tabs or the pencil beside an editable tab to rename it. You can also long-press a tab in the top bar. With a physical keyboard, focus the tab and press **F2**. Enter a name and tap **Save**. Other clients connected to the same Herdr Core instance can see the new name. Clear the name and tap **Save** to restore the automatic title.
 
 Tap the pin next to an agent to keep it in **Pinned**. Other clients connected to the same Herdr Core instance can see the pin. Tap the pin again to unpin the agent.
 
@@ -101,10 +102,10 @@ To keep a task running, go back from the terminal. To clear it from your phone�
 
 **Ending a remote terminal stops the listed tasks for everyone.** Save your work first.
 
-Open the terminal you want to close. In landscape, dismiss the keyboard first to see the top bar.
+In landscape, dismiss the keyboard to see the top bar. In a workspace, tap the number beside the back arrow to list its tabs. **×** appears beside terminals open on this device, including those in other tabs.
 
-- **One pane** — Tap the number in the terminal’s top bar, then **×** beside the tab in the workspace list.
-- **Multiple panes** — Tap the active tab, then **×** beside the pane. **This pane** is selected by default. Choose **Entire tab** to end all its terminals together.
+- **One pane** — Tap **×** on the tab’s row.
+- **Multiple panes** — Tap the down arrow at the end of the tab’s row to see its panes without switching tabs. For the active tab, you can also tap its title in the top bar. Tap **×** beside an open pane. **This pane** is selected by default. Choose **Entire tab** to end all its terminals together.
 - **No workspace** — Tap the terminal title to open **Manage terminal**, then tap **×** beside the session.
 
 Check the SSH account, terminal addresses and any child tasks in the list. Confirm with **End terminal** or the button showing the number of terminals. Tap **Cancel** to keep them running.
@@ -125,7 +126,7 @@ In **Settings → Appearance**, choose **System** to follow Android’s theme as
 
 | Task | Gesture or key |
 | --- | --- |
-| Review earlier output | Swipe down with one finger in a regular shell. Swipe up toward newer output or tap **Jump to latest**. |
+| Review earlier output | Swipe down with one finger in a regular shell. Swipe up for newer output. Flick to scroll farther, then touch the screen to stop. Tap the underlined down arrow on the shortcut bar to jump to the latest output. |
 | Scroll inside a full-screen program | If the program tracks the mouse, swipes send wheel events. On an alternate screen without mouse tracking, tap **PgUp** or **PgDn**, or turn on **Swipe to page**. Swipe down for the previous page and up for the next. |
 | Copy a few lines | Long-press the first character, drag across the text, then tap **Copy**. Tap **Cancel** to clear the selection. |
 | Send a keyboard shortcut | Use **Esc**, **Tab**, or the arrow keys on the terminal toolbar. Open **More shortcuts** (…) for **Shift+Tab**, **Ctrl+C**, **Ctrl+D**, and paging keys. |
