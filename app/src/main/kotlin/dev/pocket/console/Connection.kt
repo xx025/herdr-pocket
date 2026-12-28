@@ -13,23 +13,34 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Network reads and serialized writes run independently so a stalled host cannot block the UI. */
 internal class Connection(
     val host: Host, private val vault: Vault, login: SshAuth.Interaction,
     private val emit: (JSONObject) -> Unit
 ) : AutoCloseable {
-    @Volatile private var waitingForInput = false
+    private val activeChallenge = AtomicReference<Challenge?>()
     private val interaction = object : SshAuth.Interaction by login {
         override fun request(challenge: Challenge): Array<String>? {
-            waitingForInput = true
-            try {
-                val answers = login.request(challenge)
-                if (answers != null) checkLogin()
-                return if (closed.get()) null else answers
-            } finally {
-                waitingForInput = false
+            // A host-key prompt can still be inside strict key exchange. Only send
+            // transport messages while JSch is waiting for user authentication.
+            val heartbeat = if (challenge.kind == Challenge.Kind.HOST_KEY) null else {
+                val interval = SshTransport.KEEP_ALIVE_MS.toLong()
+                timer.scheduleWithFixedDelay({ keepLoginAlive(challenge) }, interval, interval, TimeUnit.MILLISECONDS)
             }
+            activeChallenge.set(challenge)
+            val answers: Array<String>?
+            val completed: Boolean
+            try {
+                answers = login.request(challenge)
+                if (answers != null) checkLogin()
+            } finally {
+                // An in-flight heartbeat may finish after cancellation or during the next prompt.
+                completed = activeChallenge.compareAndSet(challenge, null)
+                heartbeat?.cancel(false)
+            }
+            return if (completed && !closed.get()) answers else null
         }
     }
     private val transport = SshTransport(host, SshAuth(host, vault, interaction)) {
@@ -46,7 +57,21 @@ internal class Connection(
     private var signedIn = false
 
     fun checkLogin() {
-        if (waitingForInput && !closed.get() && transport.disconnected()) fail("authInterrupted")
+        val challenge = activeChallenge.get() ?: return
+        if (!closed.get() && transport.disconnected()) interruptLogin(challenge)
+    }
+
+    private fun keepLoginAlive(challenge: Challenge) {
+        if (activeChallenge.get() !== challenge || closed.get()) return
+        try {
+            transport.keepLoginAlive()
+        } catch (_: Exception) {
+            interruptLogin(challenge)
+        }
+    }
+
+    private fun interruptLogin(challenge: Challenge) {
+        if (activeChallenge.compareAndSet(challenge, null)) fail("authInterrupted")
     }
 
     fun run() {
@@ -62,7 +87,7 @@ internal class Connection(
             val version = core.handshake()
             core.subscribe()
             ready = true
-            emit(json("type" to "connected", "version" to version, "canPin" to core.canPin))
+            emit(json("type" to "connected", "version" to version, "canPin" to core.canPin, "canClose" to core.canClose))
             timer.scheduleWithFixedDelay({
                 if (core.requestExpired()) fail("coreTimeout")
             }, 10, 10, TimeUnit.SECONDS)
@@ -126,6 +151,9 @@ internal class Connection(
             "create" -> core.create(data)
             "renameWorkspace" -> core.renameWorkspace(data)
             "renameTab" -> core.renameTab(data)
+            "prepareClose" -> core.prepareClose(data)
+            "confirmClose" -> core.confirmClose(data)
+            "cancelClose" -> core.cancelClose(data)
             "toggleAgentPin" -> core.pin(data.text("address"), data.optBoolean("pinned"))
             "checkTerminal" -> core.checkTerminal(tab, data.text("address"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {

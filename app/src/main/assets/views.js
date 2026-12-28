@@ -105,7 +105,7 @@ function createViews(model, terminals) {
 
     function header(page) {
         const back = iconButton('back', 'arrow_back', ui.back);
-        const home = iconButton('home', 'home', ui.home);
+        const home = iconButton('startPage', 'home', ui.home);
         const menu = iconButton('menu', 'more_vert', ui.more);
         const total = tabs.size + 1;
         const counter = `<button ${action('tabs')} class="icon-button" aria-label="${esc(formatText(ui.switchTabs, {count: total}))}">
@@ -193,7 +193,44 @@ function createViews(model, terminals) {
         if (!tab) return '';
         const label = formatText(ui.closeNamedTab, {name: tab.info.address});
         return `<button ${action('closeTab', tab.id)} class="icon-button tab-close"
-            aria-label="${esc(label)}">${icon('close')}</button>`;
+            aria-haspopup="dialog" aria-label="${esc(label)}">${icon('close')}</button>`;
+    }
+
+    function closeDialog(review) {
+        const {scope, split, preview, busy, error, source, tab} = review;
+        const targets = preview?.targets || [tab.info];
+        const whole = scope === 'tab' || preview?.whole;
+        const title = whole ? ui.endTabTitle : split ? ui.endPaneTitle : ui.endTerminalTitle;
+        const choice = (id, label) => `<button ${action('closeScope', id)} aria-pressed="${scope === id}"
+            ${busy ? 'disabled' : ''}>${esc(label)}</button>`;
+        const options = split ? `<div class="close-scope" role="group" aria-label="${esc(ui.closeScope)}">
+            ${choice('pane', ui.currentPane)}${choice('tab', ui.entireTab)}</div>` : '';
+        const rows = targets.map(item => {
+            const name = review.names.get(item.address) || terminalTitle(item);
+            const detail = item.program && name !== item.program ? name + ' · ' + item.program : name;
+            return `<div class="close-target"><strong>${esc(detail)}</strong><small>${esc(source)}</small>
+                <span class="pane-address">${esc(item.address)}</span></div>`;
+        }).join('');
+        const impact = [];
+        if (!error) {
+            if (!preview) impact.push(ui.checkingClose);
+            else {
+                impact.push(ui.closeImpact);
+                if (preview.dependent) impact.push(ui.closeDependents);
+                if (preview.last) impact.push(ui.closeLastTab);
+                if (preview.mixed) impact.push(ui.closeMixed);
+            }
+        }
+        const confirm = targets.length > 1 ? formatText(ui.endTerminals, {count: targets.length}) : ui.endTerminal;
+        const buttonText = busy ? ui.endingTerminals : confirm;
+        const body = `<div class="close-terminal-body">${options}${rows}
+            ${impact.map(text => `<p class="close-impact">${esc(text)}</p>`).join('')}
+            ${error ? `<p class="close-error" role="alert">${esc(error)}</p>` : ''}
+            <div class="close-actions"><button ${action('dismiss')} class="text-button" ${busy ? 'disabled' : ''}>
+            ${esc(error ? ui.done : ui.cancel)}</button>
+            ${error ? '' : `<button ${action('confirmClose')} class="primary destructive"
+                ${busy || !preview ? 'disabled' : ''}>${esc(buttonText)}</button>`}</div></div>`;
+        return {title, body};
     }
 
     function openPanes(host) {
@@ -373,6 +410,12 @@ function createViews(model, terminals) {
         return items.sort((a, b) => a.rank - b.rank);
     }
 
+    function hostSource(host) {
+        const label = hostTitle(host);
+        const sameName = model.hosts.some(item => item.id !== host.id && hostTitle(item) === label);
+        return {label: sameName ? profileAddress(host) : label, sameName};
+    }
+
     function attentionPage(items) {
         if (!items.length) return empty('check', ui.nothingPending, ui.attentionHint);
         let lastLevel;
@@ -381,7 +424,8 @@ function createViews(model, terminals) {
             if (lastLevel !== level) sections.push(section(level === 2 ? ui.needsYou : ui.completed));
             lastLevel = level;
             const title = place ? workspaceTabTitle(place.tab) : terminalTitle(sessions[0].info);
-            const context = [hostTitle(host), place && workspaceTitle(place.group)].filter(Boolean).join(' · ');
+            const {label: source, sameName} = hostSource(host);
+            const context = [source, place && workspaceTitle(place.group)].filter(Boolean).join(' · ');
             const rows = sessions.map(({info}) => {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
                 const label = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
@@ -393,7 +437,7 @@ function createViews(model, terminals) {
             }).join('');
             sections.push(`<section class="attention-tab" data-color="${place?.group.color || 'slate'}">
                 <h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
-                <span class="cut">${esc(title)}</span><small class="cut">${esc(context)}</small></h3>${rows}</section>`);
+                <span class="cut">${esc(title)}</span><small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small></h3>${rows}</section>`);
         }
         return `<div class="attention-page">${sections.join('')}</div>`;
     }
@@ -432,7 +476,7 @@ function createViews(model, terminals) {
             body = empty('terminal', ui.noSessions, writable.length ? ui.emptyWorkspaceHint : '', add);
         }
         return `<div class="home-page"><nav class="home-actions" aria-label="${esc(ui.home)}">
-            ${nav('home', ui.myHosts)}${nav('workspacePage', ui.workspaces)}${nav('attention', ui.attention)}
+            ${nav('attention', ui.attention)}${nav('workspacePage', ui.workspaces)}${nav('home', ui.myHosts)}
             </nav>${body}</div>`;
     }
 
@@ -587,10 +631,12 @@ function createViews(model, terminals) {
             const host = model.host(tab.host);
             const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
             const title = place?.tab.names.get(tab.info.address) || terminalTitle(tab.info);
-            const subtitle = [hostTitle(host), place && workspaceTitle(place.group), place && workspaceTabTitle(place.tab),
-                tab.info.address].filter(Boolean).join(' · ');
+            const subtitle = [tab.info.address, hostSource(host).label, place && workspaceTitle(place.group),
+                place && workspaceTabTitle(place.tab)].filter(Boolean).join(' · ');
             const active = tab.id === model.selectedTab ? icon('check', 20) : '';
-            const close = closeButton(tab);
+            const label = formatText(ui.removeNamedTab, {name: subtitle});
+            const close = `<button ${action('removeLocal', tab.id)} class="text-button remove-local"
+                aria-label="${esc(label)}">${esc(ui.removeLocal)}</button>`;
             items.push(row('switch', tab.id, circle('terminal', 'blue'), title, subtitle, active, close));
         }
         return `<div class="open-tabs">${items.join('')}</div>`;
@@ -710,5 +756,5 @@ function createViews(model, terminals) {
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
         hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
-        workspaceTabList, renameTabForm, panes};
+        workspaceTabList, renameTabForm, panes, closeDialog};
 }

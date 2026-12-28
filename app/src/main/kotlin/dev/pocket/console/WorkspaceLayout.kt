@@ -12,6 +12,15 @@ internal class WorkspaceLayout(result: JSONObject) {
     private val spaces = mutableMapOf<String, JSONObject>()
     private val tabSpaces = mutableMapOf<String, String>()
     private val paneTabs = mutableMapOf<String, String>()
+    private val mixedTabs = mutableSetOf<String>()
+    private val paneLocations = mutableMapOf<String, Location>()
+
+    data class Location(
+        val space: String, val tab: String, val spaceName: String, val tabName: String,
+        val addresses: Set<String>, val mixed: Boolean, val last: Boolean
+    )
+
+    fun location(address: String) = paneLocations[address]
 
     init {
         val revision = result.opt("version")
@@ -33,6 +42,10 @@ internal class WorkspaceLayout(result: JSONObject) {
                 val panes = JSONArray()
                 collect(requireNotNull(tab.optJSONObject("root")), tabId, panes, 0)
                 tabs.put(json("id" to tabId, "name" to tab.title(), "panes" to panes))
+                val addresses = (0 until panes.length()).map { panes.getJSONObject(it).text("address") }.toSet()
+                val location = Location(spaceId, tabId, space.title(), tab.title(), addresses,
+                    tabId in mixedTabs, space.getJSONArray("tabs").length() == 1)
+                for (address in addresses) paneLocations[address] = location
             }
             display.put(json("id" to spaceId, "name" to space.title(), "tabs" to tabs))
         }
@@ -58,11 +71,13 @@ internal class WorkspaceLayout(result: JSONObject) {
         require(depth <= 64)
         if (node.text("type") == "block") {
             val content = requireNotNull(node.optJSONObject("content"))
+            if (!content.has("terminal") || content.has("mod")) mixedTabs.add(tabId)
             if (!content.has("terminal")) return // Mod pane, including its private props.
             val address = content.opt("terminal")
             require(address is String && address.isNotBlank() && paneTabs.put(address, tabId) == null)
             panes.put(json("address" to address, "name" to node.title()))
         } else {
+            if (node.text("type") !in setOf("row", "column")) mixedTabs.add(tabId)
             for (child in node.objects("children")) collect(child, tabId, panes, depth + 1)
         }
     }

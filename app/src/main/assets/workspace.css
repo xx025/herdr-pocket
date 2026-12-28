@@ -376,7 +376,7 @@
     .agent-pin::before, .workspace-toggle > .ico { transition: none; }
 }
 
-/* The tab and its local close action share the selection, not a hit target. */
+/* Keep the selected tab and its close button independently actionable. */
 .workspace-tab-item {
     position: relative;
     display: flex;
@@ -448,7 +448,7 @@
     top: 0;
     z-index: 2;
     display: grid;
-    grid-template-columns: 30fr 35fr 35fr;
+    grid-template-columns: 35fr 35fr 30fr;
     border-bottom: 1px solid var(--line);
     background: var(--bg);
 }
@@ -473,7 +473,7 @@
     border-radius: 3px 3px 0 0;
     background: currentColor;
 }
-.home-page button { scroll-margin-top: 50px; }
+.home-page > :not(.home-actions) button { scroll-margin-top: 50px; }
 .attention-bell {
     flex: none;
     width: 18px;
@@ -546,6 +546,10 @@
     line-height: 1.4;
 }
 .attention-heading small { grid-column: 2; font-weight: 400; color: var(--sub); }
+.attention-heading small.has-account {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .attention-tab .session-row { background: var(--bg); border-radius: 12px; padding-inline: 8px; }
 .attention-tab .session-row + .session-row { margin-top: 3px; }
 .attention-tab .pane-address {
@@ -566,7 +570,117 @@
     .home-hosts .status { gap: 4px; }
     .attention-tab { margin-inline: 8px; }
 }
+@media (max-width: 319px) {
+    .home-actions { grid-template-columns: 33fr 38fr 29fr; }
+    .home-actions > button { font-size: var(--caption); }
+    .attention-bell { display: none; }
+}
 @media (max-height: 450px) {
     .home-page .first-host { padding-top: 12px; }
     .home-page .empty { margin-block: 0; padding-block: 8px; }
+}
+
+.open-tabs .row-info small.cut {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.open-tabs .remove-local {
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 38%;
+    padding-inline: 12px;
+    font-size: var(--detail);
+    color: var(--primary);
+    overflow-wrap: anywhere;
+}
+
+.close-terminal-sheet .sheet-title {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.close-terminal-body { padding: 0 20px; }
+.close-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 12px;
+}
+.close-scope button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px;
+    border: 1px solid var(--muted);
+    font-size: var(--body);
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.close-scope button:first-child { border-radius: 24px 0 0 24px; }
+.close-scope button:last-child { margin-left: -1px; border-radius: 0 24px 24px 0; }
+.close-scope [aria-pressed="true"] {
+    position: relative;
+    z-index: 1;
+    border-color: var(--primary);
+    color: var(--selected-ink);
+    background: var(--selected);
+}
+.close-scope button:focus-visible { outline-offset: -4px; }
+.close-target + .close-target { margin-top: 6px; }
+.close-target {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(36%);
+    align-items: baseline;
+    gap: 4px 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--panel);
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+}
+.close-target strong { font-size: var(--item); }
+.close-target small {
+    grid-column: 1 / -1;
+    font-size: var(--detail);
+    color: var(--sub);
+}
+.close-target .pane-address {
+    grid-column: 2;
+    grid-row: 1;
+    font: 13px/1.4 monospace;
+    color: var(--sub);
+    text-align: end;
+}
+.close-impact { margin-top: 12px; }
+.close-error { margin-top: 8px; color: var(--red); }
+.close-error:empty { display: none; }
+.close-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+}
+.close-actions button {
+    flex-shrink: 1;
+    min-width: 64px;
+    min-height: 46px;
+    text-align: center;
+}
+.close-actions .destructive:active {
+    color: var(--bg);
+    background-color: var(--red);
+}
+@media (max-width: 359px) {
+    .close-terminal-sheet .sheet-title { padding-inline: 16px; }
+    .close-terminal-body { padding-inline: 16px; }
+    .close-target { padding: 10px 12px; }
+    .close-actions button { padding-inline: 12px; }
+}
+@media (max-height: 380px) {
+    .close-scope { margin-bottom: 8px; }
+    .close-target { padding-block: 7px; }
+    .close-impact, .close-actions { margin-top: 8px; }
 }

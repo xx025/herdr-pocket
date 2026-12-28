@@ -43,12 +43,16 @@ internal class CoreClient(
     private val eventLine = ByteArrayOutputStream()
     private var updates = 0
     private var methods = emptySet<String>()
-    private var latestList = 0
+    @Volatile private var latestList = 0
     private val workspaces = WorkspaceClient(notify) { method, params, handler ->
+        request(method, params, handler = handler)
+    }
+    private val closing = TerminalCloseClient(notify) { method, params, handler ->
         request(method, params, handler = handler)
     }
 
     val canPin get() = "terminal.label" in methods
+    val canClose get() = workspaces.readable && "terminal.kill" in methods && "terminal.list" in methods
 
     fun handshake(): String {
         val hello = json(
@@ -102,6 +106,12 @@ internal class CoreClient(
     fun renameWorkspace(data: JSONObject) = workspaces.rename(data)
 
     fun renameTab(data: JSONObject) = workspaces.renameTab(data)
+
+    fun prepareClose(data: JSONObject) = closing.prepare(data, canClose)
+
+    fun confirmClose(data: JSONObject) = closing.confirm(data)
+
+    fun cancelClose(data: JSONObject) = closing.cancel(data.text("request"))
 
     fun pin(address: String, pinned: Boolean) {
         require(canPin && address.isNotEmpty())
@@ -188,8 +198,23 @@ internal class CoreClient(
 
     fun requestExpired(now: Long = System.nanoTime()): Boolean {
         for ((id, call) in calls) {
-            if (now - call.started <= 45_000_000_000L) continue
-            val handler = call.handler ?: return true
+            val age = now - call.started
+            if (age <= 45_000_000_000L) continue
+            // Resume triggers a list refresh even when the radio is still recovering.
+            // Allow the SSH keepalive window and discard requests superseded by a newer list.
+            if (call.method == "terminal.list" && call.handler == null) {
+                if (id < latestList) {
+                    calls.remove(id, call)
+                    continue
+                }
+                if (age <= 120_000_000_000L) continue
+            }
+            val handler = call.handler
+            if (handler == null) {
+                // The reader may have claimed this reply while the timeout scan was in progress.
+                if (calls.remove(id, call)) return true
+                continue
+            }
             if (call.method == "terminal.run") {
                 // A command can be running before the reply. Retain the original ID
                 // and look for its unique label in a refreshed terminal list.
@@ -335,6 +360,7 @@ internal class CoreClient(
                     refresh = true
                 }
                 "doc" -> if (workspaces.readable && params.optJSONObject("data")?.text("name") == WorkspaceLayout.NAME) {
+                    closing.layoutChanged()
                     layout = true
                 }
                 else -> refresh = true

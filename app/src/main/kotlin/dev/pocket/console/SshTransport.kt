@@ -1,5 +1,6 @@
 package dev.pocket.console
 
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
@@ -11,6 +12,7 @@ import com.jcraft.jsch.SocketFactory
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CancellationException
@@ -18,6 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** One SSH login per profile. Herdr multiplexes all terminal streams on a single exec channel. */
 internal class SshTransport(private val host: Host, auth: SshAuth, private val connected: () -> Unit) : Closeable, SocketFactory {
+    companion object {
+        const val KEEP_ALIVE_MS = 20_000
+    }
+
     private val closed = AtomicBoolean()
     private val socket = Socket()
     private val jsch = JSch()
@@ -31,6 +37,9 @@ internal class SshTransport(private val host: Host, auth: SshAuth, private val c
         setConfig("host_certificate_to_key_fallback", "no")
         setUserInfo(auth)
         setDaemonThread(true)
+        // JSch applies this read timeout after authentication, before it starts its reader.
+        serverAliveInterval = KEEP_ALIVE_MS
+        serverAliveCountMax = 5
     }
 
     @Volatile private var channel: ChannelExec? = null
@@ -45,8 +54,6 @@ internal class SshTransport(private val host: Host, auth: SshAuth, private val c
             if (closed.get()) throw CancellationException()
             // Never preset a password. The interactive callback must see each server prompt.
             session.connect(180_000)
-            session.serverAliveInterval = 20_000
-            session.serverAliveCountMax = 3
         } finally {
             privateKey?.fill(0)
             jsch.removeAllIdentity()
@@ -66,21 +73,32 @@ internal class SshTransport(private val host: Host, auth: SshAuth, private val c
 
     override fun createSocket(address: String, port: Int): Socket {
         socket.connect(InetSocketAddress(address, port), 15_000)
+        socket.keepAlive = true
         connected()
         return socket
+    }
+
+    // A global keepalive request is only valid after authentication. IGNORE needs no reply.
+    fun keepLoginAlive() {
+        if (!closed.get()) session.sendIgnore()
     }
 
     // Poll the socket while JSch is blocked on the login dialog. Never consume SSH bytes.
     fun disconnected(): Boolean {
         if (socket.isClosed) return true
+        // On Android 9 fromSocket shares the SSH descriptor. Closing the wrapper closes SSH.
+        if (Build.VERSION.SDK_INT < 29) return false
         return try {
-            ParcelFileDescriptor.fromSocket(socket).use { descriptor ->
+            val copy = ParcelFileDescriptor.fromSocket(socket) ?: return socket.isClosed
+            copy.use { descriptor ->
                 val poll = StructPollfd().apply { fd = descriptor.fileDescriptor }
                 Os.poll(arrayOf(poll), 0)
                 poll.revents.toInt() and (OsConstants.POLLERR or OsConstants.POLLHUP) != 0
             }
         } catch (_: ErrnoException) {
             false
+        } catch (_: UncheckedIOException) {
+            socket.isClosed
         } catch (_: IOException) {
             false
         }

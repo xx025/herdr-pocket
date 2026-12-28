@@ -39,8 +39,9 @@
             return connections.get(id);
         }
     };
-    const roots = {home: {kind: 'home'}, workspacePage: {kind: 'workspacePage'}, attention: {kind: 'attention'}};
+    const roots = {attention: {kind: 'attention'}, workspacePage: {kind: 'workspacePage'}, home: {kind: 'home'}};
     let page = roots.home;
+    let selectedRoot = null;
     let foreground = true;
     let order = 0;
     const history = [];
@@ -206,6 +207,9 @@
 
     function dismiss(animate = true) {
         if (!modal) return;
+        if (modal.kind === 'closeTerminal' && modal.request && !modal.busy) {
+            post('cancelClose', {id: modal.id, request: modal.request});
+        }
         modal = null;
         const panel = layer.firstElementChild;
         function clear() {
@@ -234,7 +238,7 @@
         const menu = kind === 'menu';
         layer.classList.toggle('menu-open', menu);
         layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${esc(title)}"
-            class="${menu ? 'menu' : 'sheet'}${kind === 'renameTab' ? ' rename-tab-sheet' : ''}">
+            class="${menu ? 'menu' : 'sheet'}${kind === 'renameTab' ? ' rename-tab-sheet' : ''}${kind === 'closeTerminal' ? ' close-terminal-sheet' : ''}">
             ${menu ? '' : `<h2 class="sheet-title">${esc(title)}</h2>`}${body}</section>`;
         bar.setAttribute('inert', '');
         content.setAttribute('inert', '');
@@ -391,8 +395,15 @@
         transition(target.direction || 1);
     }
 
-    function home(kind = 'home') {
+    function startPage() {
+        if (selectedRoot) return selectedRoot;
+        if (attentionTabs(model).length) return roots.attention;
+        return model.hosts.some(host => model.connection(host.id).phase === 'online') ? roots.workspacePage : roots.home;
+    }
+
+    function home(kind = startPage().kind) {
         if (roots[page.kind]) page.scroll = content.scrollTop;
+        selectedRoot = roots[kind];
         if (page === roots[kind]) return;
         const reverse = Object.keys(roots).indexOf(kind) < Object.keys(roots).indexOf(page.kind);
         dismiss(false);
@@ -411,10 +422,17 @@
         }
         if (page.kind === 'terminal' && terminal.hideExtra()) return true;
         if (!history.length && page.kind === 'home') return false;
-        if (roots[page.kind]) page.scroll = content.scrollTop;
+        if (roots[page.kind]) {
+            page.scroll = content.scrollTop;
+            selectedRoot = roots.home;
+        }
         do {
             page = history.pop() || roots.home;
         } while (!valid(page));
+        if (page === roots.home) {
+            page = startPage();
+            if (page !== roots.home) selectedRoot = page;
+        }
         model.selectedTab = page.tab || '';
         render(true);
         transition(-1);
@@ -546,7 +564,8 @@
         const state = model.connection(tab.host);
         const siblings = Array.from(tabs.values()).filter(item =>
             item.host === tab.host && item.place?.space === tab.place.space &&
-            item.state === 'live' && state.workspace?.location.has(item.info.address));
+            item.state === 'live' && state.workspace?.location.has(item.info.address) &&
+            !state.closing?.addresses.has(item.info.address));
         siblings.sort((a, b) => b.visited - a.visited);
         return siblings.find(item => item.place.key === tab.place.key) || siblings[0];
     }
@@ -554,6 +573,7 @@
     function closeTab(tab, manual) {
         if (!tab) return;
         const current = page.tab === tab.id;
+        if (modal?.kind === 'closeTerminal' && modal.tab === tab && !modal.busy) dismiss(false);
         releaseTab(tab, manual);
         if (current) {
             dismiss(false);
@@ -568,6 +588,86 @@
             refreshView();
         }
         if (manual || current) toast(formatText(manual ? ui.closedHere : ui.remoteEnded, {address: tab.info.address}));
+    }
+
+    function renderClose(review) {
+        const {title, body} = views.closeDialog(review);
+        if (modal !== review) {
+            sheet('closeTerminal', title, body, review.id);
+            modal = review;
+        } else {
+            const panel = layer.querySelector('.close-terminal-sheet');
+            panel.setAttribute('aria-label', title);
+            panel.querySelector('.sheet-title').textContent = title;
+            panel.querySelector('.close-terminal-body').outerHTML = body;
+        }
+        if (!review.busy) layer.querySelector('[data-act="dismiss"]').focus({preventScroll: true});
+    }
+
+    function openCloseDialog(tab, scope = 'pane') {
+        if (!tab || tabs.get(tab.id) !== tab) return toast(ui.sessionChanged);
+        const id = tab.host;
+        const state = model.connection(id);
+        if (state.closing) return toast(ui.closeBusy);
+        const {address, createdMs} = tab.info;
+        const place = state.workspace?.location.get(address);
+        // A child agent can appear under a tab without owning a desktop pane.
+        const space = state.spaces.find(item => item.id === place?.group.id);
+        const layout = space?.tabs.find(item => item.id === place.tab.id && item.panes.some(pane => pane.address === address));
+        const split = layout && layout.panes.filter(pane =>
+            state.terminals.some(info => info.address === pane.address)).length > 1;
+        if (scope === 'tab' && !split) return toast(ui.closeChanged);
+        const source = [profileAddress(model.host(id)), place && workspaceTitle(place.group),
+            place && workspaceTabTitle(place.tab)].filter(Boolean).join(' · ');
+        const review = {kind: 'closeTerminal', id, tab, generation: tab.generation, scope, split, source,
+            names: place?.tab.names || new Map(), address, createdMs, request: String(++requestId)};
+        if (state.phase !== 'online') review.error = ui.reconnectHost;
+        else if (!state.canClose || state.layoutError) review.error = ui.closeUnavailable;
+        else if (!createdMs || !state.terminals.some(item => item.address === address && item.createdMs === createdMs)) {
+            review.error = ui.closeChanged;
+        }
+        if (modal?.kind === 'closeTerminal') dismiss(false);
+        tabs.get(page.tab)?.term.blur();
+        renderClose(review);
+        if (!review.error) post('prepareClose', {id, request: review.request, address, createdMs, scope,
+            space: layout ? space.id : '', tabId: layout?.id || ''});
+    }
+
+    function confirmClose() {
+        const review = modal;
+        if (review?.kind !== 'closeTerminal' || !review.preview || review.busy || review.error) return;
+        const {id, tab, request, scope, preview} = review;
+        const state = model.connection(id);
+        if (state.phase !== 'online' || state.closing || tabs.get(tab.id) !== tab ||
+            tab.generation !== review.generation || tab.info.createdMs !== review.createdMs ||
+            preview.scope !== scope || !preview.targets.every(target => state.terminals.some(info =>
+                info.address === target.address && info.createdMs === target.createdMs))) {
+            review.error = ui.closeChanged;
+            return renderClose(review);
+        }
+        review.busy = true;
+        state.closing = {request, addresses: new Set(preview.targets.map(item => item.address))};
+        renderClose(review);
+        post('confirmClose', {id, request, token: preview.token, scope});
+    }
+
+    function closeResult(id, state, event) {
+        const running = state.closing?.request === event.request;
+        const showing = modal?.kind === 'closeTerminal' && modal.id === id && modal.request === event.request;
+        if (!running && !showing) return;
+        const ended = event.ended || [];
+        if (running) {
+            for (const address of ended) terminalGone(id, state, address);
+            state.closing = null;
+        }
+        const message = event.reason && (ui[event.reason] || ui.closeFailed);
+        const error = message && ended.length ? formatText(ui.closePartial, {addresses: ended.join(', '), message}) : message;
+        if (showing && modal?.request === event.request) {
+            if (!error) return dismiss();
+            Object.assign(modal, {busy: false, request: '', error});
+            return renderClose(modal);
+        }
+        if (error) toast(error);
     }
 
     function terminalGone(id, state, address) {
@@ -815,6 +915,7 @@
                 button.textContent = ui.retryingLoad;
                 return post('init');
             case 'back': return back();
+            case 'startPage': return home();
             case 'home':
             case 'workspacePage':
             case 'attention': return home(act);
@@ -931,7 +1032,12 @@
                 return openTerminal(id, info);
             }
             case 'switch': return switchTab(id);
-            case 'closeTab': return closeTab(tabs.get(id), true);
+            case 'closeTab': return openCloseDialog(tabs.get(id));
+            case 'closeScope':
+                if (modal?.kind === 'closeTerminal' && !modal.busy && id !== modal.scope) openCloseDialog(modal.tab, id);
+                return;
+            case 'confirmClose': return confirmClose();
+            case 'removeLocal': return closeTab(tabs.get(id), true);
             case 'closeAll': return confirmAction(ui.closeAllTabs, ui.closeAllHint, ui.closeAll, () => {
                 for (const tab of tabs.values()) releaseTab(tab, true);
                 refreshView();
@@ -966,7 +1072,11 @@
         }
     }
 
-    // Dragging a title or a close button must not activate its neighbour on release.
+    // A list refresh or a closed pane can replace the control under a finger.
+    const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
+    const tabActions = closeActions + ', [data-act="workspaceTab"], [data-act="terminal"], ' +
+        '[data-act="switch"], .close-terminal-sheet [data-act]';
+    let pressedAction = null;
     let tabPress;
     let suppressTap = false;
     let lastClose = -Infinity;
@@ -985,7 +1095,7 @@
             return cancelTabPress();
         }
         suppressTap = false;
-        const button = event.target.closest('.workspace-tab-button, .tab-close');
+        const button = event.target.closest(tabActions);
         if (!button || (modal && !layer.contains(button))) return;
         const {clientX, clientY} = event.touches[0];
         // A remote exit can detach the pressed element. Its touchend still
@@ -1036,12 +1146,17 @@
     });
 
     document.addEventListener('pointerdown', event => {
+        if (event.isPrimary) pressedAction = event.target.closest(tabActions);
         if (event.pointerType !== 'touch') suppressTap = false;
     }, true);
     document.addEventListener('click', event => {
-        // A release after dragging or holding can synthesize a click on the new dialog.
-        const close = event.target.closest('[data-act="closeTab"]');
-        if (event.detail && (suppressTap || (close && event.timeStamp - lastClose < 380))) {
+        // Chrome can retarget the synthetic click after touchend. Keyboard
+        // and accessibility activations have no matching pointer press.
+        const action = event.target.closest(tabActions);
+        const redirected = action !== pressedAction;
+        if (event.detail) pressedAction = null;
+        const close = action?.matches(closeActions);
+        if (event.detail && (redirected || suppressTap || (close && event.timeStamp - lastClose < 380))) {
             event.preventDefault();
             event.stopPropagation();
         } else if (close) {
@@ -1221,7 +1336,8 @@
                 break;
             case 'connected':
                 state.finished.clear();
-                Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '', canPin: event.canPin});
+                Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
+                    canPin: event.canPin, canClose: event.canClose});
                 post('init');
                 break;
             case 'layout':
@@ -1238,6 +1354,13 @@
             case 'workspaceSaved':
                 if (pending) dismiss();
                 return;
+            case 'closePreview':
+                if (pending && modal.kind === 'closeTerminal' && !modal.busy && event.scope === modal.scope) {
+                    modal.preview = event;
+                    renderClose(modal);
+                }
+                return;
+            case 'closeResult': return closeResult(id, state, event);
             case 'createUnknown':
                 if (pending) {
                     sheet('checkCreation', ui.checkSessions, views.callout(ui.creationUnknown) +
@@ -1274,6 +1397,11 @@
                     }
                 }
                 state.resume = '';
+                // Resolve the default once. A live update must never redirect a chosen page.
+                if (!selectedRoot && page === roots.home && !modal && state.phase === 'online') {
+                    selectedRoot = startPage();
+                    page = selectedRoot;
+                }
                 break;
             }
             case 'created': {
@@ -1328,9 +1456,10 @@
                 toast(event.message || ui[event.reason] || ui.tryAgain);
                 break;
             case 'disconnected':
+                if (state.closing) toast(ui.closeUnknown);
                 Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
                     terminals: [], loading: false, resume: '', spaces: [], workspace: null, writable: false,
-                    canPin: false, layoutError: false});
+                    canPin: false, canClose: false, closing: null, layoutError: false});
                 state.pinning.clear();
                 for (const item of tabs.values()) {
                     if (item.host === id) {
@@ -1338,7 +1467,7 @@
                         terminal.end(item, event.reason || 'disconnected');
                     }
                 }
-                if (modal?.id === id && ['create', 'workspace', 'panes', 'workspaceTabs', 'renameTab'].includes(modal.kind)) {
+                if (modal?.id === id && ['create', 'workspace', 'panes', 'workspaceTabs', 'renameTab', 'closeTerminal'].includes(modal.kind)) {
                     if (modal.kind === 'renameTab') toast(ui.reconnectHost);
                     dismiss(false);
                 }

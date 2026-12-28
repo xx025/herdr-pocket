@@ -29,6 +29,57 @@ class CoreClientTest {
 
     private fun subscription() = reply(2, """{"channel":7,"terminals":[]}""")
 
+    @Test fun resumeRefreshCanRecoverWithoutResendingOrDroppingTheConnection() {
+        val core = client(reply(2, """{"terminals":[]}"""))
+        core.refresh()
+        val written = sent.size()
+        assertFalse(core.requestExpired(System.nanoTime() + 90_000_000_000L))
+        core.readFrame()
+        assertEquals("list", events.single().text("type"))
+        assertFalse(core.requestExpired(System.nanoTime() + 130_000_000_000L))
+        assertEquals(written, sent.size())
+    }
+
+    @Test fun newerListSupersedesAnUnansweredRefresh() {
+        val core = client(reply(3, """{"terminals":[]}"""))
+        core.refresh()
+        core.refresh()
+        core.readFrame()
+        assertFalse(core.requestExpired(System.nanoTime() + 130_000_000_000L))
+        assertEquals("list", events.single().text("type"))
+    }
+
+    @Test fun refreshCannotSilentlyDiscardAConcurrentCloseReview() {
+        val hello = """{"id":1,"result":{"generation":1,"framed":true,"methods":["terminal.list","terminal.kill","doc.get"]}}"""
+        val document = """{"version":0,"value":null}"""
+        val core = client((hello + "\n").toByteArray() + reply(2, document) +
+            reply(4, """{"terminals":[]}""") + reply(3, """{"terminals":[]}"""))
+        core.handshake()
+        core.prepareClose(json("request" to "review", "address" to "t1", "scope" to "pane"))
+        core.readFrame()
+        core.refresh()
+        core.readFrame()
+        assertFalse(core.requestExpired(System.nanoTime() + 60_000_000_000L))
+        core.readFrame()
+        val result = events.single { it.text("type") == "closeResult" }
+        assertEquals("review", result.text("request"))
+        assertEquals("closeUnavailable", result.text("reason"))
+        assertFalse(sent.toString("UTF-8").contains("terminal.kill"))
+    }
+
+    @Test fun refreshGraceIsBoundedAndDoesNotDelaySubscriptionOrAttachTimeouts() {
+        val now = System.nanoTime()
+        val core = client(byteArrayOf())
+        core.refresh()
+        assertTrue(core.requestExpired(now + 130_000_000_000L))
+        val subscription = client(byteArrayOf())
+        subscription.subscribe()
+        assertTrue(subscription.requestExpired(now + 60_000_000_000L))
+        val attach = client(byteArrayOf())
+        attach.attach("tab", "t1", 80, 24)
+        assertTrue(attach.requestExpired(now + 60_000_000_000L))
+    }
+
     @Test fun helloAcceptsBannerAndNegotiatesFramedProtocol() {
         val greeting = """{"id":1,"result":{"generation":1,"framed":true,"version":"0.1.23"}}"""
         val core = client("Welcome\n{banner}\n$greeting\n".toByteArray() + subscription())
