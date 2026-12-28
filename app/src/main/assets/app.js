@@ -1075,6 +1075,7 @@
     // A list refresh or a closed pane can replace the control under a finger.
     const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="workspaceTab"], [data-act="terminal"], ' +
+        '.workspace-body [data-act="renameTab"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act]';
     let pressedAction = null;
     let tabPress;

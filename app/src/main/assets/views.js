@@ -11,9 +11,9 @@ function icon(name, size = 24) {
     return `<span class="ico" aria-hidden="true" style="--size:${size}px">${name}</span>`;
 }
 
-function profileAddress(value) {
+function profileAddress(value, includePort = true) {
     const host = value.address.includes(':') ? '[' + value.address + ']' : value.address;
-    return (value.user ? value.user + '@' : '') + host + (value.port === 22 ? '' : ':' + value.port);
+    return (value.user ? value.user + '@' : '') + host + (includePort && value.port !== 22 ? ':' + value.port : '');
 }
 
 function hostTitle(host) {
@@ -142,13 +142,18 @@ function createViews(model, terminals) {
         }
     }
 
-    function status(value) {
+    function statusLabel(value) {
         const labels = new Map([
             ['online', ui.connected], ['offline', ui.offline], ['connecting', ui.connecting],
             ['done', ui.completed], ['working', ui.working], ['blocked', ui.blocked],
             ['error', ui.failed], ['idle', ui.idle]
         ]);
-        return labels.has(value) ? `<span class="status ${value}">${labels.get(value)}</span>` : '';
+        return labels.get(value);
+    }
+
+    function status(value) {
+        const label = statusLabel(value);
+        return label ? `<span class="status ${value}">${esc(label)}</span>` : '';
     }
 
     function row(actionName, id, graphic, title, subtitle, trailing = '', tools = '', address = '') {
@@ -164,25 +169,48 @@ function createViews(model, terminals) {
             status(state.phase), iconButton('hostMenu', 'more_vert', formatText(ui.optionsForHost, {name: hostTitle(host)}), host.id));
     }
 
-    function terminalRow(host, info, context = '') {
+    function workspaceSubtitle(address, details) {
+        const split = address.lastIndexOf('/');
+        const path = split < 0 ? '' : address.slice(0, split);
+        const tail = [path, ...details].filter(Boolean).join(' · ');
+        return `<span class="session-address">${esc(address.slice(split + 1))}</span>` +
+            (tail ? `<span class="cut"> · ${esc(tail)}</span>` : '');
+    }
+
+    function terminalRow(host, info, {context = '', tab, edit = ''} = {}) {
         const state = model.connection(host.id);
         const place = state.workspace?.location.get(info.address);
         const space = place?.group.id || '';
-        const title = place?.tab.names.get(info.address) || terminalTitle(info);
+        const pane = place?.tab.names.get(info.address) || terminalTitle(info);
+        const single = tab?.sessions.length === 1;
+        const title = single ? workspaceTabTitle(tab) : pane;
         const detail = info.message || info.where || info.cwd || info.program || info.address;
-        const description = [context, detail, info.address !== title ? info.address : '']
-            .filter((piece, i, parts) => piece && parts.indexOf(piece) === i).join(' · ');
+        const phase = visibleStatus(state, info);
+        let description;
+        let label = '';
+        if (tab) {
+            const details = [...new Set([pane, detail])].filter(item => item !== title && item !== info.address);
+            description = workspaceSubtitle(info.address, details);
+            if (info.address.includes('/')) {
+                const name = [title, info.address, ...details, statusLabel(phase)].filter(Boolean).join(' · ');
+                label = ` aria-label="${esc(name)}"`;
+            }
+        } else {
+            const parts = [context, detail, info.address !== title ? info.address : ''];
+            description = esc([...new Set(parts.filter(Boolean))].join(' · '));
+        }
         const attrs = `data-space="${esc(space)}" data-address="${esc(info.address)}"`;
-        const pinLabel = formatText(info.pinned ? ui.unpinAgent : ui.pinAgent, {name: title});
+        const pinLabel = formatText(info.pinned ? ui.unpinAgent : ui.pinAgent, {name: pane});
         const pin = state.canPin && (info.status || info.pinned) ?
             `<button ${action('toggleAgentPin', host.id)} ${attrs} class="icon-button agent-pin"
                 aria-pressed="${!!info.pinned}" aria-label="${esc(pinLabel)}"
                 ${state.pinning.has(info.address) ? 'disabled' : ''}></button>` : '';
-        return `<div class="row session-row">
-            <button ${action('terminal', host.id)} ${attrs} class="row-main">
+        const rowAttrs = single ? `class="row session-row single-tab" data-tab="${esc(tab.id)}"` : 'class="row session-row"';
+        return `<div ${rowAttrs}>
+            <button ${action('terminal', host.id)} ${attrs} class="row-main"${label}>
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                <small class="cut">${esc(description)}</small></span>${status(visibleStatus(state, info))}
-            </button>${pin}</div>`;
+                <small class="cut">${description}</small></span>${status(phase)}
+            </button>${pin}${single ? edit : ''}</div>`;
     }
 
     function tabAction(name, group, tab) {
@@ -302,8 +330,10 @@ function createViews(model, terminals) {
             const title = workspaceTabTitle(tab);
             const edit = tab.writable ? `<button ${tabAction('renameTab', group, tab)} class="icon-button"
                 aria-label="${esc(formatText(ui.renameNamedTab, {name: title}))}">${icon('edit', 17)}</button>` : '';
-            body.push(`<h3 class="workspace-tab" data-tab="${esc(tab.id)}"><span class="cut">${esc(title)}</span>${edit}</h3>`);
-            for (const info of tab.sessions) body.push(terminalRow(group.host, info));
+            if (tab.sessions.length > 1) {
+                body.push(`<h3 class="workspace-tab" data-tab="${esc(tab.id)}"><span class="cut">${esc(title)}</span>${edit}</h3>`);
+            }
+            for (const info of tab.sessions) body.push(terminalRow(group.host, info, {tab, edit}));
         }
         return `<section class="workspace-group" data-color="${group.color}" data-id="${esc(id)}" data-space="${esc(group.id)}">
             <div class="workspace-heading">
@@ -342,7 +372,8 @@ function createViews(model, terminals) {
         const pinned = items.filter(({info}) => info.pinned);
         const other = items.filter(({host, info}) => !info.pinned &&
             !model.connection(host.id).workspace?.location.has(info.address));
-        const rows = list => list.map(({host, info}) => terminalRow(host, info, page.id ? '' : hostTitle(host))).join('');
+        const rows = list => list.map(({host, info}) =>
+            terminalRow(host, info, {context: page.id ? '' : hostTitle(host)})).join('');
         let html = '';
         if (groups.length || add) html += `<div class="workspace-bar">${picker}${add}</div>`;
         if (hosts.some(host => model.connection(host.id).layoutError)) {
@@ -526,7 +557,8 @@ function createViews(model, terminals) {
             matches(hostTitle(host), terminalTitle(info), info.address, info.message, info.cwd, info.program, info.where));
         const candidate = parseDestination(query);
         let results = '';
-        if (items.length) results += section(ui.sessions) + items.map(({host, info}) => terminalRow(host, info, hostTitle(host))).join('');
+        if (items.length) results += section(ui.sessions) +
+            items.map(({host, info}) => terminalRow(host, info, {context: hostTitle(host)})).join('');
         if (hosts.length) results += section(ui.hosts) + hosts.map(hostRow).join('');
         if (candidate && !hosts.some(h => profileAddress(h).toLowerCase() === profileAddress(candidate).toLowerCase())) {
             results += row('useQuery', '', circle('add', 'blue'), profileAddress(candidate), ui.addSshHost);
@@ -625,13 +657,21 @@ function createViews(model, terminals) {
             <div class="form-actions">${button('paste', ui.pasteOnly)}${button('submitText', ui.pasteEnter, '', 'primary')}</div></div>`;
     }
 
+    function localTabSource(host) {
+        const source = hostSource(host);
+        const differentPort = source.sameName && model.hosts.some(other =>
+            hostTitle(other) === hostTitle(host) && other.user === host.user &&
+            other.address === host.address && other.port !== host.port);
+        return differentPort ? `:${host.port} · ${profileAddress(host, false)}` : source.label;
+    }
+
     function tabPage() {
         const items = [setting('switch', 'home', ui.home)];
         for (const tab of tabs.values()) {
             const host = model.host(tab.host);
             const place = model.connection(tab.host).workspace?.location.get(tab.info.address);
             const title = place?.tab.names.get(tab.info.address) || terminalTitle(tab.info);
-            const subtitle = [tab.info.address, hostSource(host).label, place && workspaceTitle(place.group),
+            const subtitle = [tab.info.address, localTabSource(host), place && workspaceTitle(place.group),
                 place && workspaceTabTitle(place.tab)].filter(Boolean).join(' · ');
             const active = tab.id === model.selectedTab ? icon('check', 20) : '';
             const label = formatText(ui.removeNamedTab, {name: subtitle});
