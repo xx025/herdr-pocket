@@ -533,21 +533,33 @@
         syncBars();
     }
 
-    // Only the strip scrolls. Its last item can reach the leading edge,
-    // but a drag can never move the entire list out of view.
-    function allowLeadingTab(strip) {
-        const last = strip.lastElementChild;
-        if (!last || !last.previousElementSibling) return;
-        last.style.marginRight = 'calc(100% - ' + last.getBoundingClientRect().width + 'px)';
+    function centerOffset(strip, item) {
+        const bounds = strip.getBoundingClientRect();
+        const rect = item.getBoundingClientRect();
+        return rect.left + rect.width / 2 - bounds.left - bounds.width / 2;
     }
 
-    function alignTappedTab(id) {
+    // The two scroll limits coincide with the first and last tab centers.
+    function allowCenteredTabs(strip) {
+        const first = strip.firstElementChild;
+        const last = strip.lastElementChild;
+        if (!first) return;
+        const left = first.getBoundingClientRect().width / 2;
+        const right = last.getBoundingClientRect().width / 2;
+        first.style.marginLeft = 'calc(50% - ' + left + 'px)';
+        last.style.marginRight = 'calc(50% - ' + right + 'px)';
+    }
+
+    function centerTappedTab(id, offset) {
         const strip = bar.querySelector('.workspace-tabs');
         const item = strip?.querySelector('.workspace-tab-item.is-current');
         if (!item || item.dataset.tab !== id) return;
-        allowLeadingTab(strip);
-        const delta = item.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-        strip.scrollTo({left: strip.scrollLeft + delta, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
+        allowCenteredTabs(strip);
+        const target = strip.scrollLeft + centerOffset(strip, item);
+        // Selection can change the preceding label width and add a pane number.
+        // Start the native scroll at the previous on-screen center of the tap.
+        if (!reducedMotion.matches) strip.scrollLeft = target - offset;
+        strip.scrollTo({left: target, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
         updateStripFade(strip);
     }
 
@@ -569,9 +581,7 @@
     function updateStripFade(strip = bar.querySelector('.workspace-tabs')) {
         if (!strip) return;
         const bounds = strip.getBoundingClientRect();
-        const current = strip.querySelector('.is-current');
-        const aligned = current && Math.abs(current.getBoundingClientRect().left - bounds.left) <= 1;
-        strip.classList.toggle('has-left-fade', strip.scrollLeft > 1 && !aligned);
+        strip.classList.toggle('has-left-fade', strip.firstElementChild?.getBoundingClientRect().left < bounds.left - 1);
         strip.classList.toggle('has-right-fade', strip.lastElementChild?.getBoundingClientRect().right > bounds.right + 1);
     }
 
@@ -602,8 +612,9 @@
             return;
         }
         const position = sameGroup ? strip.scrollLeft : 0;
-        const leading = sameGroup && strip.lastElementChild?.style.marginRight;
-        const atEnd = !leading && position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
+        const gutters = sameGroup && strip.firstElementChild?.style.marginLeft;
+        const centered = gutters && sameTab && Math.abs(centerOffset(strip, selected)) <= 1;
+        const atEnd = !gutters && position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
         // If a label before the visible range changes width, keep the first visible tab in place.
         const anchor = sameTab && position > 0 && Array.from(strip.children)
             .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
@@ -613,14 +624,15 @@
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
         if (!next) return;
-        if (leading) allowLeadingTab(next);
+        if (gutters) allowCenteredTabs(next);
         const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
         if (sameGroup && focused) find(focused)?.querySelector('.workspace-tab-button')?.focus({preventScroll: true});
         const item = anchor ? find(anchor.dataset.tab) : null;
-        if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
+        if (centered) next.scrollLeft += centerOffset(next, next.querySelector('.is-current'));
+        else if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
         else next.scrollLeft = position;
-        if (!samePane && !(leading && sameTab && (position === 0 || item?.classList.contains('is-current')))) revealTab(!!sameGroup);
+        if (!samePane && !centered) revealTab(!!sameGroup);
         updateStripFade(next);
     }
     let layoutWidth = window.innerWidth;
@@ -632,10 +644,10 @@
             tabs.get(page.tab)?.touch?.cancelPaneSwipe();
             sliding?.clear();
             const strip = bar.querySelector('.workspace-tabs');
-            if (strip?.lastElementChild?.style.marginRight) {
-                allowLeadingTab(strip);
+            if (strip?.firstElementChild?.style.marginLeft) {
+                allowCenteredTabs(strip);
                 const current = strip.querySelector('.is-current');
-                if (current) strip.scrollLeft += current.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+                if (current) strip.scrollLeft += centerOffset(strip, current);
             } else revealTab();
         }
         updateStripFade();
@@ -1963,10 +1975,13 @@
             case 'renameTab': return renameTabDialog(button);
             case 'terminalDetails': return showTerminalDetails(id);
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
-            case 'workspaceTab':
+            case 'workspaceTab': {
+                const strip = button.closest('.workspace-tabs');
+                const offset = strip && centerOffset(strip, button);
                 chooseTab(id, space, button.dataset.tab);
-                if (button.classList.contains('workspace-tab-button')) alignTappedTab(button.dataset.tab);
+                if (strip) centerTappedTab(button.dataset.tab, offset);
                 return;
+            }
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
             case 'noticeTab':
                 if (page.kind === 'attention' && content.contains(button)) switchNotices(id);
