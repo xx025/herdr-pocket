@@ -177,15 +177,16 @@
     let noticeUndo;
     let undoTimer;
 
-    function clearNoticeUndo() {
+    function clearNoticeUndo(restoring = false) {
         if (!noticeUndo) return;
         clearTimeout(undoTimer);
         noticeUndo = null;
         const focused = undoBar.contains(document.activeElement);
         undoBar.hidden = true;
         undoBar.querySelector('button').remove();
+        if (restoring) return; // Keep the scroll range until the restored rows are back.
         content.classList.remove('has-notice-undo');
-        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger')?.focus();
+        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger')?.focus({preventScroll: true});
     }
 
     function validNoticeUndo() {
@@ -275,10 +276,31 @@
     function undoNotices() {
         finishNoticeSlide();
         if (!validNoticeUndo()) return clearNoticeUndo();
-        saveNoticeChanges(noticeUndo, true);
-        clearNoticeUndo();
+        const scroll = content.scrollTop;
+        const changes = noticeUndo;
+        saveNoticeChanges(changes, true);
+        clearNoticeUndo(true);
         refreshView('notice');
-        content.querySelector('.notice-filter-trigger')?.focus();
+        content.classList.remove('has-notice-undo');
+        content.scrollTop = scroll;
+        let target = content.querySelector('.notice-filter-trigger');
+        const top = content.querySelector('.home-actions').getBoundingClientRect().bottom;
+        if (target && target.getBoundingClientRect().top < top) {
+            let visible;
+            for (const title of content.querySelectorAll('.attention-page .row-main')) {
+                const rect = title.getBoundingClientRect();
+                if (rect.top >= innerHeight) break;
+                if (rect.top < top || rect.bottom > innerHeight) continue;
+                visible ||= title;
+                const {id, address} = title.dataset;
+                if (changes.get(id)?.rows.some(row => row.address === address)) {
+                    visible = title;
+                    break;
+                }
+            }
+            target = visible || target;
+        }
+        target?.focus({preventScroll: true});
         toast(ui.noticeUndone);
     }
 
@@ -770,7 +792,14 @@
     }
     window.pocketBack = back;
 
-    const noticeExitMs = 80;
+    const noticeExitMs = 40;
+
+    function noticeAnimation(element, frames, timing) {
+        const animation = element.animate(frames, timing);
+        // Align the first visible frame with the click instead of waiting for play readiness.
+        animation.startTime = document.timeline.currentTime;
+        return animation;
+    }
 
     function exitNotices(before, changes) {
         const container = content.querySelector('.page');
@@ -786,12 +815,13 @@
                 card.setAttribute('aria-hidden', 'true');
                 for (const button of card.querySelectorAll('button')) button.removeAttribute('data-act');
                 card.classList.add('notice-exit');
+                card.style.transformOrigin = 'top center';
                 card.style.top = (old.top - bounds.top) + 'px';
                 card.style.left = (old.left - bounds.left) + 'px';
                 card.style.width = old.width + 'px';
                 container.append(card);
-                const animation = card.animate([{opacity: 1, transform: 'none'},
-                    {opacity: 0, transform: 'translateX(-18px) scale(.96)'}],
+                const animation = noticeAnimation(card, [{opacity: 1, transform: 'none'},
+                    {opacity: 0, transform: 'translateX(-10px) scale(.74)'}],
                     {duration: noticeExitMs, easing: 'ease-out', fill: 'forwards'});
                 animation.onfinish = animation.oncancel = () => card.remove();
             }
@@ -806,18 +836,14 @@
         const options = {duration: 180, easing: ease, fill: 'backwards'};
         const empty = list.querySelector('.empty');
         if (motion.filterDirection) {
-            const offset = motion.filterDirection * 10;
-            // The shortcut stays put while the new results enter.
-            for (const item of list.querySelectorAll('.notice-results > :not(:first-child)')) {
-                if (item.getBoundingClientRect().top >= innerHeight) break;
-                item.animate([{opacity: .65, transform: `translateX(${offset}px)`},
-                    {opacity: 1, transform: 'none'}], {duration: 145, easing: ease});
-            }
+            // One composited transition, independent of the number of visible rows.
+            noticeAnimation(list.querySelector('.notice-results'), [{opacity: .76}, {opacity: 1}],
+                {duration: 105, easing: ease});
             return;
         }
         if (empty) {
-            empty.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}],
-                {...options, duration: 130, delay: noticeExitMs});
+            noticeAnimation(empty, [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}],
+                {...options, duration: 95, delay: noticeExitMs});
             return;
         }
 
@@ -864,21 +890,29 @@
             let animation;
             if (fresh) {
                 const delay = removing ? noticeExitMs : reordered ? 0 : 120;
-                if (delay) target.animate({pointerEvents: ['none', 'none']}, delay);
-                animation = target.animate([{opacity: 0}, {opacity: 1}], {...options, duration: 130, delay});
+                if (delay) noticeAnimation(target, {pointerEvents: ['none', 'none']}, delay);
+                animation = noticeAnimation(target, [{opacity: 0}, {opacity: 1}], {...options, duration: 105, delay});
             } else {
-                const from = {transform: `translateY(${delta}px)`};
-                const to = {transform: 'none'};
-                // Start closing the gap immediately, leaving clearance for the fading text.
-                if (removing && delta > 0) {
-                    const lead = Math.min(12, delta * .16);
-                    animation = target.animate([from,
-                        {transform: `translateY(${delta - lead}px)`, offset: .36, easing: ease}, to],
-                        {duration: 200});
-                } else animation = target.animate([from, to], options);
+                const timing = removing ? {duration: 155, easing: 'cubic-bezier(.38,.22,.31,1)'} : options;
+                animation = noticeAnimation(target, [{transform: `translateY(${delta}px)`}, {transform: 'none'}], timing);
             }
             if (delta === drop) animation.onfinish = () => { list.style.paddingBottom = ''; };
         }
+    }
+
+    // A single standalone row with a neighbour in the same section cannot
+    // reorder the other groups. Keep those nodes and their existing layout.
+    function removeNoticeCard(list, items, before, motion) {
+        if (!before || !(motion instanceof Map) || motion.size !== 1 || list.style.paddingBottom) return false;
+        const [id, {rows}] = motion.entries().next().value;
+        if (rows.length !== 1) return false;
+        const old = before.get(JSON.stringify([id, rows[0].address]));
+        const card = old?.row.closest('.attention-tab.is-single');
+        if (!card || !(card.previousElementSibling?.matches('.attention-tab') ||
+                card.nextElementSibling?.matches('.attention-tab'))) return false;
+        card.remove();
+        list.querySelector('.section-title').outerHTML = views.attentionPage(items, page, true);
+        return true;
     }
 
     function refreshNotices(motion) {
@@ -901,7 +935,7 @@
             // Local actions change only the inbox and its unread group count.
             content.querySelectorAll('.notice-exit').forEach(card => card.remove());
             const items = attentionTabs(model);
-            list.outerHTML = views.attentionPage(items, page);
+            if (!removeNoticeCard(list, items, before, motion)) list.outerHTML = views.attentionPage(items, page);
             if (!motion.filterDirection) {
                 const count = items.filter(item => item.unread).length;
                 content.querySelector('.home-actions [data-act="attention"]').outerHTML =
@@ -2536,6 +2570,7 @@
         const selector = notices ? '.attention-page .session-row .row-main' : '.session-row .row-main';
         for (const row of content.querySelectorAll(selector)) {
             const rect = (notices ? row.parentElement : row).getBoundingClientRect();
+            if (notices && rect.top > window.innerHeight) break;
             if (!rect.height || rect.bottom < 0 || rect.top > window.innerHeight) continue;
             const key = JSON.stringify([row.dataset.id, row.dataset.address]);
             if (!positions.has(key)) positions.set(key, {row: row.parentElement, top: rect.top, left: rect.left, width: rect.width});

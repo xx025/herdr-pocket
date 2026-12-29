@@ -591,7 +591,7 @@ function createViews(model, terminals) {
         return {label: sameName ? profileAddress(host) : label, sameName};
     }
 
-    function attentionPage(items, page) {
+    function attentionPage(items, page, headingOnly = false) {
         const later = page.noticeTab === 'later';
         const bucketSessions = bucket => {
             const grouped = [];
@@ -680,6 +680,7 @@ function createViews(model, terminals) {
                 sections.push(section(item.level === 2 ? ui.needsYou : ui.completed, lastLevel ? '' : shortcut + markAll));
             }
             lastLevel = item.level;
+            if (headingOnly) return sections[0];
             sections.push(renderGroup(item));
         }
         return `<div class="attention-page"><div class="notice-results">${sections.join('')}</div></div>`;
