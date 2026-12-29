@@ -1152,12 +1152,13 @@
             if (!target || !canShowPanePicker(target, modal.fromList)) return dismiss();
             const list = panel.querySelector('.pane-list');
             const count = paneCount(target);
-            const title = (count > 1 ? ui.choosePane : ui.relatedAgentTasks) + ' · ' + workspaceTabTitle(target);
+            const tabTitle = workspaceTabTitle(target);
+            const title = count > 1 ? ui.choosePane + ' · ' + tabTitle : tabTitle;
             panel.setAttribute('aria-label', title);
             panel.querySelector('.sheet-title').textContent = title;
             const badge = panel.querySelector('.pane-count');
             badge.hidden = !count;
-            badge.textContent = formatText(ui.paneCount, {count});
+            badge.textContent = count === 1 ? ui.singlePane : formatText(ui.paneCount, {count});
             const info = tabs.get(page.tab).info;
             updatePickerRows(list, views.panes(group, target, {address: info.address, createdMs: paneCreatedMs(info)}));
             return;
@@ -2118,12 +2119,7 @@
                         modal.pendingAnnouncement = '';
                         const message = event.message || ui[event.reason] || ui.tryAgain;
                         announceReorder(message);
-                        const restore = modal.restoreHandle;
                         refreshTabPicker(id);
-                        if (restore) {
-                            modal.restoreHandle = '';
-                            layer.querySelector(`[data-act="moveTabHandle"][data-tab="${CSS.escape(restore)}"]`)?.focus({preventScroll: true});
-                        }
                     }
                 }
                 toast(event.message || ui[event.reason] || ui.tryAgain);

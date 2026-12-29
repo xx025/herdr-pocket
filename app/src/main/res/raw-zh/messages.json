@@ -339,6 +339,7 @@
     "otherSessions": "其他会话",
     "noLivePanes": "这个工作区里没有运行中的终端。",
     "choosePane": "管理分屏",
+    "singlePane": "1 个窗格",
     "paneCount": "{count} 个窗格",
     "agentStatusCount": "{count} 项{status}",
     "relatedAgentTasks": "关联 Agent 任务",

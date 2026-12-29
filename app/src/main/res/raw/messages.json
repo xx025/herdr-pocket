@@ -339,6 +339,7 @@
     "otherSessions": "Other sessions",
     "noLivePanes": "No live terminals in this workspace.",
     "choosePane": "Manage panes",
+    "singlePane": "1 pane",
     "paneCount": "{count} panes",
     "agentStatusCount": "{count} {status}",
     "relatedAgentTasks": "Related agent tasks",
