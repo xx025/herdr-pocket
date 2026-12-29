@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.2/herdr-pocket-0.2.2.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.3/herdr-pocket-0.2.3.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.2.2 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.2/herdr-pocket-0.2.2.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.2/herdr-pocket-0.2.2.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.2.3 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.3/herdr-pocket-0.2.3.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.3/herdr-pocket-0.2.3.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.2.2.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.2.apk
+sha256sum -c herdr-pocket-0.2.3.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.3.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.2). Open the APK on your phone to install it. If you have v0.2.1, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.3). Open the APK on your phone to install it. If you have v0.2.2, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -47,11 +47,15 @@ In **Settings → Language**, select **English**, **简体中文**, or **System*
 
 ## Check alerts
 
-The home screen puts **Alerts** first, followed by **Workspaces** and **My hosts**. If you haven’t chosen a section yet, the first connection opens **Alerts** when updates are waiting and **Workspaces** otherwise.
+Swipe left or right on a list row or an empty area of the home screen to move between **Alerts**, **Workspaces** and **My hosts**. Before you choose a section, the first connection opens **Alerts** if there are updates, or **Workspaces** otherwise.
 
 The bell counts tabs with updates. Two panes in the same tab count once. **Needs you** lists input requests and errors before new completions under **Done**. If saved hosts share a name, check the SSH account and address shown on the alert.
 
-Tap a row to open the corresponding pane. **Alerts** opens to **Unread** by default with streamlined group headers (tab / workspace) and compact rows showing title, status, **✓**, and a bookmark (full host and terminal details remain in TalkBack labels; distinguishing duplicate-named hosts has been verified in the offline matrix only). Tap the header filter to switch between **Unread**, **Later**, and **Read**. Tap the row’s **✓** to mark a single alert read, use **Mark all read** in the header to mark only the **Unread** list read, and tap the bookmark on a row to move it to **Later**. Items in **Later** or **Read** can be moved back to **Unread**, and new state changes mark an alert unread again.
+**Alerts** opens to **Unread**. Each row shows the task name, status and any message preview. Tap the title to open the corresponding pane. TalkBack reads the full host and terminal details.
+
+- Tap **✓** to mark one alert as read, or the bookmark to save it for **Later**. Both actions remove it from **Unread**.
+- Use the filter above the list to switch between **Unread**, **Later** and **Read**. Tap the return arrow in **Later** or **Read** to move an alert back to **Unread**. A new status or message brings the alert back automatically.
+- **Mark all read** applies to the **Unread** list. Saved alerts stay in **Later**.
 
 ## Browse workspaces and pin an agent
 
@@ -64,9 +68,11 @@ Use **All workspaces** to find a project.
 - To start another terminal in an existing workspace, tap **+** beside the workspace name.
 - To rename an editable workspace, tap the pencil beside the workspace name.
 
-Expand a workspace to see its terminals. The workspace bottom list—opened from the number at the far right of the terminal’s top bar—shows each item’s title and status on the same row, including unopened items and counts when multiple agents have active status. A single-pane tab shares one row with its terminal. Split tabs keep a heading with a row for each session below it. The terminal ID, such as `t3`, comes before long paths so it stays visible on a narrow screen.
+Expand a workspace to see its terminals. A single-pane tab shares one row with its terminal. Split tabs have a heading and one row per session. The terminal ID, such as `t3`, comes before long paths so it stays visible on narrow screens. Tap the count at the right of the terminal’s top bar to see each tab’s title and agent status side by side, including tabs you haven’t opened. Tabs with multiple agents show counts by status.
 
-Swipe across the tabs between the back arrow and the tab count to browse the current workspace. The top bar shows all running tabs in the host’s order, including tabs removed from this device. Overflowing edges fade as you scroll. For a split tab, Herdr Pocket shows one pane at a time in a single-pane view while preserving the desktop layout and independent streams. Swipe left or right on the terminal body with one finger to switch between adjacent panes in the same tab (bounded at the first and last pane), or tap the active tab to open the tree-ordered bottom pane picker. The compact top bar gives more room to titles, while terminal rows, columns, and font size remain unchanged. Closing the active pane falls back to another remaining pane in the same tab after confirming the remote end action. Panes that are not visible suspend xterm rendering to avoid unnecessary redraw work.
+**Swipe across the terminal** with one finger. Swipe left to go forward or right to go back, even in full-screen programs. A swipe moves one pane at a time in desktop order. After the last pane it opens the next tab, including tabs you haven’t opened on your phone. Swiping stops at either end of the workspace. Start near the middle of the screen to avoid Android’s Back gesture.
+
+**Swipe along the top bar** to browse tab titles, then tap a tab to open it. The bar follows the host’s order and includes running tabs removed from this device. Faded edges indicate more tabs. Tap the active split tab to open the pane list under its name. Herdr Pocket shows one pane at a time, preserves the desktop layout and independent output streams, and pauses rendering for hidden panes. If you end the active pane, another available pane in the same tab takes its place.
 
 | Where to look | What the number counts |
 | --- | --- |
@@ -127,7 +133,7 @@ In **Settings → Appearance**, choose **System** to follow Android’s theme as
 | Task | Gesture or key |
 | --- | --- |
 | Review earlier output | Swipe down with one finger in a regular shell. Swipe up for newer output. Flick to scroll farther, then touch the screen to stop. Tap the underlined down arrow on the shortcut bar to jump to the latest output. On Android, output forwarding uses raw bytes with bounded batching. Colored-cell strokes at both left and right edges render completely without reducing the column count. |
-| Scroll inside a full-screen program | If the program tracks the mouse, swipes send wheel events. On an alternate screen without mouse tracking, tap **PgUp** or **PgDn**, or turn on **Swipe to page**. Swipe down for the previous page and up for the next. |
+| Scroll inside a full-screen program | If the program tracks the mouse, vertical swipes send wheel events. On an alternate screen without mouse tracking, tap **PgUp** or **PgDn**, or turn on **Swipe to page**. Swipe down for the previous page and up for the next. |
 | Copy a few lines | Long-press the first character and drag to select text. The bottom shortcut bar shows **Cancel** on the left and **Copy** on the right. Tap either button to clear the selection and restore the shortcuts. |
 | Send a keyboard shortcut | Use **Esc**, **Tab**, or the arrow keys on the terminal toolbar. Open **More shortcuts** (…) for **Shift+Tab**, **Ctrl+C**, **Ctrl+D**, and paging keys. |
 | Compose or paste text | Tap **More shortcuts** (…) at the bottom of the terminal, then tap the pencil. Enter your text, then choose **Paste** or **Paste and press Enter**. |
