@@ -660,13 +660,18 @@
         return model.hosts.some(host => model.connection(host.id).phase === 'online') ? roots.workspacePage : roots.home;
     }
 
+    function fromTabMenu() {
+        return roots[page.kind] && history[history.length - 1]?.kind === 'tabs';
+    }
+
     function home(kind = startPage().kind) {
         if (roots[page.kind]) page.scroll = content.scrollTop;
         selectedRoot = roots[kind];
         if (page === roots[kind]) return;
         const previous = page;
         dismiss(false);
-        history.length = 0;
+        // Keep the tab switcher as the return target across home taps and swipes.
+        if (!fromTabMenu()) history.length = 0;
         page = roots[kind];
         model.selectedTab = '';
         renderRoute(previous, true, -1);
@@ -693,8 +698,11 @@
             page = startPage();
             if (page !== roots.home) selectedRoot = page;
         }
+        const returningToTabs = page.kind === 'tabs' && roots[previous.kind];
+        if (returningToTabs) selectedRoot = page.returnRoot;
         model.selectedTab = page.tab || '';
         renderRoute(previous, true, -1);
+        if (returningToTabs) bar.querySelector('[data-act="menu"]')?.focus({preventScroll: true});
         return true;
     }
     window.pocketBack = back;
@@ -834,7 +842,7 @@
         } else if (page.kind === 'terminal') {
             updateHeader();
             updateTerminal();
-        } else if (roots[page.kind] || ['host', 'hosts', 'tabs'].includes(page.kind)) {
+        } else if (roots[page.kind] || ['host', 'tabs'].includes(page.kind)) {
             page.scroll = content.scrollTop;
             if (page.kind === 'attention') refreshNotices(motion);
             else render(true);
@@ -1802,11 +1810,16 @@
                 if (host) sheet('hostMenu', hostTitle(host), views.hostMenu(host), id);
                 return;
             }
-            case 'hosts':
+            case 'myHosts':
+                page.returnRoot = selectedRoot;
+                selectedRoot = roots.home;
+                return navigate(roots.home);
+            case 'tabs':
+                if (fromTabMenu()) return back();
+                return navigate({kind: act});
             case 'keys':
             case 'settings':
-            case 'help':
-            case 'tabs': return navigate({kind: act});
+            case 'help': return navigate({kind: act});
             case 'search': return search();
             case 'clearQuery': {
                 const input = $('#query');

@@ -332,6 +332,7 @@
     "sshIncompatible": "与服务器没有兼容的 SSH 算法",
     "connectionFailed": "SSH 连接未完成，请检查主机设置后重试",
     "allWorkspaces": "所有工作区",
+    "switchWorkspace": "切换工作区",
     "workspaceName": "工作区名称",
     "checkSessions": "查看运行中的会话",
     "creationUnknown": "主机尚未确认新终端，命令可能已在运行。请先查看会话，避免重复执行。",

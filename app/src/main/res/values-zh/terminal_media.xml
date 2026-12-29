@@ -13,4 +13,6 @@
     <string name="media_timeout">通过 SSH 读取图片超时。</string>
     <string name="media_busy">上一项图片传输正在关闭。</string>
     <string name="media_browser_failed">无法在浏览器中打开此 HTTPS 链接。</string>
+    <string name="media_zoom">放大</string>
+    <string name="media_fit">适应屏幕</string>
 </resources>

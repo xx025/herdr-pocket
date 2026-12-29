@@ -332,6 +332,7 @@
     "sshIncompatible": "The client and server have no SSH algorithms in common.",
     "connectionFailed": "Couldn’t connect over SSH. Check the host settings and try again.",
     "allWorkspaces": "All workspaces",
+    "switchWorkspace": "Switch workspace",
     "workspaceName": "Workspace name",
     "checkSessions": "Check active sessions",
     "creationUnknown": "The host hasn’t confirmed the new terminal. The command may already be running. Check sessions before starting it again.",

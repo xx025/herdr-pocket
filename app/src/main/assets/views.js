@@ -149,10 +149,9 @@ function createViews(model, terminals) {
                 return button('search', ui.newTab, '', 'text-button', 'search') +
                     '<span class="spacer"></span>' + iconButton('back', 'close', ui.exitTabs) + menu;
             default: {
-                const titles = {hosts: ui.hosts, edit: page.id ? ui.editHost : ui.addHost,
+                const titles = {edit: page.id ? ui.editHost : ui.addHost,
                     keys: ui.keys, settings: ui.settings, help: ui.help};
-                const tools = page.kind === 'hosts' && model.hosts.length ? iconButton('addHost', 'add', ui.addHost) :
-                    page.kind === 'keys' && model.keys.length ? iconButton('addKey', 'add', ui.addKey) : '';
+                const tools = page.kind === 'keys' && model.keys.length ? iconButton('addKey', 'add', ui.addKey) : '';
                 return back + `<h2 class="cut">${titles[page.kind]}</h2>` + tools;
             }
         }
@@ -316,14 +315,13 @@ function createViews(model, terminals) {
             const title = workspaceTabTitle(item);
             const address = tab.info.address;
             const pane = split ? `<span class="pane-address">${esc(address.slice(address.lastIndexOf('/') + 1))}</span>` : '';
-            const context = selected ? `<small class="strip-context"><span class="workspace-dot"></span>
-                <span class="cut">${esc(workspaceTitle(group))}</span>${pane}</small>` : '';
-            const label = split ? ` aria-label="${esc([ui.choosePane, title, address].join(' · '))}"` : '';
+            const label = split ? [ui.choosePane, title, address, workspaceTitle(group)] : [title, workspaceTitle(group)];
             return `<div class="workspace-tab-item${selected ? ' is-current' : ''}" data-tab="${esc(item.id)}">
                 <button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
                 aria-pressed="${selected}" ${item.writable ? 'aria-keyshortcuts="F2 Shift+F10"' : ''}
-                ${split ? 'aria-haspopup="dialog"' : ''}${label}><span class="row-info"><span class="cut">${esc(title)}</span>${context}</span>
-                ${split ? icon('expand_more', 18) : ''}</button></div>`;
+                aria-label="${esc(label.join(' · '))}" ${split ? 'aria-haspopup="dialog"' : ''}>
+                <span class="strip-label"><span class="cut">${esc(title)}</span>${pane}
+                ${split ? icon('expand_more', 18) : ''}</span></button></div>`;
         });
         const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
         return `<div class="workspace-tabs" data-color="${group.color}" data-pane="${esc(tab.id)}" role="group"
@@ -440,8 +438,9 @@ function createViews(model, terminals) {
         const writable = hosts.filter(host => model.connection(host.id).writable);
         const target = selected?.writable ? selected.host.id : (writable.length === 1 ? writable[0].id : '');
         const canAdd = !page.id && writable.length > 0;
-        const heading = selected ? workspaceTitle(selected) : ui.allWorkspaces;
-        const picker = `<button ${action('workspaces', page.id)} class="workspace-picker" aria-haspopup="dialog">
+        const heading = selected ? ui.switchWorkspace : ui.allWorkspaces;
+        const picker = `<button ${action('workspaces', page.id)} class="workspace-picker${selected ? ' is-filtered' : ''}"
+            aria-haspopup="dialog">
             <span class="cut">${esc(heading)}</span>${icon('expand_more', 22)}</button>`;
         const items = allTerminals().filter(({host, info}) => {
             if (page.id && host.id !== page.id) return false;
@@ -735,11 +734,6 @@ function createViews(model, terminals) {
             </nav><div class="home-window"><div class="home-body">${body}</div></div></div>`;
     }
 
-    function hostsPage() {
-        return model.hosts.length ? model.hosts.map(hostRow).join('') :
-            empty('computer', ui.noHosts, ui.noHostsHint, button('addHost', ui.addHost, '', 'primary', 'add'));
-    }
-
     function hostPage(page) {
         const id = page.id;
         const host = model.host(id);
@@ -938,8 +932,6 @@ function createViews(model, terminals) {
             </button>
             ${model.backgroundIssue === 'backgroundBlocked'
                 ? `<div class="inset">${button('notificationSettings', ui.notificationSettings)}</div>` : ''}
-            ${setting('hosts', 'computer', ui.manageHosts) + setting('keys', 'vpn_key', ui.keys) +
-                setting('help', 'help', ui.help)}
             ${divider}<p class="info-line">${esc(formatText(ui.about, {version: locale.version}))}</p>`;
     }
 
@@ -961,7 +953,6 @@ function createViews(model, terminals) {
             case 'home':
             case 'workspacePage':
             case 'attention': return homePage(page);
-            case 'hosts': return hostsPage();
             case 'host': return hostPage(page);
             case 'search': return searchResults(page.query);
             case 'edit': return editPage(page);
@@ -982,7 +973,7 @@ function createViews(model, terminals) {
         }
         if (page.kind === 'tabs') {
             const bulk = tabs.size > 1 ? setting('closeAll', 'close', ui.closeAllTabs) + divider : '';
-            return bulk + setting('addHost', 'add_circle', ui.addHost) + setting('hosts', 'computer', ui.hosts) + divider + tools;
+            return bulk + setting('myHosts', 'computer', ui.myHosts) + divider + tools;
         }
         const online = model.hosts.some(host => model.connection(host.id).phase === 'online');
         return (online ? setting('refreshAll', 'refresh', ui.refreshSessions) + divider : '') + tools;

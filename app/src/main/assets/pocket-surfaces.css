@@ -50,20 +50,12 @@
 .pocket-home-toolbar > .icon-button { color: var(--pocket-secondary); }
 
 .home-actions {
+    --home-selection-inset: 8px;
     isolation: isolate;
     grid-template-columns: minmax(0, 32fr) minmax(0, 36fr) minmax(0, 32fr);
-    padding: 0 var(--pocket-gutter) 6px;
+    padding: 0 var(--pocket-gutter) 2px;
     border: 0;
     background: var(--pocket-canvas);
-}
-.home-actions::before {
-    content: "";
-    position: absolute;
-    z-index: -2;
-    inset: 0 var(--pocket-gutter) 6px;
-    border-radius: var(--pocket-radius-pill);
-    background: var(--pocket-control);
-    pointer-events: none;
 }
 .home-actions > button {
     min-height: 46px;
@@ -76,9 +68,10 @@
 .home-actions > [aria-current="page"] { color: var(--pocket-selected-ink); font-weight: 600; }
 .home-actions .home-line {
     z-index: -1;
-    inset: 2px 2px;
+    inset: 50% var(--home-selection-inset) auto;
     width: auto;
-    height: auto;
+    height: 32px;
+    margin-top: -16px;
     border-radius: var(--pocket-radius-pill);
     background: var(--pocket-selected);
     pointer-events: none;
@@ -86,6 +79,10 @@
 .home-actions .attention-count {
     background: var(--pocket-accent);
     color: var(--on-primary);
+}
+/* Keep the full English label inside the moving selection at large text. */
+@media (max-width: 419px) {
+    .home-actions:lang(en) { --home-selection-inset: 2px; }
 }
 @media (max-width: 359px) {
     .home-actions { --pocket-gutter: 8px; }
@@ -99,16 +96,16 @@
 
 .workspace-home {
     display: flow-root;
-    min-height: calc(100vh - var(--bar) - 52px);
-    min-height: calc(100dvh - var(--bar) - 52px);
-    padding: 4px var(--pocket-gutter) 16px;
+    min-height: calc(100vh - var(--bar) - 48px);
+    min-height: calc(100dvh - var(--bar) - 48px);
+    padding: 1px var(--pocket-gutter) 16px;
     background: var(--pocket-canvas);
     color: var(--pocket-ink);
 }
 .workspace-home .workspace-bar {
-    min-height: 48px;
+    min-height: 44px;
     padding: 0;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
 }
 .workspace-home .workspace-picker {
     min-width: 44px;
@@ -118,9 +115,13 @@
     font-size: var(--pocket-font-title);
     font-weight: 600;
 }
+.workspace-picker.is-filtered {
+    color: var(--pocket-secondary);
+    font-size: var(--pocket-font-item);
+    font-weight: 500;
+}
 .workspace-home .workspace-bar > .icon-button {
-    background: var(--pocket-selected);
-    color: var(--pocket-selected-ink);
+    color: var(--pocket-accent);
     border-radius: var(--pocket-radius-control);
 }
 .workspace-home .workspace-bar > .icon-button:active {

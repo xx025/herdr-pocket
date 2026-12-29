@@ -2,13 +2,17 @@ package dev.pocket.console
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.widget.Button
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutorService
@@ -25,9 +29,11 @@ internal class TerminalMediaUi(
     private val loading = AtomicBoolean()
 
     private class Review(val current: () -> Boolean, val cancellation: MediaCancellation) {
-        var dialog: AlertDialog? = null
+        var dialog: Dialog? = null
         var imageView: ImageView? = null
-        var bitmap: Bitmap? = null
+        val stopAnimation = Runnable {
+            (imageView?.drawable as? AnimatedImageDrawable)?.stop()
+        }
     }
 
     private var review: Review? = null
@@ -86,10 +92,14 @@ internal class TerminalMediaUi(
         review = null
         main.removeCallbacks(checkCurrent)
         active.cancellation.cancel()
+        main.removeCallbacks(active.stopAnimation)
+        val drawable = active.imageView?.drawable
+        active.imageView?.setImageDrawable(null)
+        active.imageView = null
+        drawable?.releasePreview()
         active.dialog?.setOnDismissListener(null)
         active.dialog?.dismiss()
-        active.imageView?.setImageDrawable(null)
-        active.bitmap?.recycle()
+        active.dialog = null
     }
 
     fun feedback(message: Int) {
@@ -105,7 +115,7 @@ internal class TerminalMediaUi(
             return
         }
         val timeout = Runnable {
-            if (review === active && active.bitmap == null) {
+            if (review === active && active.imageView == null) {
                 cancel()
                 feedback(R.string.media_timeout)
             }
@@ -118,14 +128,15 @@ internal class TerminalMediaUi(
             .create())
         try {
             network.execute {
-                var bitmap: Bitmap? = null
+                var drawable: Drawable? = null
                 var error = R.string.media_read_failed
                 try {
                     if (!active.current()) throw CancellationException()
                     val bytes = connection.readMedia(image, active.cancellation)
                     active.cancellation.check()
                     if (!active.current()) throw CancellationException()
-                    bitmap = decodeImage(image, bytes)
+                    drawable = decodeImage(activity.resources, image, bytes)
+                    active.cancellation.check()
                 } catch (_: CancellationException) {
                     error = R.string.media_inactive
                 } catch (failure: MediaFailure) {
@@ -143,9 +154,9 @@ internal class TerminalMediaUi(
                     main.post {
                         loading.set(false)
                         main.removeCallbacks(timeout)
-                        val decoded = bitmap
+                        val decoded = drawable
                         if (review !== active || !active.current()) {
-                            decoded?.recycle()
+                            decoded?.releasePreview()
                             if (review === active) cancel()
                         } else if (decoded == null) {
                             cancel()
@@ -163,53 +174,44 @@ internal class TerminalMediaUi(
         }
     }
 
-    private fun preview(active: Review, bitmap: Bitmap) {
+    private fun preview(active: Review, drawable: Drawable) {
         active.dialog?.setOnDismissListener(null)
         active.dialog?.dismiss()
-        active.bitmap = bitmap
-        val view = ImageView(activity).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            maxHeight = (resources.displayMetrics.heightPixels * 0.65).toInt()
-            contentDescription = text(R.string.media_image)
-            setImageBitmap(bitmap)
-        }
+        val dialog = Dialog(activity, android.R.style.Theme_Material_NoActionBar)
+        dialog.setContentView(R.layout.terminal_image_preview)
+        val title = text(R.string.media_image)
+        dialog.requireViewById<TextView>(R.id.previewTitle).text = title
+        val view = dialog.requireViewById<TerminalImageView>(R.id.previewImage)
+        view.contentDescription = title
+        view.setImageDrawable(drawable)
         active.imageView = view
-        show(active, AlertDialog.Builder(activity)
-            .setTitle(text(R.string.media_image))
-            .setView(view)
-            .setPositiveButton(text(R.string.media_close), null)
-            .create())
+        val zoomIn = text(R.string.media_zoom)
+        val fit = text(R.string.media_fit)
+        val zoom = dialog.requireViewById<Button>(R.id.previewZoom)
+        zoom.text = zoomIn
+        zoom.setOnClickListener { view.toggleZoom() }
+        view.onZoomChanged = { zoomed -> zoom.text = if (zoomed) fit else zoomIn }
+        dialog.requireViewById<Button>(R.id.previewClose).apply {
+            text = text(R.string.media_close)
+            setOnClickListener { dialog.dismiss() }
+        }
+        show(active, dialog)
+        if (drawable is AnimatedImageDrawable) {
+            drawable.start()
+            main.postDelayed(active.stopAnimation, 30_000)
+        }
     }
 
-    private fun show(active: Review, dialog: AlertDialog) {
+    private fun show(active: Review, dialog: Dialog) {
         active.dialog = dialog
         dialog.setOnDismissListener { if (review === active && active.dialog === dialog) cancel() }
         dialog.show()
     }
 }
 
-private fun decodeImage(image: TerminalMediaTarget.Image, bytes: ByteArray): Bitmap {
-    val bounds = BitmapFactory.Options().apply {
-        inJustDecodeBounds = true
-        inScaled = false
+private fun Drawable.releasePreview() {
+    when (this) {
+        is AnimatedImageDrawable -> stop()
+        is BitmapDrawable -> bitmap.recycle()
     }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    val mime = if (image.format == "jpg") "image/jpeg" else "image/${image.format}"
-    if (bounds.outMimeType != mime) throw MediaFailure("mediaUnsupportedFile")
-    if (!mediaImageSizeAllowed(bounds.outWidth, bounds.outHeight)) throw MediaFailure("mediaTooLarge")
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
-        inScaled = false
-        inPreferredConfig = Bitmap.Config.ARGB_8888
-    }) ?: throw MediaFailure("mediaUnsupportedFile")
-    if (!mediaImageSizeAllowed(decoded.width, decoded.height) || decoded.allocationByteCount > MEDIA_BITMAP_LIMIT) {
-        decoded.recycle()
-        throw MediaFailure("mediaTooLarge")
-    }
-    return decoded
 }
-
-private const val MEDIA_BITMAP_LIMIT = 12 * 1024 * 1024
-
-internal fun mediaImageSizeAllowed(width: Int, height: Int): Boolean =
-    width in 1..4096 && height in 1..4096 && width.toLong() * height <= MEDIA_BITMAP_LIMIT / 4

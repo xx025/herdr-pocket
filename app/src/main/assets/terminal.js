@@ -293,17 +293,35 @@ function selectedTerminalTarget(term) {
         if (!text || (!indent && /^\s/.test(text))) return -1;
         const previous = prev.translateToString(true);
         if (!previous || /\s$/.test(previous)) return -1;
-        // Codex can break at a slash or hyphen just before the right edge.
-        const tail = prev.getCell(cols - 1);
-        if (tail.getWidth() && !tail.getChars()) {
-            const wide = line.getCell(indent)?.getWidth() === 2;
-            const split = indent && /[-/]$/.test(previous);
-            if (!wide && !split) return -1;
-            const edge = prev.getCell(Math.max(0, cols - (split ? 3 : 2)));
-            if (edge.getWidth() && !edge.getChars()) return -1;
-        }
         if (indent && !/^(?:• |  )/.test(previous)) return -1;
         if (!indent && /^(?:• |  )/.test(previous)) return -1;
+        // A complete image followed by another absolute path starts a new row,
+        // even if the first image happened to fill the last column.
+        const next = text.slice(indent);
+        if (/^https:\/\//i.test(next)) return -1;
+        const imageEnd = /\.(?:png|jpe?g|webp|gif)$/i;
+        if (next.startsWith('/') && (imageEnd.test(previous) || imageEnd.test(next))) return -1;
+
+        // Codex can wrap at a hyphen well before the edge (e.g. preview-
+        // followed by fc60cad60/390-workspace.png). Only bridge that gap
+        // when the next component wouldn't fit in the remaining cells.
+        let gap = 0;
+        while (gap < cols) {
+            const cell = prev.getCell(cols - gap - 1);
+            if (!cell.getWidth() || cell.getChars()) break;
+            gap++;
+        }
+        if (gap < line.getCell(indent).getWidth()) return indent;
+        if (!indent || !/[-/]$/.test(previous) || gap > cols / 4) return -1;
+        // The break comes after the separator, so "5b672518b/" needs ten cells.
+        for (let x = indent; x <= indent + gap; x++) {
+            const cell = line.getCell(x);
+            if (!cell) return -1;
+            if (!cell.getWidth()) continue;
+            const char = cell.getChars();
+            if (!char || /\s/.test(char)) return -1;
+            if (x < indent + gap && /[\/-]/.test(char)) return -1;
+        }
         return indent;
     }
 
@@ -355,11 +373,22 @@ function selectedTerminalTarget(term) {
         return terminalTarget(term._core._oscLinkService?.getLinkData(linkId)?.uri, true);
     }
 
-    const tokens = /(?:^|[\s"'(\[<“‘（【：\x60])((?:https:\/\/|\/)[^\s"'<>\x60“”‘’。，；！？、【】（）]+)/gi;
+    // Only matching quotes delimit a path with spaces. Never expand a bare
+    // selection across whitespace or open a prefix of an ellipsized target.
+    const tokens = /(?:^|[\s(\[<“‘（【：\x60])(?:"([^"]+)"|'([^']+)'|((?:https:\/\/|\/)[^\s"'<>\x60“”‘’。，；！？、【】（）]+))/gi;
     for (const match of text.matchAll(tokens)) {
-        let value = match[1];
-        const begin = match.index + match[0].length - value.length;
+        const quoted = !match[3];
+        let value = match[1] || match[2] || match[3];
+        const begin = match.index + match[0].length - value.length - Number(quoted);
         if (begin > from) break;
+        if (/…|\.{3}/.test(value)) continue;
+        if (quoted) {
+            const end = begin + value.length;
+            if (to <= end && !linked.some(i => i >= begin && i < end)) return terminalTarget(value, false);
+            continue;
+        }
+        const rest = text.slice(begin + value.length);
+        if (value.startsWith('/') && /^\s+(?!\/|https:\/\/)\S+\.(?:png|jpe?g|webp|gif)\b/i.test(rest)) continue;
         value = value.replace(/[.,;:!]+$/, '');
         for (const [open, close] of [['(', ')'], ['[', ']']]) {
             if (value.endsWith(close) && value.split(close).length > value.split(open).length) value = value.slice(0, -1);

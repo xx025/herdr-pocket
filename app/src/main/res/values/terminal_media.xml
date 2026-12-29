@@ -13,4 +13,6 @@
     <string name="media_timeout">The SSH image read timed out.</string>
     <string name="media_busy">The previous image transfer is still closing.</string>
     <string name="media_browser_failed">Could not open the HTTPS link in a browser.</string>
+    <string name="media_zoom">Zoom in</string>
+    <string name="media_fit">Fit</string>
 </resources>
