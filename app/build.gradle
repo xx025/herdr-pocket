@@ -29,9 +29,9 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix panePerfApk ? '.debug.pane031' : '.debug'
+            applicationIdSuffix panePerfApk ? '.debug.pane031notice' : '.debug'
             if (panePerfApk) {
-                manifestPlaceholders.appLabel = 'Herdr Pocket Pane 031 QA'
+                manifestPlaceholders.appLabel = 'Herdr Pocket Notice QA'
             }
         }
     }
