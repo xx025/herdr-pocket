@@ -533,6 +533,24 @@
         syncBars();
     }
 
+    // Only the strip scrolls. Its last item can reach the leading edge,
+    // but a drag can never move the entire list out of view.
+    function allowLeadingTab(strip) {
+        const last = strip.lastElementChild;
+        if (!last || !last.previousElementSibling) return;
+        last.style.marginRight = 'calc(100% - ' + last.getBoundingClientRect().width + 'px)';
+    }
+
+    function alignTappedTab(id) {
+        const strip = bar.querySelector('.workspace-tabs');
+        const item = strip?.querySelector('.workspace-tab-item.is-current');
+        if (!item || item.dataset.tab !== id) return;
+        allowLeadingTab(strip);
+        const delta = item.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+        strip.scrollTo({left: strip.scrollLeft + delta, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
+        updateStripFade(strip);
+    }
+
     function revealTab(smooth = false) {
         const strip = bar.querySelector('.workspace-tabs');
         const current = strip?.querySelector('.workspace-tab-item.is-current');
@@ -550,9 +568,11 @@
 
     function updateStripFade(strip = bar.querySelector('.workspace-tabs')) {
         if (!strip) return;
-        const max = strip.scrollWidth - strip.clientWidth;
-        strip.classList.toggle('has-left-fade', strip.scrollLeft > 1);
-        strip.classList.toggle('has-right-fade', max - strip.scrollLeft > 1);
+        const bounds = strip.getBoundingClientRect();
+        const current = strip.querySelector('.is-current');
+        const aligned = current && Math.abs(current.getBoundingClientRect().left - bounds.left) <= 1;
+        strip.classList.toggle('has-left-fade', strip.scrollLeft > 1 && !aligned);
+        strip.classList.toggle('has-right-fade', strip.lastElementChild?.getBoundingClientRect().right > bounds.right + 1);
     }
 
     // Let native flings finish before applying remote title, order or status changes.
@@ -582,7 +602,8 @@
             return;
         }
         const position = sameGroup ? strip.scrollLeft : 0;
-        const atEnd = position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
+        const leading = sameGroup && strip.lastElementChild?.style.marginRight;
+        const atEnd = !leading && position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
         // If a label before the visible range changes width, keep the first visible tab in place.
         const anchor = sameTab && position > 0 && Array.from(strip.children)
             .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
@@ -592,13 +613,14 @@
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
         if (!next) return;
+        if (leading) allowLeadingTab(next);
         const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
         if (sameGroup && focused) find(focused)?.querySelector('.workspace-tab-button')?.focus({preventScroll: true});
-        const item = anchor && find(anchor.dataset.tab);
+        const item = anchor ? find(anchor.dataset.tab) : null;
         if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
         else next.scrollLeft = position;
-        if (!samePane) revealTab(!!sameGroup);
+        if (!samePane && !(leading && sameTab && (position === 0 || item?.classList.contains('is-current')))) revealTab(!!sameGroup);
         updateStripFade(next);
     }
     let layoutWidth = window.innerWidth;
@@ -609,7 +631,12 @@
             abortTabPress();
             tabs.get(page.tab)?.touch?.cancelPaneSwipe();
             sliding?.clear();
-            revealTab();
+            const strip = bar.querySelector('.workspace-tabs');
+            if (strip?.lastElementChild?.style.marginRight) {
+                allowLeadingTab(strip);
+                const current = strip.querySelector('.is-current');
+                if (current) strip.scrollLeft += current.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+            } else revealTab();
         }
         updateStripFade();
     });
@@ -1936,7 +1963,10 @@
             case 'renameTab': return renameTabDialog(button);
             case 'terminalDetails': return showTerminalDetails(id);
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
-            case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
+            case 'workspaceTab':
+                chooseTab(id, space, button.dataset.tab);
+                if (button.classList.contains('workspace-tab-button')) alignTappedTab(button.dataset.tab);
+                return;
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
             case 'noticeTab':
                 if (page.kind === 'attention' && content.contains(button)) switchNotices(id);
