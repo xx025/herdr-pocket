@@ -3,36 +3,37 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.3/herdr-pocket-0.2.3.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <a href="docs/images/demo-zh-CN.png">
-    <picture>
-      <source media="(max-width: 640px)" srcset="docs/images/session-zh-CN.png">
-      <img src="docs/images/demo-zh-CN.png" width="840" alt="Herdr Pocket 终端里给小羊 Pip 写的 Python 欢迎语。全图还展示了一个待处理任务、两个已完成任务，以及远程工作区里的三个标签和置顶会话。">
-    </picture>
-  </a>
+  <a href="docs/images/showcase/zh-CN/01-workspace.png"><img src="docs/images/showcase/zh-CN/01-workspace.png" width="35%" alt="工作区"></a>
+  <a href="docs/images/showcase/zh-CN/03-terminal.png"><img src="docs/images/showcase/zh-CN/03-terminal.png" width="35%" alt="终端中的构建耗时图和居中的「构建」标签"></a>
 </p>
 
-<p align="center"><sub>远程终端里的演示程序 Pocket Lab 会上报自身状态，并展示主机上的 Codex CLI 此前生成的示例回答。当前配图沿用早期版本，尚未展示新版通知、终端顶栏与窗格选择界面。</sub></p>
+<p align="center">
+  <a href="docs/images/showcase/zh-CN/02-alerts.png">通知</a> · <a href="docs/images/showcase/zh-CN/04-panes.png">窗格选择</a><br>
+  <sub>终端内嵌构建耗时图，顶部选中标签居中。截图由 Chromium 使用合成数据生成。</sub>
+</p>
 
 Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上主机，查看 AI 的工作进度、置顶常用会话，在远程工作区内切换标签。
 
 ## 安装与校验
 
+**已安装 Preview 11？** 你使用的就是正式版 0.2.4（构建 36）的同一份 APK，无需重新安装。
+
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.2.3 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.3/herdr-pocket-0.2.3.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.3/herdr-pocket-0.2.3.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.2.4 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.2.3.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.3.apk
+sha256sum -c herdr-pocket-0.2.4.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.4.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.3)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.2.2 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.4)中的证书指纹一致。在手机上打开 APK 安装。从 v0.2.3 或较早的 0.2.4 预览版覆盖升级可保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -45,23 +46,32 @@ apksigner verify --print-certs herdr-pocket-0.2.3.apk
 3. 点「保存并连接」。首次连接时，先向服务器管理员核对主机密钥指纹，确认一致后再信任。应用会保存指纹，若指纹发生变化则阻止连接。
 4. 若服务器要求两步验证，请按提示输入一次性验证码或批准推送请求。登录后，选择已有会话或点「新建终端」。
 
+在「我的主机」添加或管理主机。点首页右上角的「⋮」，可打开「SSH 密钥」或「连接帮助」。
+
 ## 查看通知
 
 在首页列表正文或空白处左右滑动，依次切换「通知」「工作区」和「我的主机」。若你还没选择页面，首次连接时有提醒会直接打开「通知」，否则打开「工作区」。
 
 铃铛角标按有通知的标签页计数，同一标签页的两个分屏只计一次。「需要关注」优先列出输入请求和错误，「已完成」显示新完成的任务。主机同名时，可根据通知中的 SSH 账号和地址区分。
 
-「通知」默认显示「未读」。每行显示任务名和状态，有消息时还会显示摘要。点标题即可进入对应窗格。使用 TalkBack 时，可听到完整的主机和终端信息。
+「通知」分为「未读」和「稍后」。紧凑列表中，任务名下方显示状态和消息摘要（如有）。同一标签页有多条通知时，共用一个标题。点任务名或摘要即可进入对应窗格。使用 TalkBack 时，可听到完整的主机和终端信息。
 
-- 点 **✓** 标为已读，或点书签放入「稍后」。这两项操作都会把通知从「未读」中移走。
-- 点列表上方的筛选按钮，在「未读」「稍后」「已读」之间切换。在「稍后」或「已读」里点回转箭头，可将通知移回「未读」。出现新状态或新消息时，通知会自动回到「未读」。
+未读行的两个操作中，左边是书签，点一下保存到「稍后」。在「稍后」里，左边换成恢复箭头，点一下移回「未读」。两页的 ✓ 都固定在最右侧，点一下标为已读。
+
+点书签将通知存入「稍后」时，列表动画会更快开始。处理一条通知后，其余条目立即补位。你可以连续处理多条通知，下一条移到指下后，再点一次就会处理下一条。
+
+底部的「撤销」通常显示 6 秒，只能撤销最近一次操作。在长列表里，如果你已经滚动到其他通知，点「撤销」会恢复刚处理的那条通知，并保留你当前的阅读位置。
+
+- 点第一组标题旁的书签进入「稍后」。书签旁的数字是已暂存的通知数。点标题旁的「未读」或按系统返回键可回到未读列表。
 - 「全部已读」只处理「未读」列表，已暂存的通知仍在「稍后」里。
+
+出现新状态或新消息时，通知会自动回到「未读」。切换列表会收起撤销条。撤销条获得焦点时暂停计时。离开通知页、打开菜单、连接断开或相关通知更新时，撤销条可能提前消失。
 
 ## 浏览工作区和置顶智能体
 
-点首页的「工作区」，查看已连接主机上的项目。每个工作区将相关标签页放在一起。例如，在同一个项目里，你可以从智能体写代码的会话切换到运行测试的终端。
+点首页的「工作区」，查看按主机分组的项目。每个工作区将相关标签页放在一起。例如，在同一个项目里，你可以从智能体写代码的会话切换到运行测试的终端。
 
-在「所有工作区」中查找项目。
+在「所有工作区」中查找项目。选定工作区后，顶部按钮显示「切换工作区」，项目标题保留工作区名称。
 
 - 要启动 Shell，在已连接的主机详情页点「新建终端」。
 - 要创建工作区，在主机详情页点「⋮ → 新建工作区」，输入名称后点「创建」，即可打开第一个终端。
@@ -72,7 +82,15 @@ apksigner verify --print-certs herdr-pocket-0.2.3.apk
 
 **在终端正文上单指横滑**，左滑前进，右滑返回，全屏程序中也能切换。多窗格标签页按桌面顺序一次切换一个窗格。滑过最后一个窗格就进入下一个标签页，手机上还没打开的标签页也能滑到。到当前工作区的两端就停。从屏幕中间起手，可避开 Android 的侧边返回手势。
 
-**在顶栏横滑**可浏览标签页名称，点标签即可打开。顶栏按主机顺序显示所有运行中的标签页，包括从本机移出的标签页。边缘渐隐表示还有更多标签。点当前的多窗格标签页，可打开以标签名为标题的窗格列表。手机一次显示一个窗格，保留桌面布局和各自的输出流，并暂停隐藏窗格的绘制。确认结束当前窗格后，会切到同一标签页里的其他可用窗格。
+在首页和终端正文横滑时，画面跟着手指移动，松手后才切换。只拖动一小段，或在两端继续向外拖动，松手后画面会回弹。相邻窗格尚未加载时，拖动过程中可能先在边缘看到窗格名称。
+
+点首页栏目或其他终端标签页，画面也会横向滑动。点通知进入窗格时，新页面从右侧滑入。点「返回」回到上一页。菜单原地展开，底部面板向上滑出。
+
+系统要求减少动态效果时，拖动过程中画面保持静止。横滑达到切换条件后，松手就直接切换。点击导航、通知列表更新和菜单开合也会跳过过渡动画。
+
+**在顶栏横滑**可浏览标签页名称。轻点终端顶部的标签，标签栏会自动滚动，让选中的标签在可滚动区域居中。第一个和最后一个标签也能居中。左右滑动标签栏可查看前后的标签，标签顺序保持不变。系统要求减少动态效果时，选中的标签直接居中。
+
+当前标签以单行显示，多窗格标签会在标题旁显示当前窗格编号。顶栏按主机顺序显示所有运行中的标签页，包括从本机移出的标签页。边缘渐隐表示还有更多标签。点当前的多窗格标签页，可打开以标签名为标题的窗格列表。手机一次显示一个窗格，保留桌面布局和各自的输出流，并暂停隐藏窗格的绘制。确认结束当前窗格后，会切到同一标签页里的其他可用窗格。
 
 | 数字位置 | 统计范围 |
 | --- | --- |
@@ -134,9 +152,14 @@ apksigner verify --print-certs herdr-pocket-0.2.3.apk
 | --- | --- |
 | 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容。快速滑动后，轻触屏幕即可停下。点快捷键栏中带底线的下箭头即可回到最新输出。安卓端终端输出转发改为原始字节与有界分批处理。双侧边缘的有色格笔画可完整显示，且不减少列数。 |
 | 在全屏程序中翻页 | 若程序开启了鼠标跟踪，上下滑动会发送滚轮事件。在未开启鼠标跟踪的备用屏幕上，可点 PgUp、PgDn，或开启「滑动翻页」，下滑翻到上一页，上滑翻到下一页。 |
-| 复制几行文字 | 长按起始字符，拖动选中文字。底部快捷键栏会显示两个按钮，左侧是「取消」，右侧是「复制」。点任一按钮后，选区清除，快捷键恢复。 |
+| 在正文中看图 | 终端程序通过 Kitty direct PNG、OSC 1337 或 SIXEL 发送图片时，图片会直接显示在终端正文中。轻点图片即可在本地放大。 |
+| 查看远程图片 | 长按明文绝对路径，例如 `/tmp/pocket-demo/preview.png`，点「查看图片」。核对 SSH 主机和路径后，点「插入图片」。每次确认后，应用才通过当前 SSH 连接的 SFTP 读取文件并在路径旁显示缩略图。点缩略图，再点「打开」确认查看原图。 |
+| 打开 HTTPS 链接 | 长按完整 HTTPS 网址，点「打开链接」。核对 SSH 主机和网址后点「打开」，在浏览器中查看。 |
+| 复制几行文字 | 长按起始字符，拖动选中文字。点「复制」复制所选文字，或点「取消」清除选区。 |
 | 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（…）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |
 | 撰写或粘贴 | 点终端底部的「更多快捷键」（…），再点铅笔。输入或粘贴内容后，选「仅粘贴」或「粘贴并回车」。 |
+
+长按识别支持更多窄屏折行情况。路径含空格时，请用成对的英文单引号或双引号括住完整路径。如果旧消息只剩图片说明或链接标题，请让对方用纯文本重发完整路径或网址。图片预览支持 PNG、JPEG、WebP 和 GIF，文件最大 8 MiB，宽和高各不超过 4,096 像素，总像素数不超过 3,145,728。全屏预览时，双指缩放或双击图片，放大后可拖动查看细节。也可点「放大」或「适应屏幕」。GIF 动画最多播放 30 秒，超过 180 帧或画布超过 1,048,576 像素时显示静态图。
 
 ## 切换应用时保持 SSH 连接
 
@@ -169,4 +192,4 @@ apksigner verify --print-certs herdr-pocket-0.2.3.apk
 
 ## 第三方组件
 
-[随 APK 分发的许可](app/src/main/assets/vendor/) 涵盖 JSch、Bouncy Castle、xterm.js、FitAddon、DM Sans 和 Material Symbols。Kotlin 标准库、JetBrains Annotations 和 Gradle Wrapper 使用 [Apache 2.0](gradle/wrapper/LICENSE)，另见 [Gradle 声明](gradle/wrapper/NOTICE)。
+[随 APK 分发的许可](app/src/main/assets/vendor/) 涵盖 JSch、Bouncy Castle、xterm.js、FitAddon、xterm.js 图片插件、DM Sans 和 Material Symbols。Kotlin 标准库、JetBrains Annotations 和 Gradle Wrapper 使用 [Apache 2.0](gradle/wrapper/LICENSE)，另见 [Gradle 声明](gradle/wrapper/NOTICE)。
