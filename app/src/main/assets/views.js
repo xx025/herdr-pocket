@@ -213,7 +213,7 @@ function createViews(model, terminals) {
             const parts = [context, detail, info.address !== title ? info.address : ''];
             description = esc([...new Set(parts.filter(Boolean))].join(' · '));
         }
-        const attrs = `data-space="${esc(space)}" data-address="${esc(info.address)}"`;
+        const attrs = `data-space="${esc(space)}" data-address="${esc(info.address)}" data-created="${paneCreatedMs(info)}"`;
         const pinLabel = formatText(info.pinned ? ui.unpinAgent : ui.pinAgent, {name: pane});
         const pin = state.canPin && (info.status || info.pinned) ?
             `<button ${action('toggleAgentPin', host.id)} ${attrs} class="icon-button agent-pin"
@@ -629,7 +629,7 @@ function createViews(model, terminals) {
                 const dot = single ? `<span class="workspace-dot" aria-hidden="true"></span>` : '';
                 return `<div class="row session-row${bucket === 'read' ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
-                    aria-label="${esc(accessible)}">
+                    data-notice="${esc(noticeToken(info))}" aria-label="${esc(accessible)}">
                     ${dot}<span class="row-info"><strong class="cut">${esc(name)}</strong>
                     ${detail}${sourceTag}</span>
                     </button>${actions.join('')}</div>`;
@@ -669,7 +669,8 @@ function createViews(model, terminals) {
             const badge = count ? `<span class="attention-count" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : '';
             const accessible = count ? formatText(ui.attentionCount, {count}) : label;
             return `<button ${action(name)} ${page.kind === name ? 'aria-current="page"' : ''} aria-label="${esc(accessible)}">
-                ${bell}<span class="cut">${esc(label)}</span>${badge}</button>`;
+                ${bell}<span class="cut">${esc(label)}</span>${badge}
+                ${page.kind === name ? '<span class="home-line" aria-hidden="true"></span>' : ''}</button>`;
         };
         const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
         let body;
@@ -695,7 +696,7 @@ function createViews(model, terminals) {
         }
         return `<div class="home-page"><nav class="home-actions" aria-label="${esc(ui.home)}">
             ${nav('attention', ui.attention)}${nav('workspacePage', ui.workspaces)}${nav('home', ui.myHosts)}
-            </nav>${body}</div>`;
+            </nav><div class="home-window"><div class="home-body">${body}</div></div></div>`;
     }
 
     function hostsPage() {

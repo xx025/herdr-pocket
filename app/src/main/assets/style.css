@@ -84,6 +84,21 @@ button {
     touch-action: manipulation;
 }
 button:active { background-color: var(--touch); }
+:where(.press-feedback) { position: relative; }
+.press-feedback::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    animation: press-feedback 340ms ease-out;
+}
+@keyframes press-feedback {
+    from { clip-path: circle(4px at var(--press-x) var(--press-y)); opacity: .16; }
+    to { clip-path: circle(145% at var(--press-x) var(--press-y)); opacity: 0; }
+}
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 button:disabled { opacity: .45; pointer-events: none; }
 input, textarea, select { min-width: 0; width: 100%; font-size: 16px; }
@@ -538,7 +553,6 @@ details[open] > summary { margin-bottom: 8px; }
     background: var(--bg);
     border-radius: 17px;
     box-shadow: var(--drop);
-    animation: appear .16s cubic-bezier(.2, 0, 0, 1);
     transform-origin: top right;
 }
 .menu .setting { min-height: 46px; padding: 7px 18px; gap: 14px; }
@@ -552,7 +566,6 @@ details[open] > summary { margin-bottom: 8px; }
     overflow-y: auto;
     border-radius: 22px 22px 0 0;
     padding: 0 0 16px;
-    animation: rise .21s cubic-bezier(.2, 0, 0, 1);
     overscroll-behavior: contain;
 }
 .sheet::before {
@@ -569,6 +582,39 @@ details[open] > summary { margin-bottom: 8px; }
 .sheet .lead { padding: 0 20px 10px; }
 .sheet .inset { padding-bottom: 4px; }
 .sheet .form { padding-bottom: 6px; padding-top: 2px; }
+#content.has-notice-undo .page { position: relative; isolation: isolate; }
+#content .notice-exit {
+    position: absolute;
+    z-index: -1;
+    margin: 0;
+    border: 0;
+    pointer-events: none;
+}
+#content.has-notice-undo { padding-bottom: 84px; scroll-padding-bottom: 84px; }
+#notice-undo {
+    position: fixed;
+    z-index: 7;
+    inset: auto 12px 12px;
+    margin-inline: auto;
+    max-width: 480px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px 4px 16px;
+    border-radius: 14px;
+    color: var(--bg);
+    background: var(--text);
+    box-shadow: var(--drop);
+    font-size: var(--detail);
+    overflow-wrap: anywhere;
+}
+#notice-undo button { flex: none; color: inherit; min-height: 44px; }
+#notice-undo button:focus-visible { outline-color: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+    #notice-undo { animation: show-undo .22s cubic-bezier(.2, 0, 0, 1); }
+}
+@keyframes show-undo { from { opacity: 0; transform: translateY(16px); } }
 #snack {
     position: fixed;
     z-index: 20;
@@ -586,9 +632,6 @@ details[open] > summary { margin-bottom: 8px; }
     line-height: 1.5;
     pointer-events: none;
 }
-@keyframes rise { from { opacity: .4; transform: translateY(20px); } }
-@keyframes appear { from { opacity: .3; transform: scale(.95); } }
-#layer { transition: background-color .14s ease-out; }
 #layer.closing { pointer-events: none; background-color: transparent; }
 #terminal:not([hidden]) ~ #snack { bottom: auto; top: calc(var(--bar) + 8px); }
 .open-tabs { margin: 12px; overflow: hidden; border-radius: 18px; background: var(--bg); }
@@ -678,8 +721,4 @@ details[open] > summary { margin-bottom: 8px; }
     #bar.terminal-bar { display: none; }
     .screen { padding-top: 2px; }
     #terminal:not([hidden]) ~ #snack { top: 4px; font-size: 12px; padding: 5px 10px; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .menu, .sheet { animation: none; }
-    #layer { transition: none; }
 }

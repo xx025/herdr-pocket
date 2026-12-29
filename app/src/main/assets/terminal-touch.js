@@ -9,6 +9,10 @@ function trackSwipeAxis(drag, x, y) {
     const dx = Math.abs(x - drag.x);
     const dy = Math.abs(y - drag.y);
     drag.crossTravel = Math.max(drag.crossTravel, dy);
+    const distance = drag.x - x;
+    if (Math.sign(distance) !== Math.sign(drag.farthest) || dx > Math.abs(drag.farthest)) {
+        drag.farthest = distance;
+    }
     if (!drag.axis && Math.max(dx, dy) >= 5) drag.axis = dy > dx ? 'y' : 'x';
 }
 
@@ -17,6 +21,7 @@ function swipeDirection(drag, event, width) {
     const distance = drag.x - event.changedTouches[0].clientX;
     const threshold = Math.max(64, Math.min(100, width * 0.24));
     if (Math.abs(distance) < Math.max(threshold, drag.crossTravel * 1.8)) return 0;
+    if (Math.abs(drag.farthest) - Math.abs(distance) >= threshold / 2) return 0;
     return Math.sign(distance);
 }
 
@@ -70,6 +75,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
     }
 
     function cancelPaneSwipe() {
+        gesture?.swipePane?.cancel();
         if (gesture) gesture.swipePane = null;
     }
 
@@ -79,6 +85,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
     }
 
     function cancelGesture() {
+        cancelPaneSwipe();
         stopMomentum();
         releaseTouch();
         brakeUntil = 0;
@@ -297,6 +304,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
 
     function beginPinch(a, b) {
         stopMomentum();
+        cancelPaneSwipe();
         clearTimeout(hold);
         gesture = null;
         const rect = root.getBoundingClientRect();
@@ -363,7 +371,8 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         const rect = grid.getBoundingClientRect();
         if (!rect.height || !rect.width) return cancelGesture();
         const {clientX: x, clientY: y} = touch;
-        const fromBody = insideSwipeArea(x) && x >= rect.left && x <= rect.right &&
+        const left = rect.left - (screen.getBoundingClientRect().left - screen.parentElement.getBoundingClientRect().left);
+        const fromBody = insideSwipeArea(x) && x >= left && x <= left + rect.width &&
             y >= rect.top && y <= rect.bottom;
         const swipePane = !braking && fromBody && canSwipePane() ? beginPaneSwipe() : null;
         document.addEventListener('touchstart', outsideTouch, {capture: true, passive: false});
@@ -408,7 +417,8 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         if (!drag.axis) return;
         clearTimeout(hold);
         if (event.cancelable) event.preventDefault();
-        if (drag.axis !== 'y' || drag.lastY === y) return;
+        if (drag.axis === 'x') return drag.swipePane?.move(x - drag.x, event.type === 'touchend');
+        if (drag.lastY === y) return;
         const previous = drag.lastY;
         const distance = previous - y;
         drag.lastY = y;
@@ -455,7 +465,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         if (drag.axis === 'x' && drag.swipePane) {
             // Full-screen programs still receive taps and vertical wheel or page gestures.
             const direction = swipeDirection(drag, event, drag.rect.width);
-            if (direction) drag.swipePane(direction);
+            drag.swipePane.finish(direction);
             return;
         }
         if (drag.pages && drag.axis === 'y') return page(drag);

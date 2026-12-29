@@ -74,6 +74,7 @@
     terminal.setFontSize(model.font);
 
     function toast(message) {
+        clearNoticeUndo();
         clearTimeout(snackTimer);
         snack.textContent = message;
         snack.hidden = false;
@@ -148,76 +149,114 @@
         savePreference('later/' + id, JSON.stringify(Array.from(state.later)));
     }
 
-    function markNoticeLater(id, address) {
-        const state = model.connection(id);
-        const info = state.terminals.find(item => item.address === address);
-        if (!info || !attentionLevel(state, info)) return;
-        const token = noticeToken(info);
-        if (state.read.delete(address)) saveRead(id, state);
-        state.later.delete(address);
-        state.later.set(address, token);
-        saveLater(id, state);
-        refreshView();
+    const undoBar = $('#notice-undo');
+    let noticeUndo;
+    let undoTimer;
+
+    function clearNoticeUndo() {
+        if (!noticeUndo) return;
+        clearTimeout(undoTimer);
+        noticeUndo = null;
+        const focused = undoBar.contains(document.activeElement);
+        undoBar.hidden = true;
+        undoBar.querySelector('button').remove();
+        content.classList.remove('has-notice-undo');
+        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger')?.focus();
     }
 
-    function markNoticeUnread(id, address) {
-        const state = model.connection(id);
-        let changed = false;
-        if (state.later.delete(address)) {
-            saveLater(id, state);
-            changed = true;
-        }
-        if (state.read.delete(address)) {
-            saveRead(id, state);
-            changed = true;
-        }
-        if (state.seen.delete(address)) {
-            saveSeen(id, state);
-            changed = true;
-        }
-        if (changed) refreshView();
-    }
-
-    function markNoticeRead(id, address) {
-        const state = model.connection(id);
-        const info = state.terminals.find(item => item.address === address);
-        if (!info || !attentionLevel(state, info)) return;
-        if (state.later.delete(address)) saveLater(id, state);
-        state.read.delete(address);
-        state.read.set(address, noticeToken(info));
-        saveRead(id, state);
-        if (info.status === 'done') {
-            state.seen.delete(address);
-            state.seen.set(address, stateToken(info));
-            saveSeen(id, state);
-        }
-        refreshView();
-    }
-
-    function markAllRead() {
-        const items = attentionTabs(model);
-        const changedHosts = new Set();
-        const changedLater = new Set();
-        const changedSeen = new Set();
-        for (const item of items) {
-            const state = model.connection(item.host.id);
-            for (const {info, bucket} of item.sessions) {
-                if (bucket !== 'unread') continue;
-                if (state.later.delete(info.address)) changedLater.add(item.host.id);
-                state.read.delete(info.address);
-                state.read.set(info.address, noticeToken(info));
-                changedHosts.add(item.host.id);
-                if (info.status === 'done') {
-                    state.seen.delete(info.address);
-                    state.seen.set(info.address, stateToken(info));
-                    changedSeen.add(item.host.id);
-                }
+    function validNoticeUndo() {
+        if (!noticeUndo || page.kind !== 'attention') return false;
+        for (const [id, changes] of noticeUndo) {
+            const state = connections.get(id);
+            if (!model.host(id) || state !== changes.state || state.phase !== 'online') return false;
+            const current = new Map(state.terminals.map(info => [info.address, info]));
+            for (const {address, token, bucket} of changes.rows) {
+                const info = current.get(address);
+                if (!info || noticeToken(info) !== token || !attentionLevel(state, info) ||
+                    state.terminalChecks.has(address) || noticeBucket(state, info) !== bucket) return false;
             }
         }
-        for (const hostId of changedLater) saveLater(hostId, model.connection(hostId));
-        for (const hostId of changedHosts) saveRead(hostId, model.connection(hostId));
-        for (const hostId of changedSeen) saveSeen(hostId, model.connection(hostId));
-        refreshView();
+        return true;
+    }
+
+    function saveNoticeChanges(changes, restore = false) {
+        for (const [id, {state, rows}] of changes) {
+            for (const [key, save] of [['read', saveRead], ['later', saveLater], ['seen', saveSeen]]) {
+                const map = state[key];
+                let changed = false;
+                for (const row of rows) {
+                    const value = (restore ? row.before : row.after)[key];
+                    if (map.get(row.address) === value) continue;
+                    map.delete(row.address);
+                    if (value !== undefined) map.set(row.address, value);
+                    changed = true;
+                }
+                if (changed) save(id, state);
+            }
+        }
+    }
+
+    function finishNoticeSlide() {
+        if (tabPress?.slide) abortTabPress();
+        sliding?.clear();
+    }
+
+    function markNotices(bucket, label, button) {
+        if (page.kind !== 'attention' || !content.contains(button)) return;
+        const {id, address} = button.dataset;
+        const shown = button.closest('.session-row')?.querySelector('.row-main').dataset.notice;
+        const pending = refreshPending;
+        finishNoticeSlide();
+        // A deferred list can contain unseen new messages, especially for Mark all.
+        if (pending && shown === undefined) return;
+        const changes = new Map();
+        const filter = page.noticeTab || 'unread';
+        for (const {host, sessions} of attentionTabs(model)) {
+            if (id && host.id !== id) continue;
+            const state = model.connection(host.id);
+            for (const session of sessions) {
+                const {info} = session;
+                if (session.bucket !== filter || (id ? info.address !== address : filter !== 'unread')) continue;
+                const token = noticeToken(info);
+                if (pending && token !== shown) return;
+                const before = {read: state.read.get(info.address), later: state.later.get(info.address),
+                    seen: state.seen.get(info.address)};
+                const after = {seen: before.seen};
+                if (bucket === 'read') {
+                    after.read = token;
+                    if (info.status === 'done') after.seen = stateToken(info);
+                } else if (bucket === 'later') after.later = token;
+                else after.seen = undefined;
+                if (!changes.has(host.id)) changes.set(host.id, {state, rows: []});
+                changes.get(host.id).rows.push({address: info.address, token, bucket, before, after});
+            }
+        }
+        if (!changes.size) return;
+        saveNoticeChanges(changes);
+        clearNoticeUndo();
+        snack.hidden = true;
+        noticeUndo = changes;
+        // A press begun on a previous Undo must never activate its replacement.
+        undoBar.querySelector('span').textContent = label;
+        undoBar.insertAdjacentHTML('beforeend', views.button('undoNotices', ui.undoAction));
+        undoBar.hidden = false;
+        content.classList.add('has-notice-undo');
+        undoTimer = setTimeout(clearNoticeUndo, 6000);
+        refreshView(changes);
+    }
+
+    undoBar.addEventListener('focusin', () => clearTimeout(undoTimer));
+    undoBar.addEventListener('focusout', () => {
+        if (noticeUndo) undoTimer = setTimeout(clearNoticeUndo, 6000);
+    });
+
+    function undoNotices() {
+        finishNoticeSlide();
+        if (!validNoticeUndo()) return clearNoticeUndo();
+        saveNoticeChanges(noticeUndo, true);
+        clearNoticeUndo();
+        refreshView('notice');
+        toast(ui.noticeUndone);
     }
 
     function markVisible() {
@@ -278,6 +317,7 @@
         if (document.hidden) {
             hideFontHint();
             abortTabPress();
+            sliding?.clear();
         }
     });
 
@@ -327,6 +367,15 @@
         syncBars();
     }
 
+    function panelFrame(panel) {
+        const {opacity, transform} = getComputedStyle(panel);
+        return {opacity, transform};
+    }
+
+    function foldedPanel(menu) {
+        return {opacity: 0, transform: menu ? 'translateY(-6px) scale(.92)' : 'translateY(min(18%, 72px))'};
+    }
+
     function dismiss(animate = true) {
         if (!modal) return;
         if (modal.kind === 'closeTerminal' && modal.request && !modal.busy) {
@@ -345,11 +394,16 @@
         }
         if (!animate || reducedMotion.matches) clear();
         else {
+            const backgroundColor = getComputedStyle(layer).backgroundColor;
+            layer.getAnimations().forEach(animation => animation.cancel());
             layer.classList.add('closing');
+            layer.animate([{backgroundColor}, {backgroundColor: 'transparent'}], {duration: 160});
             syncBars();
             panel.setAttribute('inert', '');
-            const transform = panel.classList.contains('menu') ? 'scale(.94)' : 'translateY(20px)';
-            panel.animate([{opacity: 1}, {opacity: 0, transform}], {duration: 135, easing: 'ease-in'}).onfinish = clear;
+            const start = panelFrame(panel);
+            panel.getAnimations().forEach(animation => animation.cancel());
+            panel.animate([start, foldedPanel(panel.classList.contains('menu'))],
+                {duration: 160, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards'}).onfinish = clear;
         }
         bar.removeAttribute('inert');
         content.removeAttribute('inert');
@@ -362,9 +416,18 @@
     function sheet(kind, title, body, id = '') {
         tabs.get(page.tab)?.touch?.cancelPaneSwipe();
         if (tabPress?.root) abortTabPress();
+        clearNoticeUndo();
+        const menu = kind === 'menu';
+        const previous = layer.firstElementChild;
+        const replacing = previous?.classList.contains('menu') === menu;
+        const resume = replacing && layer.classList.contains('closing');
+        const refresh = modal?.kind === kind && modal.id === id;
+        const start = resume || refresh ? panelFrame(previous) : replacing ?
+            {opacity: .72, transform: 'translateY(16px)'} : foldedPanel(menu);
+        const scrim = previous && getComputedStyle(layer).backgroundColor;
+        layer.getAnimations().forEach(animation => animation.cancel());
         layer.classList.remove('closing');
         modal = {kind, id};
-        const menu = kind === 'menu';
         if (menu || kind === 'hostMenu') modal.items = body;
         layer.classList.toggle('menu-open', menu);
         layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${esc(title)}"
@@ -374,6 +437,13 @@
         content.setAttribute('inert', '');
         screen.setAttribute('inert', '');
         layer.hidden = false;
+        if (!reducedMotion.matches) {
+            if (!refresh) layer.animate([{backgroundColor: scrim || 'transparent'}, {}], {duration: 200, easing: ease});
+            if (!refresh || previous.getAnimations().length) {
+                layer.firstElementChild.animate([start, {opacity: 1, transform: 'none'}],
+                    {duration: menu || replacing ? 190 : 260, easing: ease});
+            }
+        }
         syncBars();
     }
 
@@ -418,8 +488,12 @@
     }
 
     function render(restore = false) {
+        // This render consumes any model changes queued during the slide.
+        refreshPending = false;
+        if (!committingSlide) sliding?.clear();
         hideFontHint();
         if (!valid(page)) page = roots.home;
+        if (noticeUndo && !validNoticeUndo()) clearNoticeUndo();
         const hasTerminal = page.kind === 'terminal';
         const grid = page.kind === 'tabs';
         bar.classList.toggle('tabs-bg', grid);
@@ -517,18 +591,54 @@
         syncBars();
         if (window.innerWidth !== layoutWidth) {
             layoutWidth = window.innerWidth;
+            abortTabPress();
+            tabs.get(page.tab)?.touch?.cancelPaneSwipe();
+            sliding?.clear();
             revealTab();
         }
         updateStripFade();
     });
 
-    function transition(direction) {
-        if (reducedMotion.matches) return;
-        const surface = page.kind === 'terminal' ? tabs.get(page.tab).screen : content;
-        surface.getAnimations().forEach(animation => animation.cancel());
-        const distance = page.kind === 'terminal' ? 8 : 18;
-        surface.animate([{opacity: .55, transform: `translateX(${direction * distance}px)`},
-            {opacity: 1, transform: 'none'}], {duration: 210, easing: ease});
+    let entrance;
+
+    function transition(direction, surface = page.kind === 'terminal' ? screen : content) {
+        entrance?.cancel();
+        if (committingSlide || reducedMotion.matches) return;
+        // Deeper screens enter from the right. Back reveals the previous
+        // level from slightly behind, along the same horizontal axis.
+        const forward = direction > 0;
+        entrance = surface.animate([
+            {opacity: forward ? .62 : .76, transform: forward ? 'translateX(18%)' : 'translateX(-10%) scale(.975)'},
+            {opacity: 1, transform: 'none'}
+        ], {duration: forward ? 290 : 240, easing: 'cubic-bezier(.18,.75,.2,1)'});
+    }
+
+    function renderRoute(previous, restore, direction) {
+        if (committingSlide || reducedMotion.matches) return render(restore);
+        const nav = roots[previous.kind] && roots[page.kind] && content.querySelector('.home-actions');
+        const source = tabs.get(previous.tab);
+        const target = tabs.get(page.tab);
+        const body = nav ? content.querySelector('.home-body') : source?.screen;
+        if (body && (nav || (source && target && source !== target))) {
+            let step;
+            if (nav) {
+                const pages = Object.keys(roots);
+                step = pages.indexOf(page.kind) - pages.indexOf(previous.kind);
+            } else if (source.host === target.host) {
+                const order = paneSwipeOrder(model.connection(source.host), source);
+                const index = tab => order?.rows.findIndex(info => info?.address === tab.info.address);
+                if (index(source) >= 0 && index(target) >= 0) step = index(target) - index(source);
+            }
+            if (step || !nav) {
+                const slide = startSlide(body, null, () => {
+                    render(restore);
+                    return nav ? content.querySelector('.home-body') : target.screen;
+                }, nav || null);
+                return slide.jump(step || direction);
+            }
+        }
+        render(restore);
+        transition(direction);
     }
 
     function navigate(target, replace = false) {
@@ -537,11 +647,11 @@
             page.scroll = content.scrollTop;
             history.push(page);
         }
+        const previous = page;
         page = target;
         if (page.kind === 'terminal') model.selectedTab = page.tab;
         else if (page.kind === 'home') model.selectedTab = '';
-        render();
-        transition(target.direction || 1);
+        renderRoute(previous, false, target.direction || 1);
     }
 
     function startPage() {
@@ -554,13 +664,12 @@
         if (roots[page.kind]) page.scroll = content.scrollTop;
         selectedRoot = roots[kind];
         if (page === roots[kind]) return;
-        const reverse = Object.keys(roots).indexOf(kind) < Object.keys(roots).indexOf(page.kind);
+        const previous = page;
         dismiss(false);
         history.length = 0;
         page = roots[kind];
         model.selectedTab = '';
-        render(true);
-        transition(reverse ? -1 : 1);
+        renderRoute(previous, true, -1);
     }
 
     function back() {
@@ -572,6 +681,7 @@
         }
         if (page.kind === 'terminal' && terminal.hideExtra()) return true;
         if (!history.length && page.kind === 'home') return false;
+        const previous = page;
         if (roots[page.kind]) {
             page.scroll = content.scrollTop;
             selectedRoot = roots.home;
@@ -584,29 +694,131 @@
             if (page !== roots.home) selectedRoot = page;
         }
         model.selectedTab = page.tab || '';
-        render(true);
-        transition(-1);
+        renderRoute(previous, true, -1);
         return true;
     }
     window.pocketBack = back;
 
-    function refreshNotices() {
+    const noticeExitMs = 135;
+
+    function exitNotices(before, changes) {
+        const container = content.querySelector('.page');
+        const bounds = container.getBoundingClientRect();
+        for (const [id, {rows}] of changes) {
+            for (const {address} of rows) {
+                const old = before.get(JSON.stringify([id, address]));
+                if (!old) continue;
+                // Never reconnect a pressed element. Only the inert copy outlives the render.
+                const card = old.row.closest('.attention-tab').cloneNode(false);
+                card.append(old.row.cloneNode(true));
+                card.setAttribute('inert', '');
+                card.setAttribute('aria-hidden', 'true');
+                for (const button of card.querySelectorAll('button')) button.removeAttribute('data-act');
+                card.classList.add('notice-exit');
+                card.style.top = (old.top - bounds.top) + 'px';
+                card.style.left = (old.left - bounds.left) + 'px';
+                card.style.width = old.width + 'px';
+                container.append(card);
+                const animation = card.animate([{opacity: 1, transform: 'none'},
+                    {opacity: 0, transform: 'translateX(-18px) scale(.96)'}],
+                    {duration: noticeExitMs, easing: 'ease-out', fill: 'forwards'});
+                animation.onfinish = animation.oncancel = () => card.remove();
+            }
+        }
+    }
+
+    function animateNotices(before, headings, motion) {
+        const list = content.querySelector('.attention-page');
+        if (!list) return;
+        const removing = motion instanceof Map;
+        if (removing) exitNotices(before, motion);
+        const options = {duration: 210, easing: ease, delay: removing ? noticeExitMs : 0, fill: 'backwards'};
+        const empty = list.querySelector('.empty');
+        if (!before || empty) {
+            (empty || list).animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], options);
+            return;
+        }
+
+        // Keep live controls at their visible positions until the departing text is gone.
+        const offsets = new Map();
+        for (const heading of list.querySelectorAll('.section-title')) {
+            const old = headings.get(heading.textContent);
+            offsets.set(heading, old === undefined ? null : old - heading.getBoundingClientRect().top);
+        }
+        let lastTop = -Infinity;
+        let reordered = false;
+        for (const [key, {row, top}] of sessionPositions()) {
+            const card = row.closest('.attention-tab');
+            const target = card.classList.contains('is-single') ? card : row;
+            const old = before.get(key);
+            offsets.set(target, old ? old.top - top : null);
+            if (!removing && target === row && (!old || old.row.closest('.is-single'))) reordered = true;
+            if (!old) continue;
+            // A surviving first pane gains a source line where its removed sibling was.
+            if (removing && target === card && old.row.nextElementSibling) offsets.set(card, null);
+            if (old.top < lastTop) reordered = true;
+            lastTop = old.top;
+        }
+        // A mixed tab can change priority and pass other rows. Bring the affected
+        // cards and their headings in at their final positions instead of crossing.
+        if (reordered) {
+            const entering = new Set();
+            for (const [target, delta] of offsets) {
+                if (delta !== 0) entering.add(target.closest('.attention-tab') || target);
+            }
+            offsets.clear();
+            for (const target of entering) offsets.set(target, null);
+        }
+        // Keep the moving bottom row inside the clipped home swipe viewport.
+        const drop = Math.max(0, ...offsets.values());
+        if (drop) list.style.paddingBottom = drop + 'px';
+        for (const [target, delta] of offsets) {
+            if (delta === 0) continue;
+            const fresh = delta === null;
+            const from = fresh ? {transform: 'translateY(12px)', opacity: 0, visibility: 'hidden'} :
+                {transform: `translateY(${delta}px)`};
+            const animation = target.animate([from, {transform: 'none', opacity: 1, visibility: 'visible'}],
+                fresh && !reordered ? {...options, delay: noticeExitMs} : options);
+            if (delta === drop) animation.onfinish = () => { list.style.paddingBottom = ''; };
+        }
+    }
+
+    function refreshNotices(motion) {
+        const animate = motion && !reducedMotion.matches;
+        const before = animate && motion !== 'filter' ? sessionPositions() : null;
+        const headings = new Map();
+        if (before) {
+            for (const title of content.querySelectorAll('.attention-page .section-title')) {
+                headings.set(title.textContent, title.getBoundingClientRect().top);
+            }
+        }
         const focused = !modal && content.querySelector('.attention-page button:focus-visible');
         const row = focused && focused.closest('.session-row');
-        const index = row ? Array.from(content.querySelectorAll('.session-row')).indexOf(row) : -1;
+        const index = row ? Array.from(content.querySelectorAll('.attention-page .session-row')).indexOf(row) : -1;
         render(true);
+        if (animate) animateNotices(before, headings, motion);
         if (!focused) return;
         const buttons = content.querySelectorAll('.attention-page button');
         const same = Array.from(buttons).find(button =>
             ['act', 'id', 'address'].every(key => button.dataset[key] === focused.dataset[key]));
-        if (same) return same.focus({preventScroll: true});
+        if (same) {
+            const title = same.closest('.session-row')?.querySelector('.row-main');
+            const oldToken = row?.querySelector('.row-main').dataset.notice;
+            const target = title && oldToken !== title.dataset.notice ? title : same;
+            return target.focus({preventScroll: true});
+        }
         // A read or saved row disappears. Continue on a title, never on another quick action.
-        const titles = content.querySelectorAll('.session-row .row-main');
+        const titles = content.querySelectorAll('.attention-page .session-row .row-main');
         const next = titles[Math.min(index, titles.length - 1)];
         (next || content.querySelector('.notice-filter-trigger'))?.focus();
     }
 
-    function refreshView() {
+    function refreshView(motion) {
+        if (noticeUndo && sliding && !validNoticeUndo()) clearNoticeUndo();
+        if (roots[page.kind] && sliding && !committingSlide) {
+            refreshPending = true;
+            return;
+        }
         // A host event must not replace a form, discard IME composition, or steal focus.
         if (page.kind === 'search') {
             $('#content .page').innerHTML = views.searchResults(page.query);
@@ -615,7 +827,7 @@
             updateTerminal();
         } else if (roots[page.kind] || ['host', 'hosts', 'tabs'].includes(page.kind)) {
             page.scroll = content.scrollTop;
-            if (page.kind === 'attention') refreshNotices();
+            if (page.kind === 'attention') refreshNotices(motion);
             else render(true);
         }
         refreshMenu();
@@ -747,6 +959,225 @@
         return {key: JSON.stringify([place.group.id, layout]), rows};
     }
 
+    let sliding;
+    let committingSlide = false;
+    let refreshPending = false;
+
+    // Only the visible body and its immediate neighbor move. The navigation
+    // change is synchronous at release, before either page starts coasting.
+    function startSlide(body, neighbor, commit, nav = null) {
+        const width = body.offsetWidth;
+        const buttons = nav ? Array.from(nav.children) : [];
+        const selected = buttons.findIndex(button => button.matches('[aria-current]'));
+        const centers = buttons.map(button => button.offsetLeft + button.offsetWidth / 2);
+        let line = nav?.querySelector('.home-line');
+        let offset = 0;
+        let carry = 0;
+        let direction = 0;
+        let side;
+        let trailing;
+        let indicator = 0;
+        const animations = [];
+        const translate = x => 'translate3d(' + x + 'px,0,0)';
+
+        function clear() {
+            if (sliding !== slide) return;
+            sliding = null;
+            animations.forEach(animation => animation.cancel());
+            body.style.transform = '';
+            delete body.dataset.sliding;
+            if (line) line.style.transform = '';
+            side?.remove();
+            trailing?.remove();
+            if (refreshPending) queueMicrotask(() => {
+                // A tap may have already rendered newer content, including
+                // an animated notice change, before this microtask runs.
+                if (refreshPending && !sliding) refreshView();
+            });
+        }
+
+        function releaseSide() {
+            // Never retain an inert preview of the terminal being activated.
+            if (side?.node === tabs.get(page.tab)?.screen) return;
+            const outgoing = side;
+            side = null;
+            return outgoing;
+        }
+
+        function takeOver(step = 0) {
+            entrance?.cancel();
+            if (sliding?.body === body) {
+                carry = sliding.position();
+                indicator = sliding.indicator();
+                // A second tap in the same direction can leave part of the
+                // first outgoing page exposed until the middle page crosses zero.
+                if (step * carry > 0) trailing = sliding.releaseSide();
+            }
+            sliding?.clear();
+            sliding = slide;
+            body.dataset.sliding = '';
+        }
+
+        function jump(step) {
+            takeOver(step);
+            offset = carry;
+            finish(step);
+        }
+
+        function move(dx, releasing) {
+            if (reducedMotion.matches || !width) return;
+            // A coalesced touchend can be well ahead of the last painted frame.
+            // Use its distance to decide the destination, never to jump the track.
+            if (releasing && sliding === slide) return;
+            if (sliding !== slide) takeOver();
+            // A second forward stroke can start while the previous page is
+            // still arriving. Consume its residual offset over the first 64px.
+            const residual = carry * dx < 0 ? carry * Math.max(0, 1 - Math.abs(dx) / 64) : carry;
+            const distance = releasing ? 0 : Math.max(-width, Math.min(width, residual + dx));
+            const next = -Math.sign(releasing ? dx : distance);
+            if (direction !== next) {
+                side?.remove();
+                direction = next;
+                side = direction ? neighbor(direction) : null;
+            }
+            offset = side ? distance : distance / (4 + Math.abs(distance) / 35);
+            body.style.transform = translate(offset);
+            if (side) side.node.style.transform = translate(offset + direction * width);
+            if (line) {
+                indicator = lineOffset();
+                line.style.transform = translate(indicator);
+            }
+        }
+
+        function lineOffset() {
+            return side ? (centers[selected + direction] - centers[selected]) * Math.abs(offset) / width : 0;
+        }
+
+        function finish(choice) {
+            if (sliding !== slide) {
+                if (choice && reducedMotion.matches) commit(choice);
+                return;
+            }
+            // The validated destination belongs to this gesture, independent
+            // of how far the preceding animation had travelled.
+            if (choice) {
+                const old = body;
+                const scroll = content.scrollTop;
+                if (side && direction !== Math.sign(choice)) trailing = side;
+                else side?.remove();
+                side = null;
+                committingSlide = true;
+                try {
+                    body = commit(choice) || old;
+                } finally {
+                    committingSlide = false;
+                }
+                if (old !== body) {
+                    old.style.transform = '';
+                    delete old.dataset.sliding;
+                    direction = -Math.sign(choice);
+                    offset -= direction * width;
+                    if (nav) {
+                        indicator -= centers[selected + choice] - centers[selected];
+                        line = content.querySelector('.home-line');
+                        side = homePreview(old, scroll);
+                    } else {
+                        side = parkedScreen(old);
+                    }
+                } else if (trailing) {
+                    side = trailing;
+                    trailing = null;
+                }
+            }
+            if (!offset || reducedMotion.matches) return clear();
+            const options = {
+                duration: 140 + 160 * Math.min(1, Math.abs(offset) / width),
+                easing: 'cubic-bezier(.18,.65,.28,1)',
+                fill: 'both'
+            };
+            function coast(node, from, to) {
+                node.style.transform = '';
+                animations.push(node.animate([{transform: translate(from)}, {transform: translate(to)}], options));
+            }
+            body.dataset.sliding = '';
+            coast(body, offset, 0);
+            if (side) coast(side.node, offset + direction * width, direction * width);
+            if (trailing) coast(trailing.node, offset + 2 * direction * width, 2 * direction * width);
+            if (line) coast(line, indicator, 0);
+            animations[0].onfinish = clear;
+        }
+
+        function remaining() {
+            return 1 - (animations[0]?.effect.getComputedTiming().progress || 0);
+        }
+
+        const slide = {
+            get body() { return body; },
+            position: () => offset * remaining(),
+            indicator: () => indicator * remaining(),
+            move, jump, finish, clear, releaseSide, cancel: () => finish(0)
+        };
+        return slide;
+    }
+
+    function parkedScreen(node) {
+        node.inert = true;
+        node.style.visibility = 'visible';
+        return {node, remove() {
+            node.style.visibility = '';
+            node.style.transform = '';
+            node.inert = false;
+        }};
+    }
+
+    function panePreview(host, info, direction) {
+        if (!info) return;
+        const mounted = Array.from(tabs.values()).find(item => item.host === host &&
+            item.info.address === info.address && paneCreatedMs(item.info) === paneCreatedMs(info));
+        if (mounted?.term.element && mounted.state === 'live') return parkedScreen(mounted.screen);
+        const node = document.createElement('div');
+        node.className = 'pane-preview';
+        node.style.justifyItems = direction > 0 ? 'start' : 'end';
+        node.inert = true;
+        const place = model.connection(host).workspace.location.get(info.address);
+        const label = document.createElement('span');
+        label.textContent = place?.tab.names.get(info.address) || terminalTitle(info);
+        node.append(label);
+        screens.append(node);
+        return {node, remove: () => node.remove()};
+    }
+
+    function homePreview(body, scroll) {
+        const node = document.createElement('div');
+        node.className = 'home-page home-preview';
+        node.inert = true;
+        const bounds = content.querySelector('.home-actions').getBoundingClientRect();
+        Object.assign(node.style, {
+            left: bounds.left + 'px', top: bounds.bottom + 'px', width: bounds.width + 'px',
+            height: content.getBoundingClientRect().bottom - bounds.bottom + 'px'
+        });
+        node.append(body);
+        document.body.append(node);
+        node.scrollTop = scroll || 0;
+        return {node, remove: () => node.remove()};
+    }
+
+    function beginHomeSwipe() {
+        const pages = Object.values(roots);
+        const index = pages.indexOf(page);
+        return startSlide(content.querySelector('.home-body'), direction => {
+            const target = pages[index + direction];
+            if (!target) return;
+            const template = document.createElement('template');
+            template.innerHTML = views.pageBody({...target});
+            return homePreview(template.content.querySelector('.home-body'), target.scroll);
+        }, direction => {
+            const target = pages[index + direction];
+            if (target) home(target.kind);
+            return content.querySelector('.home-body');
+        }, content.querySelector('.home-actions'));
+    }
+
     function beginPaneSwipe(tab) {
         const state = model.connection(tab.host);
         const generation = tab.generation;
@@ -764,7 +1195,8 @@
         };
         const start = available();
         if (!start) return;
-        return direction => {
+        return startSlide(tab.screen, direction =>
+            panePreview(tab.host, start.panes[start.index + direction], direction), direction => {
             const current = available();
             if (current?.key !== start.key) return;
             const previous = start.panes[start.index + direction];
@@ -772,8 +1204,9 @@
             // Re-read the pane and its generation before using the normal open path.
             if (next && previous?.address === next.address && paneCreatedMs(previous) === paneCreatedMs(next)) {
                 openTerminal(tab.host, next, direction);
+                return tabs.get(page.tab)?.screen;
             }
-        };
+        });
     }
 
     function showAfterClose(tab, remoteExit) {
@@ -942,6 +1375,7 @@
         const createdMs = identity?.createdMs ?? paneCreatedMs(tab.info);
         const pending = state.terminalChecks.get(address);
         if (pending?.createdMs === createdMs && (!afterExit || pending.afterExit)) return;
+        if (noticeUndo?.get(id)?.rows.some(row => row.address === address)) clearNoticeUndo();
         const request = String(++requestId);
         state.terminalChecks.set(address, {request, createdMs, tab: tab?.id, afterExit});
         post('checkTerminal', {id, tab: tab?.id, address, request, afterExit});
@@ -1404,7 +1838,7 @@
                 if (group) page.expanded = new Set([group.key]);
                 dismiss();
                 render();
-                return transition(1);
+                return transition(1, content.querySelector('.home-body') || content);
             case 'newWorkspace': return workspaceDialog(id);
             case 'renameWorkspace':
                 if (!group?.writable) return toast(ui.workspaceUnavailable);
@@ -1436,17 +1870,21 @@
                 return;
             }
             case 'noticeTab':
+                if ((page.noticeTab || 'unread') === id) return dismiss();
                 page.noticeTab = id;
-                refreshView();
+                refreshView('filter');
                 return dismiss();
-            case 'markNoticeLater': return markNoticeLater(id, address);
-            case 'markNoticeUnread': return markNoticeUnread(id, address);
-            case 'markNoticeRead': return markNoticeRead(id, address);
-            case 'markAllRead': return markAllRead();
+            case 'markNoticeLater': return markNotices('later', ui.noticeSaved, button);
+            case 'markNoticeUnread': return markNotices('unread', ui.noticeRestored, button);
+            case 'markNoticeRead': return markNotices('read', ui.noticeRead, button);
+            case 'markAllRead': return markNotices('read', ui.noticesAllRead, button);
+            case 'undoNotices': return undoNotices();
             case 'toggleAgentPin': {
                 const state = model.connection(id);
                 const info = state.terminals.find(item => item.address === address);
-                if (!state.canPin || !info || !(info.status || info.pinned)) return toast(ui.sessionChanged);
+                if (!state.canPin || !info || !(info.status || info.pinned) || state.phase !== 'online' ||
+                    state.terminalChecks.has(address) || paneCreatedMs(info) !== Number(button.dataset.created) ||
+                    String(!!info.pinned) !== button.getAttribute('aria-pressed')) return toast(ui.sessionChanged);
                 if (state.pinning.has(address)) return;
                 state.pinning.add(address);
                 button.disabled = true;
@@ -1476,7 +1914,16 @@
                     if (keyboard && !modal) focusPaneTitle();
                     return;
                 }
-                const info = model.connection(id).terminals.find(item => item.address === address);
+                // Pushes can replace a session while its old row is still
+                // visible in a sliding list. Match the binding that was drawn.
+                const state = model.connection(id);
+                const info = state.terminals.find(item => item.address === address);
+                const {created, notice} = button.dataset;
+                if (!info || state.terminalChecks.has(address) ||
+                    (created !== undefined && paneCreatedMs(info) !== Number(created)) ||
+                    (notice !== undefined && refreshPending && notice !== noticeToken(info))) {
+                    return toast(ui.sessionChanged);
+                }
                 return openTerminal(id, info);
             }
             case 'switch': return switchTab(id);
@@ -1529,7 +1976,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="closeTerminal"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="moveTabHandle"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
-        '.home-page .row-main, .home-page .workspace-toggle, .attention-page [data-act], .notice-menu-list [data-act], ' +
+        '.home-page .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, .notice-menu-list [data-act], ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
@@ -1538,6 +1985,7 @@
     let lastClose = -Infinity;
     function cancelTabPress() {
         if (tabPress) {
+            tabPress.slide?.cancel();
             tabPress.target.removeEventListener('touchmove', checkTabDrag, true);
             tabPress.target.removeEventListener('touchend', endTabPress, true);
             tabPress.target.removeEventListener('touchcancel', abortTabPress, true);
@@ -1568,14 +2016,21 @@
         // A remote exit can detach the pressed element. Its touchend still
         // targets that element, but no longer reaches document.
         tabPress = {button, target, root, x, y, startedAt: event.timeStamp, axis: '', crossTravel: 0};
-        target.addEventListener('touchmove', checkTabDrag, {passive: true, capture: true});
+        target.addEventListener('touchmove', checkTabDrag, {passive: !root, capture: true});
         target.addEventListener('touchend', endTabPress, {passive: false, capture: true});
         target.addEventListener('touchcancel', abortTabPress, true);
     }, {passive: true, capture: true});
     function checkTabDrag(event) {
         if (!tabPress) return;
         const {clientX, clientY} = event.changedTouches[0];
-        if (tabPress.root) trackSwipeAxis(tabPress, clientX, clientY);
+        if (tabPress.root && tabPress.root === page) {
+            trackSwipeAxis(tabPress, clientX, clientY);
+            if (tabPress.axis === 'x') {
+                if (!tabPress.slide) tabPress.slide = beginHomeSwipe();
+                if (event.cancelable) event.preventDefault();
+                tabPress.slide.move(clientX - tabPress.x, event.type === 'touchend');
+            }
+        }
         if (Math.hypot(clientX - tabPress.x, clientY - tabPress.y) > 9) suppressTap = true;
     }
     function abortTabPress() {
@@ -1588,12 +2043,10 @@
         checkTabDrag(event);
         const {root, button, target, startedAt} = tabPress;
         if (!target.isConnected) suppressTap = true;
-        let destination;
-        if (root === page && foreground && !document.hidden && !modal) {
-            const direction = swipeDirection(tabPress, event, content.clientWidth);
-            const pages = Object.keys(roots);
-            if (direction) destination = pages[pages.indexOf(root.kind) + direction];
-        }
+        const slide = tabPress.slide;
+        const direction = root === page && foreground && !document.hidden && !modal ?
+            swipeDirection(tabPress, event, content.clientWidth) : 0;
+        tabPress.slide = null;
         // Wait for release so a slow drag cannot select text or hit a button in a new sheet.
         if (button && !suppressTap && event.timeStamp - startedAt >= 500) {
             suppressTap = true;
@@ -1601,7 +2054,7 @@
         }
         if (suppressTap && event.cancelable) event.preventDefault();
         cancelTabPress();
-        if (destination) home(destination);
+        slide?.finish(direction);
     }
     bar.addEventListener('contextmenu', event => {
         const button = event.target.closest('.workspace-tab-button[aria-keyshortcuts]');
@@ -1618,8 +2071,20 @@
         }
     });
 
+    document.addEventListener('animationend', event => {
+        if (event.animationName === 'press-feedback') event.target.classList.remove('press-feedback');
+    });
     document.addEventListener('pointerdown', event => {
-        if (event.isPrimary) pressedAction = event.target.closest(tabActions);
+        if (event.isPrimary) {
+            pressedAction = event.target.closest(tabActions);
+            const button = event.target.closest('button[data-act]:enabled');
+            if (button && !reducedMotion.matches && !button.matches('.agent-pin, .tab-drag-handle')) {
+                const rect = button.getBoundingClientRect();
+                button.style.setProperty('--press-x', event.clientX - rect.left + 'px');
+                button.style.setProperty('--press-y', event.clientY - rect.top + 'px');
+                button.classList.add('press-feedback');
+            }
+        }
         if (event.pointerType !== 'touch') suppressTap = false;
     }, true);
     document.addEventListener('click', event => {
@@ -1862,7 +2327,7 @@
     });
 
     document.addEventListener('keydown', event => {
-        if (event.repeat && event.key === 'Enter' && event.target.closest('.attention-page, .notice-menu-list')) {
+        if (event.repeat && event.key === 'Enter' && event.target.closest('.attention-page, #notice-undo, .notice-menu-list')) {
             event.preventDefault();
             return;
         }
@@ -1876,6 +2341,7 @@
     });
 
     function invalidateHost(id) {
+        if (noticeUndo?.has(id)) clearNoticeUndo();
         for (const tab of tabs.values()) {
             if (tab.host !== id) continue;
             if (tab.id === model.selectedTab) model.selectedTab = '';
@@ -1947,12 +2413,14 @@
 
     function sessionPositions() {
         const positions = new Map();
-        if (reducedMotion.matches || !['workspacePage', 'host', 'attention'].includes(page.kind)) return positions;
-        for (const row of content.querySelectorAll('.session-row .row-main')) {
-            const rect = row.getBoundingClientRect();
+        if (sliding || reducedMotion.matches || !['workspacePage', 'host', 'attention'].includes(page.kind)) return positions;
+        const notices = page.kind === 'attention';
+        const selector = notices ? '.attention-page .session-row .row-main' : '.session-row .row-main';
+        for (const row of content.querySelectorAll(selector)) {
+            const rect = (notices ? row.parentElement : row).getBoundingClientRect();
             if (!rect.height || rect.bottom < 0 || rect.top > window.innerHeight) continue;
-            const key = row.dataset.id + '/' + row.dataset.address;
-            if (!positions.has(key)) positions.set(key, {row: row.parentElement, top: rect.top});
+            const key = JSON.stringify([row.dataset.id, row.dataset.address]);
+            if (!positions.has(key)) positions.set(key, {row: row.parentElement, top: rect.top, left: rect.left, width: rect.width});
         }
         return positions;
     }
@@ -1963,7 +2431,8 @@
         const tab = tabs.get(event.tab);
         if (event.tab && (!tab || tab.host !== id)) return;
         const pending = event.request && modal?.id === id && modal.request === event.request;
-        const before = event.type === 'pinResult' || event.type === 'list' ? sessionPositions() : null;
+        const before = page.kind !== 'attention' && (event.type === 'pinResult' || event.type === 'list') ?
+            sessionPositions() : null;
         switch (event.type) {
             case 'phase':
                 state.reason = event.reason;
@@ -1977,6 +2446,7 @@
                 state.notice = event.message;
                 break;
             case 'connected':
+                if (noticeUndo?.has(id)) clearNoticeUndo();
                 state.identities.clear();
                 state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
@@ -2216,6 +2686,7 @@
                 return;
             }
             case 'language':
+                clearNoticeUndo();
                 readLanguage();
                 terminal.updateLanguage();
                 if (modal) refreshTabPicker(modal.id);
@@ -2231,8 +2702,10 @@
                 terminal.fitActive();
                 return applyTheme();
             case 'pause':
+                clearNoticeUndo();
                 tabs.get(page.tab)?.touch?.cancelPaneSwipe();
                 abortTabPress();
+                sliding?.clear();
                 foreground = false;
                 return;
             case 'resume':
