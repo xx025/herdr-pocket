@@ -127,9 +127,10 @@ function createViews(model, terminals) {
                 const total = tabs.size + 1;
                 const counter = `<button ${action('tabs')} class="icon-button" aria-label="${esc(formatText(ui.switchTabs, {count: total}))}">
                     <span class="tab-counter">${total > 99 ? ':)' : total}</span></button>`;
-                return `<div class="workspace-brand"><img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
-                    <strong>Herdr <span>Pocket</span></strong></div>` +
-                    iconButton('search', 'search', ui.searchLabel) + counter + menu;
+                return `<div class="pocket-home-toolbar"><div class="workspace-brand">
+                    <img class="mark" src="herdr-pocket.svg" alt="" width="42" height="42">
+                    <strong>Herdr <span>Pocket</span></strong></div>
+                    ${iconButton('search', 'search', ui.searchLabel)}${counter}${menu}</div>`;
             }
             case 'search':
                 return `<form class="search-mode" id="search-form">${back}
@@ -183,15 +184,15 @@ function createViews(model, terminals) {
             status(state.phase), iconButton('hostMenu', 'more_vert', formatText(ui.optionsForHost, {name: hostTitle(host)}), host.id));
     }
 
-    function workspaceSubtitle(address, details) {
+    function workspaceSubtitle(address, details, showHostPath = true) {
         const split = address.lastIndexOf('/');
-        const path = split < 0 ? '' : address.slice(0, split);
+        const path = split < 0 || !showHostPath ? '' : address.slice(0, split);
         const tail = [path, ...details].filter(Boolean).join(' · ');
         return `<span class="session-address">${esc(address.slice(split + 1))}</span>` +
             (tail ? `<span class="cut"> · ${esc(tail)}</span>` : '');
     }
 
-    function terminalRow(host, info, {context = '', tab} = {}) {
+    function terminalRow(host, info, {context = '', tab, homeWorkspace = false} = {}) {
         const state = model.connection(host.id);
         const place = state.workspace?.location.get(info.address);
         const space = place?.group.id || '';
@@ -204,7 +205,9 @@ function createViews(model, terminals) {
         let label = '';
         if (tab) {
             const details = [...new Set([pane, detail])].filter(item => item !== title && item !== info.address);
-            description = workspaceSubtitle(info.address, details);
+            description = workspaceSubtitle(info.address, homeWorkspace ?
+                [info.message || info.where].filter(text => text && text !== title && text !== info.address) : details,
+                !homeWorkspace);
             if (info.address.includes('/')) {
                 const name = [title, info.address, ...details, statusLabel(phase)].filter(Boolean).join(' · ');
                 label = ` aria-label="${esc(name)}"`;
@@ -219,7 +222,9 @@ function createViews(model, terminals) {
             `<button ${action('toggleAgentPin', host.id)} ${attrs} class="icon-button agent-pin"
                 aria-pressed="${!!info.pinned}" aria-label="${esc(pinLabel)}"
                 ${state.pinning.has(info.address) ? 'disabled' : ''}></button>` : '';
-        const rowAttrs = single ? `class="row session-row single-tab" data-tab="${esc(tab.id)}"` : 'class="row session-row"';
+        const quiet = homeWorkspace && single && !statusLabel(phase) && !info.message && !info.where;
+        const rowAttrs = single ? `class="row session-row single-tab${quiet ? ' workspace-quiet' : ''}" data-tab="${esc(tab.id)}"`
+            : 'class="row session-row"';
         return `<div ${rowAttrs}>
             <button ${action('terminal', host.id)} ${attrs} class="row-main"${label}>
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
@@ -311,11 +316,13 @@ function createViews(model, terminals) {
             const title = workspaceTabTitle(item);
             const address = tab.info.address;
             const pane = split ? `<span class="pane-address">${esc(address.slice(address.lastIndexOf('/') + 1))}</span>` : '';
+            const context = selected ? `<small class="strip-context"><span class="workspace-dot"></span>
+                <span class="cut">${esc(workspaceTitle(group))}</span>${pane}</small>` : '';
             const label = split ? ` aria-label="${esc([ui.choosePane, title, address].join(' · '))}"` : '';
             return `<div class="workspace-tab-item${selected ? ' is-current' : ''}" data-tab="${esc(item.id)}">
                 <button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
                 aria-pressed="${selected}" ${item.writable ? 'aria-keyshortcuts="F2 Shift+F10"' : ''}
-                ${split ? 'aria-haspopup="dialog"' : ''}${label}><span class="cut">${esc(title)}</span>${pane}
+                ${split ? 'aria-haspopup="dialog"' : ''}${label}><span class="row-info"><span class="cut">${esc(title)}</span>${context}</span>
                 ${split ? icon('expand_more', 18) : ''}</button></div>`;
         });
         const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
@@ -347,19 +354,18 @@ function createViews(model, terminals) {
     function workspaceTabList(group, current) {
         const state = model.connection(group.host.id);
         const visible = workspaceTabs(group);
-        const titles = visible.map(tab => workspaceTabTitle(tab));
         const reorderable = group.writable && visible.length > 1;
         const statuses = [];
         const html = visible.map((tab, index) => {
-            const title = titles[index];
+            const title = workspaceTabTitle(tab);
             const selected = tab === current;
             const pane = workspacePane(state, group, tab);
             const count = paneCount(tab);
             const split = count > 1;
             const fullAddress = pane?.address || tab.sessions[0].address;
             const address = fullAddress.slice(fullAddress.lastIndexOf('/') + 1);
-            const showContext = split || titles.indexOf(title) !== titles.lastIndexOf(title);
-            const countLabel = split ? formatText(ui.paneCount, {count}) : '';
+            const paneName = tab.names.get(fullAddress) || pane?.name;
+            const subtitle = split ? formatText(ui.paneCount, {count}) : paneName;
             const name = title + ' · ' + fullAddress;
             const statusId = 'workspace-tab-status-' + index;
             statuses.push(workspaceTabStatus(state, tab));
@@ -383,17 +389,18 @@ function createViews(model, terminals) {
                     aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count, address: fullAddress}) : name)}">
                 <span class="row-info"><span class="picker-title-line"><strong class="cut">${esc(title)}</strong>
                     <span class="workspace-tab-status" id="${statusId}" data-picker-status="${index}"></span></span>
-                ${showContext ? `<small class="picker-context"><bdi class="cut" dir="rtl">${esc(address)}</bdi>
-                    ${countLabel ? `<span>· ${esc(countLabel)}</span>` : ''}</small>` : ''}</span></button>${edit}${related}${manage}</div>`;
+                <small class="picker-context">${selected ? icon('check', 16) : ''}
+                    <bdi class="cut" dir="rtl">${esc(address)}</bdi>
+                    ${subtitle && (split || subtitle !== title) ? `<span class="cut">· ${esc(subtitle)}</span>` : ''}</small></span></button>${edit}${related}${manage}</div>`;
         }).join('');
         return {html, statuses};
     }
 
-    function workspaceGroup(group, page, index) {
+    function workspaceGroup(group, page, index, homeWorkspace = false) {
         const id = group.host.id;
         const expanded = page.expanded.has(group.key);
         const name = workspaceTitle(group);
-        const title = page.id ? name : name + ' · ' + hostTitle(group.host);
+        const title = page.id || homeWorkspace ? name : name + ' · ' + hostTitle(group.host);
         const count = group.sessions.length;
         const groupAction = (act, symbol, label) => `<button ${action(act, id)} data-space="${esc(group.id)}"
             class="icon-button" aria-label="${esc(label)}">${icon(symbol, 20)}</button>`;
@@ -404,7 +411,7 @@ function createViews(model, terminals) {
             if (tab.sessions.length > 1) {
                 body.push(`<h3 class="workspace-tab" data-tab="${esc(tab.id)}"><span class="cut">${esc(workspaceTabTitle(tab))}</span></h3>`);
             }
-            for (const info of tab.sessions) body.push(terminalRow(group.host, info, {tab}));
+            for (const info of tab.sessions) body.push(terminalRow(group.host, info, {tab, homeWorkspace}));
         }
         return `<section class="workspace-group" data-color="${group.color}" data-id="${esc(id)}" data-space="${esc(group.id)}">
             <div class="workspace-heading">
@@ -456,9 +463,31 @@ function createViews(model, terminals) {
             html += `<p class="info-line">${esc(ui.layoutUnavailable)}</p>`;
         }
         if (pinned.length) html += `<div class="pinned-list">${section(ui.pinned)}${rows(pinned)}</div>`;
-        html += visible.map((group, index) => workspaceGroup(group, page, index)).join('');
-        if (other.length) html += section(groups.length ? ui.otherSessions : ui.herdrSessions) + rows(other);
-        return html;
+        const homeWorkspace = page.kind === 'workspacePage';
+        if (homeWorkspace) {
+            const projectsByHost = new Map();
+            visible.forEach((group, index) => {
+                if (!projectsByHost.has(group.host.id)) projectsByHost.set(group.host.id, []);
+                projectsByHost.get(group.host.id).push(workspaceGroup(group, page, index, true));
+            });
+            const projectHosts = hosts.filter(host => projectsByHost.has(host.id));
+            html += projectHosts.map(host => {
+                const name = hostTitle(host);
+                const duplicate = projectHosts.some(other => other.id !== host.id && hostTitle(other) === name);
+                const label = duplicate ? profileAddress(host) : name;
+                return `<section class="workspace-host-group">
+                    <h2 class="workspace-host-title">${icon('computer', 17)}<span class="cut">${esc(label)}</span></h2>
+                    <div class="workspace-projects">${projectsByHost.get(host.id).join('')}</div>
+                </section>`;
+            }).join('');
+        } else {
+            html += visible.map((group, index) => workspaceGroup(group, page, index)).join('');
+        }
+        if (other.length) {
+            const ungrouped = section(groups.length ? ui.otherSessions : ui.herdrSessions) + rows(other);
+            html += homeWorkspace ? `<div class="workspace-other">${ungrouped}</div>` : ungrouped;
+        }
+        return homeWorkspace ? `<section class="workspace-home">${html}</section>` : html;
     }
 
     function workspacePicker(page) {
@@ -514,7 +543,7 @@ function createViews(model, terminals) {
             const createdMs = paneCreatedMs(info);
             const selected = current.address === address && current.createdMs === createdMs;
             const title = tab.names.get(address) || terminalTitle(info);
-            const detail = [address, formatText(ui.paneNumber, {number: ++index}), info.cwd].filter(Boolean).join(' · ');
+            const number = formatText(ui.paneNumber, {number: ++index});
             const local = open.get(address);
             const phase = state.phase !== 'online' ? state.phase :
                 local?.state === 'attaching' ? 'connecting' :
@@ -522,10 +551,12 @@ function createViews(model, terminals) {
             return `<div class="row pane-row${selected ? ' is-current' : ''}">
                 <button ${tabAction('terminal', group, tab)} data-address="${esc(address)}" data-created="${createdMs}"
                     class="row-main" ${selected ? 'aria-current="true"' : ''}>
+                    <span class="pane-index" data-color="${group.color}" aria-hidden="true">${selected ? icon('check', 20) : index}</span>
                     <span class="row-info"><span class="picker-title-line"><strong>${esc(title)}</strong>
                     ${slot(status(phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable))}</span>
-                    <small>${esc(detail)}</small></span>
-                    ${selected ? icon('check', 20) : ''}
+                    <small class="picker-context"><span class="sr-only">${esc(number)}</span>
+                        <bdi class="cut" dir="rtl">${esc(address)}</bdi>
+                        ${info.cwd ? `<span class="cut">· ${esc(info.cwd)}</span>` : ''}</small></span>
                 </button>${closeTargetButton(host, info, group.id, tab.id)}
             </div>`;
         }).join('');
@@ -580,16 +611,18 @@ function createViews(model, terminals) {
         const countIn = list => list.reduce((sum, g) => sum + g.sessions.length, 0);
         const unreadTotal = countIn(unreadGroups);
         const laterTotal = countIn(laterGroups);
-        const filterLabel = activeFilter === 'later'
-            ? (laterTotal ? formatText(ui.laterCountLabel, {count: laterTotal}) : ui.laterTab)
-            : activeFilter === 'read'
-                ? ui.readHistory
-                : (unreadTotal ? formatText(ui.unreadCountLabel, {count: unreadTotal}) : ui.unreadTab);
-        const toolbar = `<div class="notice-toolbar">
-            <button ${action('noticeFilterMenu')} class="notice-filter-trigger" aria-haspopup="dialog" aria-label="${esc(ui.filterNotices)} · ${esc(filterLabel)}">
-                <span class="cut">${esc(filterLabel)}</span>${icon('expand_more', 18)}</button>
-            ${activeFilter === 'unread' && unreadTotal ? `<button ${action('markAllRead')} class="text-button notice-mark-all">${esc(ui.markAllRead)}</button>` : ''}
+        const filter = (key, label, count) => {
+            const selected = key === activeFilter;
+            return `<button ${action('noticeTab', key)} class="notice-filter${selected ? ' notice-filter-trigger' : ''}"
+                aria-pressed="${selected}">${esc(label)}${count ? ` <span>${count}</span>` : ''}</button>`;
+        };
+        const toolbar = `<div class="notice-toolbar" role="group" aria-label="${esc(ui.filterNotices)}">
+            ${filter('unread', ui.unreadTab, unreadTotal)}
+            ${filter('later', ui.laterTab, laterTotal)}
+            ${filter('read', ui.readHistory)}
         </div>`;
+        const markAll = activeFilter === 'unread' && unreadTotal
+            ? `<button ${action('markAllRead')} class="text-button notice-mark-all">${esc(ui.markAllRead)}</button>` : '';
 
         const renderGroup = (item) => {
             const {host, place, sessions} = item;
@@ -602,12 +635,12 @@ function createViews(model, terminals) {
             const rows = sessions.map(({info, bucket}) => {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
                 const statusText = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
-                const message = info.message && info.message.trim() !== info.program ? info.message.trim() : '';
-                const detail = `<small class="notice-detail">${status(info.status, statusText)}
-                    ${message ? `<span class="cut">${esc(message)}</span>` : ''}</small>`;
-                const sourceTag = single && (multiHost || sameName)
-                    ? `<span class="notice-source${sameName ? ' has-account' : ''}">${esc(source)}</span>`
-                    : '';
+                const message = info.message?.trim();
+                const summary = message && ![name, info.program, statusText, title].includes(message) ? message : '';
+                const detail = summary ? `<small class="notice-detail cut">${esc(summary)}</small>` : '';
+                const origin = sameName ? source : [workspaceName, multiHost && source].filter(Boolean).join(' · ');
+                const sourceTag = single && origin && origin !== name
+                    ? `<span class="notice-source${sameName ? ' has-account' : ' cut'}">${esc(origin)}</span>` : '';
                 const accessible = [...new Set([name, statusText, message, info.program, place && title,
                     workspaceName, hostTitle(host), source, info.address].filter(Boolean))].join(' · ');
                 const actionName = [name, multiHost ? source : '', info.address].filter(Boolean).join(' · ');
@@ -626,11 +659,12 @@ function createViews(model, terminals) {
                         class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name: actionName}))}"
                         title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
-                const dot = single ? `<span class="workspace-dot" aria-hidden="true"></span>` : '';
+                const symbol = {blocked: '!', error: '×', done: '✓'}[info.status];
                 return `<div class="row session-row${bucket === 'read' ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
-                    data-notice="${esc(noticeToken(info))}" aria-label="${esc(accessible)}">
-                    ${dot}<span class="row-info"><strong class="cut">${esc(name)}</strong>
+                    data-notice="${esc(noticeToken(info))}" data-created="${paneCreatedMs(info)}" aria-label="${esc(accessible)}">
+                    <span class="status ${info.status}" aria-hidden="true" title="${esc(statusText)}">${symbol}</span>
+                    <span class="row-info"><strong class="cut">${esc(name)}</strong>
                     ${detail}${sourceTag}</span>
                     </button>${actions.join('')}</div>`;
             }).join('');
@@ -640,7 +674,7 @@ function createViews(model, terminals) {
         };
 
         const currentList = activeFilter === 'later' ? laterGroups : activeFilter === 'read' ? readGroups : unreadGroups;
-        const sections = [toolbar];
+        const sections = [];
         if (!currentList.length) {
             const msg = activeFilter === 'later' ? ui.noLaterNotices
                 : activeFilter === 'read' ? ui.noReadNotices : ui.nothingPending;
@@ -648,15 +682,15 @@ function createViews(model, terminals) {
             sections.push(empty('check', msg, hint));
         } else {
             let lastLevel;
-            for (const item of currentList) {
+            for (const [index, item] of currentList.entries()) {
                 if (activeFilter !== 'read' && lastLevel !== item.level) {
-                    sections.push(section(item.level === 2 ? ui.needsYou : ui.completed));
+                    sections.push(section(item.level === 2 ? ui.needsYou : ui.completed, index === 0 ? markAll : ''));
                 }
                 lastLevel = item.level;
                 sections.push(renderGroup(item));
             }
         }
-        return `<div class="attention-page">${sections.join('')}</div>`;
+        return `<div class="attention-page">${toolbar}<div class="notice-results">${sections.join('')}</div></div>`;
     }
 
     function homePage(page) {

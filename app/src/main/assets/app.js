@@ -161,7 +161,7 @@
         undoBar.hidden = true;
         undoBar.querySelector('button').remove();
         content.classList.remove('has-notice-undo');
-        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger')?.focus();
+        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger[aria-pressed=true]')?.focus();
     }
 
     function validNoticeUndo() {
@@ -382,7 +382,6 @@
             post('cancelClose', {id: modal.id, request: modal.request});
         }
         const panes = modal.kind === 'panes';
-        const focusFilter = modal.kind === 'noticeFilter' && layer.querySelector('button:focus-visible');
         if (modal.kind === 'workspaceTabs') clearDragVisuals();
         modal = null;
         const panel = layer.firstElementChild;
@@ -409,7 +408,6 @@
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
         if (panes) focusPaneTitle();
-        if (focusFilter) content.querySelector('.notice-filter-trigger')?.focus();
         markVisible();
     }
 
@@ -734,8 +732,16 @@
         if (removing) exitNotices(before, motion);
         const options = {duration: 210, easing: ease, delay: removing ? noticeExitMs : 0, fill: 'backwards'};
         const empty = list.querySelector('.empty');
-        if (!before || empty) {
-            (empty || list).animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], options);
+        if (motion.filterDirection) {
+            const offset = motion.filterDirection * 16;
+            list.querySelector('.notice-results').animate([
+                {opacity: .45, transform: `translateX(${offset}px)`},
+                {opacity: 1, transform: 'none'}
+            ], options);
+            return;
+        }
+        if (empty) {
+            empty.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], options);
             return;
         }
 
@@ -785,7 +791,7 @@
 
     function refreshNotices(motion) {
         const animate = motion && !reducedMotion.matches;
-        const before = animate && motion !== 'filter' ? sessionPositions() : null;
+        const before = animate && !motion.filterDirection ? sessionPositions() : null;
         const headings = new Map();
         if (before) {
             for (const title of content.querySelectorAll('.attention-page .section-title')) {
@@ -810,7 +816,7 @@
         // A read or saved row disappears. Continue on a title, never on another quick action.
         const titles = content.querySelectorAll('.attention-page .session-row .row-main');
         const next = titles[Math.min(index, titles.length - 1)];
-        (next || content.querySelector('.notice-filter-trigger'))?.focus();
+        (next || content.querySelector('.notice-filter-trigger[aria-pressed=true]'))?.focus();
     }
 
     function refreshView(motion) {
@@ -1848,32 +1854,17 @@
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
-            case 'noticeFilterMenu': {
-                const items = attentionTabs(model);
-                const counts = {unread: 0, later: 0, read: 0};
-                for (const item of items) {
-                    for (const s of item.sessions) counts[s.bucket]++;
-                }
+            case 'noticeTab': {
+                if (page.kind !== 'attention' || !content.contains(button)) return;
                 const current = page.noticeTab || 'unread';
-                const row = (key, label, count) => `<button type="button" data-act="noticeTab" data-id="${key}"
-                    class="notice-menu-item${current === key ? ' active' : ''}" aria-pressed="${current === key}">
-                    <span>${esc(label)}</span>${count ? `<small>${count > 99 ? '99+' : count}</small>` : ''}
-                    ${current === key ? views.icon('check', 18) : ''}</button>`;
-                const body = `<div class="notice-menu-list">${
-                    row('unread', ui.unreadTab, counts.unread) +
-                    row('later', ui.laterTab, counts.later) +
-                    row('read', ui.readHistory, 0)
-                }</div>`;
-                const keyboard = button.matches(':focus-visible');
-                sheet('noticeFilter', ui.filterNotices, body);
-                if (keyboard) layer.querySelector('[aria-pressed="true"]').focus();
-                return;
-            }
-            case 'noticeTab':
-                if ((page.noticeTab || 'unread') === id) return dismiss();
+                if (current === id) return;
+                const filters = ['unread', 'later', 'read'];
+                const filterDirection = Math.sign(filters.indexOf(id) - filters.indexOf(current));
+                finishNoticeSlide();
+                clearNoticeUndo();
                 page.noticeTab = id;
-                refreshView('filter');
-                return dismiss();
+                return refreshView({filterDirection});
+            }
             case 'markNoticeLater': return markNotices('later', ui.noticeSaved, button);
             case 'markNoticeUnread': return markNotices('unread', ui.noticeRestored, button);
             case 'markNoticeRead': return markNotices('read', ui.noticeRead, button);
@@ -1976,7 +1967,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="closeTerminal"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="moveTabHandle"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
-        '.home-page .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, .notice-menu-list [data-act], ' +
+        '.home-page .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
@@ -2302,8 +2293,8 @@
     });
 
     layer.addEventListener('keydown', event => {
-        if (event.key === 'Tab' && (modal?.kind === 'panes' || modal?.kind === 'noticeFilter')) {
-            const buttons = layer.querySelectorAll('.pane-row button:not(:disabled), .notice-menu-item');
+        if (event.key === 'Tab' && modal?.kind === 'panes') {
+            const buttons = layer.querySelectorAll('.pane-row button:not(:disabled)');
             const first = buttons[0], last = buttons[buttons.length - 1];
             if (!first) {
                 event.preventDefault();
@@ -2327,7 +2318,7 @@
     });
 
     document.addEventListener('keydown', event => {
-        if (event.repeat && event.key === 'Enter' && event.target.closest('.attention-page, #notice-undo, .notice-menu-list')) {
+        if (event.repeat && event.key === 'Enter' && event.target.closest('.attention-page, #notice-undo')) {
             event.preventDefault();
             return;
         }
