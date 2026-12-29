@@ -297,6 +297,7 @@
     "waitingForServer": "等待服务器验证…",
     "loginSettingsUnavailable": "无法读取登录设置，请编辑主机后重试",
     "connectingSsh": "正在连接 SSH…",
+    "waitingForNetwork": "等待网络…",
     "connectingCore": "正在连接 Herdr Core…",
     "coreHandshakeTimeout": "Herdr Core 握手超时，请检查远端 hc 的安装路径",
     "coreTimeout": "Herdr Core 响应超时，请重新连接",

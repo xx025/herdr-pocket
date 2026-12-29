@@ -242,26 +242,20 @@
     .xterm .xterm-scrollable-element > .invisible.fade { transition: none; }
 }
 
-/* Opening and reconnecting must use the same grid size as the live session. */
+/* Dock the status strip above the shortcut bar so it never covers terminal output. */
 #term-state.term-overlay {
-    position: absolute;
-    z-index: 2;
-    grid-area: auto;
-    top: 6px;
-    left: 8px;
-    right: 8px;
-    margin-inline: auto;
-    max-width: 480px;
+    position: static;
+    flex: 0 0 auto;
+    min-height: 44px;
     padding: 0 6px 0 14px;
-    background: var(--terminal-float);
+    background: var(--terminal-key-surface);
     color: var(--terminal-key-ink);
-    border: 1px solid var(--terminal-float-line);
-    border-radius: 14px;
-    box-shadow: var(--drop);
+    border-top: 1px solid var(--terminal-key-line);
+    border-radius: 0;
+    box-shadow: none;
 }
-#term-state.term-overlay .wrap { padding-block: 8px; }
-#term-state.term-overlay .text-button { max-width: 45%; }
+#term-state.term-overlay .wrap { padding-block: 6px; }
+#term-state.term-overlay .text-button { max-width: 45%; flex: none; }
 @media (max-height: 275px) {
-    #term-state.term-overlay { top: 2px; }
     #term-state.term-overlay .wrap { max-height: 44px; padding-block: 2px; }
 }

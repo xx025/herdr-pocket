@@ -297,6 +297,7 @@
     "waitingForServer": "Waiting for verification…",
     "loginSettingsUnavailable": "Couldn’t load sign-in settings. Edit this host and try again.",
     "connectingSsh": "Connecting via SSH…",
+    "waitingForNetwork": "Waiting for network…",
     "connectingCore": "Connecting to Herdr Core…",
     "coreHandshakeTimeout": "Herdr Core timed out during startup. Check the path to hc on the host.",
     "coreTimeout": "Herdr Core timed out. Reconnect to try again.",

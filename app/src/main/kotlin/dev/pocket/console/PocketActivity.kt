@@ -10,6 +10,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -48,8 +50,17 @@ class PocketActivity : Activity() {
     }
     private val sessions = ConcurrentHashMap<String, Active>()
     private val reconnectPolicy = ReconnectPolicy()
+    private val networkPolicy = NetworkMonitorPolicy()
     private val pendingReconnects = ConcurrentHashMap<String, Runnable>()
     private val reconnectGenerations = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+    private val closingCount = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val pendingNetworkRetry = ConcurrentHashMap.newKeySet<String>()
+    private var connectivity: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile private var lastHandledNetworkGen = 0L
+    private val networkSwitchTask = Runnable { handleNetworkSwitch() }
+    private val networkLostTask = Runnable { handleNetworkLost() }
     @Volatile private var appForeground = false
 
     private fun bumpReconnectGen(id: String): Long =
@@ -104,6 +115,126 @@ class PocketActivity : Activity() {
         web.webViewClient = LocalAssets()
         web.addJavascriptInterface(Bridge(), "Pocket")
         web.loadUrl(ORIGIN + "index.html")
+        registerNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val event = networkPolicy.onAvailable(network.networkHandle)
+                if (event == NetworkMonitorPolicy.Event.CHANGED && !stopped) {
+                    main.removeCallbacks(networkLostTask)
+                    networkGeneration.incrementAndGet()
+                    main.removeCallbacks(networkSwitchTask)
+                    main.postDelayed(networkSwitchTask, NetworkMonitorPolicy.STABILIZE_MS)
+                }
+            }
+
+            override fun onLost(network: Network) {
+                val event = networkPolicy.onLost(network.networkHandle)
+                if (event == NetworkMonitorPolicy.Event.LOST && !stopped) {
+                    main.removeCallbacks(networkSwitchTask)
+                    main.removeCallbacks(networkLostTask)
+                    main.postDelayed(networkLostTask, NetworkMonitorPolicy.STABILIZE_MS)
+                }
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+            connectivity = manager
+            networkCallback = callback
+        } catch (_: RuntimeException) {
+            // Restricted environments may deny network callbacks; keep manual reconnect working.
+        }
+    }
+
+    private fun closeWithBarrier(
+        id: String, old: Active, notifyDisconnect: Boolean, willReconnect: Boolean, nextPhaseReason: String? = null
+    ) {
+        val counter = closingCount.getOrPut(id) { java.util.concurrent.atomic.AtomicInteger(0) }
+        counter.incrementAndGet()
+        val retryGen = bumpReconnectGen(id)
+        main.post {
+            dialogs.cancel(old.owner)
+            updateConnections()
+            val stillCurrent = !stopped && reconnectGenerations[id]?.get() == retryGen && sessions[id] == null
+            if (notifyDisconnect && stillCurrent) {
+                deliver(hostEvent(id, json("type" to "disconnected", "reason" to "sshDisconnected", "willReconnect" to willReconnect)))
+                if (nextPhaseReason != null) {
+                    deliver(hostEvent(id, json("type" to "phase", "reason" to nextPhaseReason, "auto" to true)))
+                }
+            }
+            // Start closing only after main has delivered disconnected(+phase) so successor can never overtake it.
+            network.execute {
+                try {
+                    old.connection.close()
+                } finally {
+                    val remaining = counter.decrementAndGet()
+                    if (remaining == 0 && pendingNetworkRetry.contains(id) && !stopped) {
+                        main.post {
+                            if (!stopped && reconnectGenerations[id]?.get() == retryGen && pendingNetworkRetry.contains(id)) {
+                                onControl { attemptDeferredNetworkRetry(id) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun attemptDeferredNetworkRetry(id: String) {
+        if (stopped || sessions.containsKey(id)) {
+            pendingNetworkRetry.remove(id)
+            return
+        }
+        if ((closingCount[id]?.get() ?: 0) > 0) return
+        if (!networkPolicy.hasNetwork || (!appForeground && !background.isEnabled)) return
+        if (!reconnectPolicy.isEligible(id)) {
+            pendingNetworkRetry.remove(id)
+            return
+        }
+        if (pendingNetworkRetry.remove(id)) {
+            connect(id, auto = true)
+        }
+    }
+
+    private fun handleNetworkLost() {
+        if (stopped || networkPolicy.hasNetwork) return
+        val targets = (pendingReconnects.keys.toList() + sessions.keys.toList()).distinct()
+            .filter { reconnectPolicy.isEligible(it) }
+        for (id in targets) {
+            reconnectPolicy.markWaitingForNetwork(id)
+            pendingNetworkRetry.add(id)
+            cancelReconnect(id, notifyOffline = false)
+            val old = sessions.remove(id)
+            if (old != null) {
+                closeWithBarrier(id, old, notifyDisconnect = true, willReconnect = true, nextPhaseReason = "waitingForNetwork")
+            } else {
+                send(hostEvent(id, json("type" to "phase", "reason" to "waitingForNetwork", "auto" to true)))
+            }
+        }
+    }
+
+    private fun handleNetworkSwitch() {
+        if (stopped || !networkPolicy.hasNetwork) return
+        if (!appForeground && !background.isEnabled) return
+        val expectedNetGen = networkGeneration.get()
+        lastHandledNetworkGen = expectedNetGen
+        onControl {
+            if (stopped || !networkPolicy.hasNetwork || (!appForeground && !background.isEnabled)) return@onControl
+            if (networkGeneration.get() != expectedNetGen) return@onControl
+            val targets = reconnectPolicy.prepareNetworkSwitch(sessions.keys.toList())
+            for (id in targets) {
+                pendingNetworkRetry.add(id)
+                val old = sessions.remove(id)
+                if (old != null) {
+                    closeWithBarrier(id, old, notifyDisconnect = true, willReconnect = true, nextPhaseReason = "connectingSsh")
+                } else if ((closingCount[id]?.get() ?: 0) == 0) {
+                    attemptDeferredNetworkRetry(id)
+                }
+            }
+        }
     }
 
     private fun keyboardChanged(visible: Boolean) {
@@ -182,6 +313,10 @@ class PocketActivity : Activity() {
         background.resume()
         sessions.values.forEach { active -> network.execute(active.connection::checkLogin) }
         send(json("type" to "resume", "night" to isNight()))
+        if (networkGeneration.get() > lastHandledNetworkGen && networkPolicy.hasNetwork) {
+            main.removeCallbacks(networkSwitchTask)
+            main.postDelayed(networkSwitchTask, NetworkMonitorPolicy.STABILIZE_MS)
+        }
     }
 
     override fun onPause() {
@@ -208,6 +343,13 @@ class PocketActivity : Activity() {
 
     override fun onDestroy() {
         stopped = true
+        main.removeCallbacks(networkSwitchTask)
+        main.removeCallbacks(networkLostTask)
+        networkCallback?.let { cb ->
+            try { connectivity?.unregisterNetworkCallback(cb) } catch (_: RuntimeException) {}
+        }
+        networkCallback = null
+        connectivity = null
         cancelAllReconnects()
         background.close()
         dialogs.close()
@@ -283,14 +425,20 @@ class PocketActivity : Activity() {
                             dialogs.cancel(item.owner)
                             updateConnections()
                             val reason = event.text("reason")
-                            val delay = reconnectPolicy.nextDelayMs(
-                                item.id, reason, appForeground || background.isEnabled
+                            val decision = reconnectPolicy.nextDecision(
+                                item.id, reason, appForeground || background.isEnabled,
+                                networkAvailable = networkPolicy.hasNetwork
                             )
-                            val willReconnect = delay != null && !stopped
+                            val willReconnect = decision !is ReconnectPolicy.RetryDecision.Stop && !stopped
                             event.put("willReconnect", willReconnect)
                             deliver(hostEvent(item.id, event))
-                            if (willReconnect && delay != null) {
-                                scheduleReconnect(item.id, delay)
+                            if (!stopped) {
+                                when (decision) {
+                                    is ReconnectPolicy.RetryDecision.RetryAfter -> scheduleReconnect(item.id, decision.delayMs)
+                                    is ReconnectPolicy.RetryDecision.WaitForNetwork ->
+                                        send(hostEvent(item.id, json("type" to "phase", "reason" to "waitingForNetwork", "auto" to true)))
+                                    is ReconnectPolicy.RetryDecision.Stop -> Unit
+                                }
                             }
                             continue
                         }
@@ -558,7 +706,7 @@ class PocketActivity : Activity() {
         val active = Active(owner, connection)
         sessions[id] = active
         if (auto) {
-            send(hostEvent(id, json("type" to "phase", "reason" to "connectingSsh")))
+            send(hostEvent(id, json("type" to "phase", "reason" to "connectingSsh", "auto" to true)))
         }
         main.post {
             background.beforeLogin {
@@ -568,13 +716,16 @@ class PocketActivity : Activity() {
     }
 
     private fun disconnect(id: String, notify: Boolean = true, manual: Boolean = true) {
+        val wasWaiting = if (manual) {
+            reconnectPolicy.isWaitingForNetwork(id) || pendingNetworkRetry.remove(id)
+        } else false
         val cancelledPending = if (manual) {
             reconnectPolicy.recordManualDisconnect(id)
             cancelReconnect(id, notifyOffline = false)
         } else false
         val old = sessions.remove(id)
         if (old == null) {
-            if (cancelledPending && notify) {
+            if ((cancelledPending || wasWaiting) && notify) {
                 main.post {
                     if (!stopped && sessions[id] == null) {
                         deliver(hostEvent(id, json("type" to "disconnected", "message" to "", "willReconnect" to false)))

@@ -1807,12 +1807,16 @@
                     state.autoResume = activeTab && activeTab.host === id && activeTab.info.createdMs > 0
                         ? {tabId: activeTab.id, address: activeTab.info.address, createdMs: activeTab.info.createdMs}
                         : null;
+                    // Keep last workspace/strip read-only during soft reconnect so the top bar does not collapse.
+                    Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
+                        loading: false, resume: '', writable: false,
+                        canPin: false, canClose: false, closing: null, layoutError: false});
                 } else {
                     state.autoResume = null;
+                    Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
+                        terminals: [], loading: false, resume: '', spaces: [], workspace: null, writable: false,
+                        canPin: false, canClose: false, closing: null, layoutError: false});
                 }
-                Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
-                    terminals: [], loading: false, resume: '', spaces: [], workspace: null, writable: false,
-                    canPin: false, canClose: false, closing: null, layoutError: false});
                 state.pinning.clear();
                 for (const item of tabs.values()) {
                     if (item.host === id) {
