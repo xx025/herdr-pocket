@@ -641,9 +641,7 @@ function createViews(model, terminals) {
                 const accessible = [...new Set([name, statusText, message, info.program, place && title,
                     workspaceName, hostTitle(host), source, info.address].filter(Boolean))].join(' · ');
                 const actionName = [name, multiHost ? source : '', info.address].filter(Boolean).join(' · ');
-                const actions = [`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
-                        class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
-                        title="${esc(ui.markRead)}">${icon('check', 20)}</button>`];
+                const actions = [];
                 if (bucket === 'unread') {
                     actions.push(`<button ${action('markNoticeLater', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-later" aria-label="${esc(formatText(ui.laterNamed, {name: actionName}))}"
@@ -653,6 +651,9 @@ function createViews(model, terminals) {
                         class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name: actionName}))}"
                         title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
+                actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
+                    class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
+                    title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
                 const symbol = {blocked: '!', error: '×', done: '✓'}[info.status];
                 return `<div class="row session-row"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
@@ -684,19 +685,21 @@ function createViews(model, terminals) {
         return `<div class="attention-page"><div class="notice-results">${sections.join('')}</div></div>`;
     }
 
+    function homeNavButton(page, name, label, unreadCount) {
+        const alerts = name === 'attention';
+        const bell = alerts ? '<span class="attention-bell" aria-hidden="true"></span>' : '';
+        const count = alerts && unreadCount;
+        const badge = count ? `<span class="attention-count" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : '';
+        const accessible = count ? formatText(ui.attentionCount, {count}) : label;
+        return `<button ${action(name)} ${page.kind === name ? 'aria-current="page"' : ''} aria-label="${esc(accessible)}">
+            ${bell}<span class="cut">${esc(label)}</span>${badge}
+            ${page.kind === name ? '<span class="home-line" aria-hidden="true"></span>' : ''}</button>`;
+    }
+
     function homePage(page) {
         const items = attentionTabs(model);
         const unreadCount = items.filter(item => item.unread).length;
-        const nav = (name, label) => {
-            const alerts = name === 'attention';
-            const bell = alerts ? '<span class="attention-bell" aria-hidden="true"></span>' : '';
-            const count = alerts && unreadCount;
-            const badge = count ? `<span class="attention-count" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : '';
-            const accessible = count ? formatText(ui.attentionCount, {count}) : label;
-            return `<button ${action(name)} ${page.kind === name ? 'aria-current="page"' : ''} aria-label="${esc(accessible)}">
-                ${bell}<span class="cut">${esc(label)}</span>${badge}
-                ${page.kind === name ? '<span class="home-line" aria-hidden="true"></span>' : ''}</button>`;
-        };
+        const nav = (name, label) => homeNavButton(page, name, label, unreadCount);
         const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
         let body;
         if (page.kind === 'home') {
@@ -984,7 +987,7 @@ function createViews(model, terminals) {
         return items + (items ? divider : '') + setting('remove', 'delete', ui.deleteHost, '', id);
     }
 
-    return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
+    return {header, pageBody, attentionPage, homeNavButton, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
         hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
         workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog, icon};
 }

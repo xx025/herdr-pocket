@@ -25,7 +25,7 @@ function swipeDirection(drag, event, width) {
     return Math.sign(distance);
 }
 
-function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
+function bindTerminalTouch(term, screen, font, beginPaneSwipe, tapImage, clearImage) {
     const root = term.element;
     const grid = root.querySelector('.xterm-screen');
     const rows = grid.querySelector('.xterm-rows');
@@ -390,6 +390,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
                 stopMomentum();
                 drag.rect = grid.getBoundingClientRect();
             }
+            clearImage?.();
             drag.anchor = cellAt(drag, drag.x, drag.y);
             select(drag, drag.x, drag.y);
         }, 450);
@@ -437,6 +438,8 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
     function tap(drag) {
         if (term.hasSelection()) return term.clearSelection();
         if (term.options.disableStdin || !screen.classList.contains('active')) return;
+        // Codex enables mouse reporting even where it places a Kitty graphic.
+        if (tapImage?.(drag)) return;
         if (term.modes.mouseTrackingMode === 'none') return term.focus();
         // Preserve application mouse clicks, including the negotiated encoding.
         for (const type of ['mousedown', 'mouseup']) {

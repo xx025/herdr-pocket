@@ -312,3 +312,32 @@
 @media (max-height: 275px) {
     #term-state.term-overlay .wrap { max-height: 44px; padding-block: 2px; }
 }
+
+.screen .terminal-thumbnail {
+    position: absolute;
+    left: 0;
+    z-index: 5;
+    pointer-events: none;
+    object-fit: contain;
+    background: var(--terminal-bg);
+}
+.terminal-magnifier {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    color: var(--terminal-ink);
+    background: var(--terminal-bg);
+}
+.terminal-magnifier[open] { display: flex; flex-direction: column; }
+.terminal-magnifier button {
+    align-self: start;
+    min-height: 48px;
+    padding: 0 18px;
+    color: var(--terminal-blue);
+}
+.terminal-magnifier > div { flex: 1; overflow: auto; display: flex; }
+.terminal-magnifier canvas { margin: auto; width: 100%; height: 100%; object-fit: contain; }
+.terminal-magnifier canvas.zoomed { flex: none; width: 250%; height: auto; }

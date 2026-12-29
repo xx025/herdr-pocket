@@ -271,7 +271,7 @@ function terminalTarget(value, osc) {
     return {kind: 'image', target: value};
 }
 
-function selectedTerminalTarget(term) {
+function selectedTerminalTarget(term, bounds = {}) {
     const selection = term.getSelectionPosition();
     if (!selection) return;
     const {start, end} = selection;
@@ -337,6 +337,8 @@ function selectedTerminalTarget(term) {
     }
     if (last > (bottom + 1) * cols) return;
 
+    bounds.top = top;
+    bounds.bottom = bottom;
     let text = '';
     let from, to, linkId;
     const linked = [];
@@ -495,6 +497,9 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         if (event.detail.prompt) showExtra();
     });
 
+    const preview = terminalPreview(send, tab => tab === active && !document.hidden &&
+        !tab.screen.inert && !tab.checking && tab.state === 'live' && canOpenMedia(tab));
+
     function sameMedia(a, b) {
         return a && b && a.tab === b.tab && a.buffer === b.buffer &&
             Object.keys(a.payload).every(key => a.payload[key] === b.payload[key]);
@@ -505,10 +510,11 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         if (!tab || tab.state !== 'live' || tab.checking || !tab.term.hasSelection()) return;
         const createdMs = paneCreatedMs(tab.info);
         if (!createdMs) return;
-        const target = selectedTerminalTarget(tab.term);
+        const bounds = {};
+        const target = selectedTerminalTarget(tab.term, bounds);
         if (!target) return;
         const payload = {address: tab.info.address, createdMs, generation: tab.generation, ...target};
-        return {tab, buffer: tab.term.buffer.active, payload};
+        return {tab, buffer: tab.term.buffer.active, payload, ...bounds};
     }
 
     function updateMedia() {
@@ -568,6 +574,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
 
     function input(tab, text, binary = false) {
         if (tab.state !== 'live' || active !== tab || document.hidden) return;
+        // DEC focus reports can accompany the native confirmation dialog.
+        if (text !== '\x1b[I' && text !== '\x1b[O') preview.clear();
         if (control && text.length === 1) {
             const code = text.toUpperCase().charCodeAt(0);
             if (code >= 64 && code <= 95) text = String.fromCharCode(code - 64);
@@ -587,7 +595,9 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         if (key === 'openTerminalMedia') {
             if (!media || media.tab !== tab || document.hidden || tab.screen.inert || !canOpenMedia(tab)) return;
             const current = selectedMedia();
-            if (sameMedia(media, current)) send(tab, key, media.payload);
+            if (!sameMedia(media, current)) return;
+            if (current.payload.kind === 'image') preview.request(current);
+            else send(tab, key, current.payload);
             return;
         }
         if (key === 'cancelSelection' || key === 'copySelection') {
@@ -760,6 +770,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
     window.addEventListener('resize', fitActive);
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
+            preview.reset();
             cancelKeyPress();
             active?.touch?.cancel();
         }
@@ -808,6 +819,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
 
     function show(tab) {
         if (active === tab) return;
+        preview.reset();
         if (active) {
             active.touch.cancel();
             active.term.blur();
@@ -836,7 +848,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
                 cancelKeyPress();
                 updateMedia();
             });
-            tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize}, () => beginPaneSwipe(tab));
+            tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize},
+                () => beginPaneSwipe(tab), drag => preview.tap(tab, drag), preview.clear);
         } else {
             tab.setRendering(true);
             tab.graphics.setVisible(!document.hidden);
@@ -939,6 +952,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
     function end(tab, reason, message = '') {
         if (tab.touch) tab.touch.cancel();
         resetCredit(tab);
+        if (tab === active) preview.reset();
+        tab.kitty?.reset();
         tab.generation++;
         tab.term.options.disableStdin = true;
         tab.state = 'ended';
@@ -995,6 +1010,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
 
     return {
         tabs, open, show, attach, attached, data, end, close, setFontSize, setTheme, fitActive, syncTextScale,
-        paste, updateLanguage, updateKeys, showExtra, hideExtra
+        paste, updateLanguage, updateKeys, showExtra, hideExtra,
+        inlineImage: preview.receive, closeImage: preview.close, resetImage: preview.reset
     };
 }

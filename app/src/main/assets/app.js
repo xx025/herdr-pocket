@@ -693,6 +693,7 @@
     }
 
     function back() {
+        if (!modal && terminal.closeImage()) return true;
         if (modal) {
             if (modal.kind === 'panes' && modal.fromList) return showWorkspaceTabs(modal.id, modal.space);
             if (modal.kind === 'closeTerminal' && modal.picker && !modal.busy) return cancelPaneClose();
@@ -726,7 +727,7 @@
     }
     window.pocketBack = back;
 
-    const noticeExitMs = 135;
+    const noticeExitMs = 80;
 
     function exitNotices(before, changes) {
         const container = content.querySelector('.page');
@@ -759,18 +760,21 @@
         if (!list) return;
         const removing = motion instanceof Map;
         if (removing) exitNotices(before, motion);
-        const options = {duration: 210, easing: ease, delay: removing ? noticeExitMs : 0, fill: 'backwards'};
+        const options = {duration: 180, easing: ease, fill: 'backwards'};
         const empty = list.querySelector('.empty');
         if (motion.filterDirection) {
-            const offset = motion.filterDirection * 16;
-            list.querySelector('.notice-results').animate([
-                {opacity: .45, transform: `translateX(${offset}px)`},
-                {opacity: 1, transform: 'none'}
-            ], options);
+            const offset = motion.filterDirection * 10;
+            // The shortcut stays put while the new results enter.
+            for (const item of list.querySelectorAll('.notice-results > :not(:first-child)')) {
+                if (item.getBoundingClientRect().top >= innerHeight) break;
+                item.animate([{opacity: .65, transform: `translateX(${offset}px)`},
+                    {opacity: 1, transform: 'none'}], {duration: 145, easing: ease});
+            }
             return;
         }
         if (empty) {
-            empty.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], options);
+            empty.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}],
+                {...options, duration: 130, delay: noticeExitMs});
             return;
         }
 
@@ -814,11 +818,22 @@
             const fresh = delta === null;
             // Fade at the final position so a new divider never crosses a row.
             // Block taps during the delay without hiding the keyboard focus target.
-            const timing = fresh && !reordered ? {...options, delay: noticeExitMs} : options;
-            if (fresh && timing.delay) target.animate({pointerEvents: ['none', 'none']}, timing.delay);
-            const frames = fresh ? [{opacity: 0}, {opacity: 1}] :
-                [{transform: `translateY(${delta}px)`}, {transform: 'none'}];
-            const animation = target.animate(frames, timing);
+            let animation;
+            if (fresh) {
+                const delay = removing ? noticeExitMs : reordered ? 0 : 120;
+                if (delay) target.animate({pointerEvents: ['none', 'none']}, delay);
+                animation = target.animate([{opacity: 0}, {opacity: 1}], {...options, duration: 130, delay});
+            } else {
+                const from = {transform: `translateY(${delta}px)`};
+                const to = {transform: 'none'};
+                // Start closing the gap immediately, leaving clearance for the fading text.
+                if (removing && delta > 0) {
+                    const lead = Math.min(12, delta * .16);
+                    animation = target.animate([from,
+                        {transform: `translateY(${delta - lead}px)`, offset: .36, easing: ease}, to],
+                        {duration: 200});
+                } else animation = target.animate([from, to], options);
+            }
             if (delta === drop) animation.onfinish = () => { list.style.paddingBottom = ''; };
         }
     }
@@ -838,7 +853,18 @@
             '.attention-page button:focus-visible, .notice-filter-trigger:focus');
         const row = focused && focused.closest('.session-row');
         const index = row ? Array.from(content.querySelectorAll('.attention-page .session-row')).indexOf(row) : -1;
-        render(true);
+        const list = motion && !refreshPending && content.querySelector('.attention-page');
+        if (list) {
+            // Local actions change only the inbox and its unread group count.
+            content.querySelectorAll('.notice-exit').forEach(card => card.remove());
+            const items = attentionTabs(model);
+            list.outerHTML = views.attentionPage(items, page);
+            if (!motion.filterDirection) {
+                const count = items.filter(item => item.unread).length;
+                content.querySelector('.home-actions [data-act="attention"]').outerHTML =
+                    views.homeNavButton(page, 'attention', ui.attention, count);
+            }
+        } else render(true);
         // Reserve space for a taller first heading before moving the old stack.
         const shift = before && headerBottom() - oldBottom;
         if (shift > 0) {
@@ -2119,7 +2145,9 @@
         if (event.isPrimary) {
             pressedAction = event.target.closest(tabActions);
             const button = event.target.closest('button[data-act]:enabled');
-            if (button && !reducedMotion.matches && !button.matches('.agent-pin, .tab-drag-handle')) {
+            if (button?.matches('.notice-later, .notice-filter-trigger') && !reducedMotion.matches) {
+                button.animate({backgroundColor: ['var(--selected)', 'var(--touch)']}, 180);
+            } else if (button && !reducedMotion.matches && !button.matches('.agent-pin, .tab-drag-handle')) {
                 const rect = button.getBoundingClientRect();
                 button.style.setProperty('--press-x', event.clientX - rect.left + 'px');
                 button.style.setProperty('--press-y', event.clientY - rect.top + 'px');
@@ -2472,6 +2500,13 @@
         const tab = tabs.get(event.tab);
         if (event.tab && (!tab || tab.host !== id)) return;
         const pending = event.request && modal?.id === id && modal.request === event.request;
+        // Keep the pressed node and running transitions on identical snapshots.
+        // Process the event normally so connection and terminal bookkeeping still runs.
+        const sameInbox = page.kind === 'attention' && !state.loading && !refreshPending &&
+            ((event.type === 'list' && state.terminals.length === event.terminals.length &&
+                JSON.stringify(state.terminals) === JSON.stringify(event.terminals)) ||
+             (event.type === 'layout' && !state.layoutError && state.writable === event.writable &&
+                JSON.stringify(state.spaces) === JSON.stringify(event.spaces)));
         const before = page.kind !== 'attention' && (event.type === 'pinResult' || event.type === 'list') ?
             sessionPositions() : null;
         switch (event.type) {
@@ -2592,6 +2627,8 @@
                 if (tab.state !== 'attaching') return;
                 terminal.attached(tab, state.version);
                 break;
+            case 'inlineImage':
+                return terminal.inlineImage(tab, event);
             case 'data':
                 return terminal.data(tab, event.base64);
             case 'terminalGone': {
@@ -2676,6 +2713,7 @@
                 break;
         }
         if (modal?.kind === 'panes' || ['layout', 'layoutUnavailable', 'list'].includes(event.type)) refreshTabPicker(id);
+        if (sameInbox && (!noticeUndo || validNoticeUndo())) return refreshMenu();
         refreshView();
         if (before?.size) {
             for (const [key, item] of sessionPositions()) {
@@ -2719,6 +2757,7 @@
                 terminal.fitActive();
                 return applyTheme();
             case 'pause':
+                terminal.resetImage();
                 clearNoticeUndo();
                 tabs.get(page.tab)?.touch?.cancelPaneSwipe();
                 abortTabPress();
