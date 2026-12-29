@@ -24,6 +24,7 @@ internal class BackgroundSsh(
     private val preferences = activity.getSharedPreferences("display", Context.MODE_PRIVATE)
     private val manager = activity.getSystemService(NotificationManager::class.java)
     private var enabled = preferences.getBoolean("backgroundSsh", true)
+    val isEnabled get() = enabled
     private var issue = if (preferences.getBoolean("backgroundBlocked", false)) "backgroundBlocked" else ""
     private var visible = false
     private var closed = false

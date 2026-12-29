@@ -101,6 +101,14 @@ function stateToken(info) {
     return [info.createdMs || 0, info.statusMs || 0, info.turn || 0].join('/');
 }
 
+function noticeToken(info) {
+    return [info.status || '', info.createdMs || 0, info.statusMs || 0, info.turn || 0, info.message || ''].join('/');
+}
+
+function isNoticeRead(state, info) {
+    return !!state.read?.has(info.address) && state.read.get(info.address) === noticeToken(info);
+}
+
 function visibleStatus(state, info) {
     if (info.status !== 'done') return info.status;
     const place = state.workspace?.location.get(info.address);
@@ -110,15 +118,15 @@ function visibleStatus(state, info) {
 }
 
 function attentionLevel(state, info) {
-    const status = visibleStatus(state, info);
+    const status = info.status;
     if (status === 'blocked' || status === 'error') return 2;
-    return status === 'done' ? 1 : 0;
-}
-
-// Closing a tab collapses its strip entry until it has new activity or is reopened.
-function attentionStamp(state, tab) {
-    return JSON.stringify(tab.sessions.filter(info => attentionLevel(state, info))
-        .map(info => [info.address, info.status, stateToken(info)]).sort());
+    if (status === 'done') {
+        const place = state.workspace?.location.get(info.address);
+        if (place?.inherited || (!place && info.parent) || (info.turn >= 0 && info.seen >= info.turn)) return 0;
+        if (state.seen.get(info.address) === stateToken(info) && !isNoticeRead(state, info)) return 0;
+        return 1;
+    }
+    return 0;
 }
 
 function attentionTabs(model) {
@@ -129,17 +137,19 @@ function attentionTabs(model) {
         for (const info of state.terminals) {
             const level = attentionLevel(state, info);
             if (!level) continue;
+            const read = isNoticeRead(state, info);
             const place = state.workspace?.location.get(info.address);
             const key = JSON.stringify([host.id, place?.group.id, place?.tab.id || info.address]);
-            if (!items.has(key)) items.set(key, {host, place, level, sessions: []});
+            if (!items.has(key)) items.set(key, {host, place, level, unread: false, sessions: []});
             const item = items.get(key);
             item.level = Math.max(item.level, level);
-            item.sessions.push({info, level});
+            if (!read) item.unread = true;
+            item.sessions.push({info, level, read});
         }
     }
     const ordered = Array.from(items.values());
-    for (const item of ordered) item.sessions.sort((a, b) => b.level - a.level);
-    return ordered.sort((a, b) => b.level - a.level);
+    for (const item of ordered) item.sessions.sort((a, b) => (a.read - b.read) || (b.level - a.level));
+    return ordered.sort((a, b) => (b.unread - a.unread) || (b.level - a.level));
 }
 
 function workspaceGroups(model, hostId) {

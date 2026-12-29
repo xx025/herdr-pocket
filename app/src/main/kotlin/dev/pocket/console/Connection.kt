@@ -18,12 +18,23 @@ import java.util.concurrent.atomic.AtomicReference
 /** Network reads and serialized writes run independently so a stalled host cannot block the UI. */
 internal class Connection(
     val host: Host, private val vault: Vault, login: SshAuth.Interaction,
+    private val autoAttempt: Boolean = false,
     private val emit: (JSONObject) -> Unit,
     private val emitTerminalData: (String, ByteArray) -> Unit
 ) : AutoCloseable {
     private val activeChallenge = AtomicReference<Challenge?>()
+    private val interactiveAuthUsed = AtomicBoolean(false)
     private val interaction = object : SshAuth.Interaction by login {
         override fun request(challenge: Challenge): Array<String>? {
+            if (autoAttempt) {
+                // Auto-reconnect silently rejects ANY prompt (host key, password, OTP, passphrase, interactive).
+                interactiveAuthUsed.set(true)
+                fail("authInterrupted")
+                return null
+            }
+            if (challenge.kind != Challenge.Kind.HOST_KEY) {
+                interactiveAuthUsed.set(true)
+            }
             // A host-key prompt can still be inside strict key exchange. Only send
             // transport messages while JSch is waiting for user authentication.
             val heartbeat = if (challenge.kind == Challenge.Kind.HOST_KEY) null else {
@@ -44,7 +55,7 @@ internal class Connection(
             return if (completed && !closed.get()) answers else null
         }
     }
-    private val transport = SshTransport(host, SshAuth(host, vault, interaction)) {
+    private val transport = SshTransport(host, SshAuth(host, vault, interaction), autoAttempt) {
         emit(json("type" to "authenticating"))
     }
     private val writer = Executors.newSingleThreadExecutor()
@@ -88,7 +99,9 @@ internal class Connection(
             val version = core.handshake()
             core.subscribe()
             ready = true
-            emit(json("type" to "connected", "version" to version, "canPin" to core.canPin, "canClose" to core.canClose))
+            val nonInteractiveKey = host.mode == "key" && !interactiveAuthUsed.get()
+            emit(json("type" to "connected", "version" to version, "canPin" to core.canPin,
+                "canClose" to core.canClose, "nonInteractiveKey" to nonInteractiveKey))
             timer.scheduleWithFixedDelay({
                 if (core.requestExpired()) fail("coreTimeout")
             }, 10, 10, TimeUnit.SECONDS)

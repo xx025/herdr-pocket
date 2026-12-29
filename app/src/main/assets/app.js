@@ -34,7 +34,7 @@
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
                     spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
-                    finished: new Set(), seen: loadSeen(id)});
+                    finished: new Set(), seen: loadSeen(id), read: loadRead(id)});
             }
             return connections.get(id);
         }
@@ -106,6 +106,65 @@
         savePreference('seen/' + id, JSON.stringify(Array.from(state.seen)));
     }
 
+    function loadRead(id) {
+        try {
+            return new Map(JSON.parse(localStorage.getItem('read/' + id) || '[]'));
+        } catch {
+            return new Map();
+        }
+    }
+
+    function saveRead(id, state) {
+        if (state.read.size > 512) {
+            const live = new Set(state.terminals.filter(info =>
+                ['blocked', 'error', 'done'].includes(info.status)).map(info => info.address));
+            for (const key of Array.from(state.read.keys())) {
+                if (state.read.size <= 512) break;
+                if (!live.has(key)) state.read.delete(key);
+            }
+            while (state.read.size > 512) state.read.delete(state.read.keys().next().value);
+        }
+        savePreference('read/' + id, JSON.stringify(Array.from(state.read)));
+    }
+
+    function markNoticeRead(id, address) {
+        const state = model.connection(id);
+        const info = state.terminals.find(item => item.address === address);
+        if (!info || !attentionLevel(state, info)) return;
+        state.read.delete(address);
+        state.read.set(address, noticeToken(info));
+        saveRead(id, state);
+        if (info.status === 'done') {
+            state.seen.delete(address);
+            state.seen.set(address, stateToken(info));
+            saveSeen(id, state);
+        }
+        refreshView();
+    }
+
+    function markAllRead() {
+        const items = attentionTabs(model);
+        const changedHosts = new Set();
+        const changedSeen = new Set();
+        for (const item of items) {
+            const state = model.connection(item.host.id);
+            for (const {info, read} of item.sessions) {
+                if (read) continue;
+                state.read.delete(info.address);
+                state.read.set(info.address, noticeToken(info));
+                changedHosts.add(item.host.id);
+                if (info.status === 'done') {
+                    state.seen.delete(info.address);
+                    state.seen.set(info.address, stateToken(info));
+                    changedSeen.add(item.host.id);
+                }
+            }
+        }
+        for (const hostId of changedHosts) saveRead(hostId, model.connection(hostId));
+        for (const hostId of changedSeen) saveSeen(hostId, model.connection(hostId));
+        refreshView();
+    }
+
     function markVisible() {
         const tab = tabs.get(page.tab);
         if (!tab || tab.state !== 'live' || tab.info.status !== 'done' || modal || document.hidden || !foreground) return;
@@ -119,6 +178,9 @@
             state.seen.delete(tab.info.address);
             state.seen.set(tab.info.address, token);
             saveSeen(tab.host, state);
+            state.read.delete(tab.info.address);
+            state.read.set(tab.info.address, noticeToken(tab.info));
+            saveRead(tab.host, state);
         });
     }
     document.addEventListener('visibilitychange', markVisible);
@@ -417,7 +479,7 @@
 
     function startPage() {
         if (selectedRoot) return selectedRoot;
-        if (attentionTabs(model).length) return roots.attention;
+        if (attentionTabs(model).some(item => item.unread)) return roots.attention;
         return model.hosts.some(host => model.connection(host.id).phase === 'online') ? roots.workspacePage : roots.home;
     }
 
@@ -706,6 +768,7 @@
         state.terminals = state.terminals.filter(info => info.address !== address);
         state.pinning.delete(address);
         if (state.seen.delete(address)) saveSeen(id, state);
+        if (state.read.delete(address)) saveRead(id, state);
         forgetPane(state, address);
         indexWorkspaces(id, state);
         if (tab) return closeTab(tab, false);
@@ -1043,7 +1106,9 @@
             case 'save': return saveHost(false);
             case 'host':
             case 'connect': return visitHost(id);
-            case 'disconnect': return post('disconnect', {id});
+            case 'disconnect':
+                model.connection(id).autoResume = null;
+                return post('disconnect', {id});
             case 'refresh': return post('refresh', {id});
             case 'refreshAll':
                 for (const [key, state] of connections) {
@@ -1087,6 +1152,8 @@
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
+            case 'markNoticeRead': return markNoticeRead(id, address);
+            case 'markAllRead': return markAllRead();
             case 'toggleAgentPin': {
                 const state = model.connection(id);
                 const info = state.terminals.find(item => item.address === address);
@@ -1484,6 +1551,7 @@
         }
         connections.delete(id);
         localStorage.removeItem('seen/' + id);
+        localStorage.removeItem('read/' + id);
         for (const target of new Set([...history, page, roots.workspacePage])) {
             if (target.kind !== 'workspacePage' && target.id !== id) continue;
             if (target.filter && JSON.parse(target.filter)[0] === id) delete target.filter;
@@ -1566,6 +1634,7 @@
         switch (event.type) {
             case 'phase':
                 state.reason = event.reason;
+                if (event.auto) state.phase = 'connecting';
                 break;
             case 'notice':
                 state.notice = event.message;
@@ -1626,10 +1695,19 @@
                 state.terminals = event.terminals.filter(info => !state.finished.has(info.address));
                 const current = new Map(state.terminals.map(info => [info.address, info]));
                 let changed = false;
+                let readChanged = false;
                 for (const info of state.terminals) {
                     if (info.status !== 'done' && state.seen.delete(info.address)) changed = true;
+                    if (!['blocked', 'error', 'done'].includes(info.status) && state.read.delete(info.address)) {
+                        readChanged = true;
+                    } else if (state.read.has(info.address) && state.read.get(info.address) !== noticeToken(info)) {
+                        // A new status/message/turn re-marks the session unread.
+                        state.read.delete(info.address);
+                        readChanged = true;
+                    }
                 }
                 if (changed) saveSeen(id, state);
+                if (readChanged) saveRead(id, state);
                 indexWorkspaces(id, state);
                 for (const item of tabs.values()) {
                     if (item.host !== id) continue;
@@ -1637,13 +1715,20 @@
                     if (info) {
                         item.info = info;
                         item.checking = false;
-                        if (item.id === state.resume) terminal.attach(item);
+                        const autoMatch = state.autoResume &&
+                            page.kind === 'terminal' && page.tab === item.id &&
+                            state.autoResume.tabId === item.id &&
+                            state.autoResume.address === info.address &&
+                            state.autoResume.createdMs > 0 &&
+                            state.autoResume.createdMs === info.createdMs;
+                        if (item.id === state.resume || autoMatch) terminal.attach(item);
                     } else if (!item.checking) {
                         item.checking = true;
                         post('checkTerminal', {id, tab: item.id, address: item.info.address});
                     }
                 }
                 state.resume = '';
+                state.autoResume = null;
                 // Resolve the default once. A live update must never redirect a chosen page.
                 if (!selectedRoot && page === roots.home && !modal && state.phase === 'online') {
                     selectedRoot = startPage();
@@ -1717,6 +1802,14 @@
                 break;
             case 'disconnected':
                 if (state.closing) toast(ui.closeUnknown);
+                if (event.willReconnect) {
+                    const activeTab = page.kind === 'terminal' ? tabs.get(page.tab) : null;
+                    state.autoResume = activeTab && activeTab.host === id && activeTab.info.createdMs > 0
+                        ? {tabId: activeTab.id, address: activeTab.info.address, createdMs: activeTab.info.createdMs}
+                        : null;
+                } else {
+                    state.autoResume = null;
+                }
                 Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
                     terminals: [], loading: false, resume: '', spaces: [], workspace: null, writable: false,
                     canPin: false, canClose: false, closing: null, layoutError: false});

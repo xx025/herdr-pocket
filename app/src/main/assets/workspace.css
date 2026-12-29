@@ -619,6 +619,51 @@ button.terminal-title:active { background: var(--tab-pressed); }
     color: var(--muted);
     font: 12px/1.4 monospace;
 }
+.attention-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    padding: 4px 12px 0;
+}
+.attention-tab .notice-read {
+    flex: 0 0 44px;
+    color: var(--primary);
+}
+.attention-tab .session-row.is-read,
+.attention-tab.is-history {
+    opacity: .72;
+}
+.host-meta {
+    padding: 12px 20px 6px;
+}
+.host-meta .meta {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    color: var(--muted);
+}
+.host-endpoint {
+    margin-top: 4px;
+    font-size: var(--detail);
+    color: var(--sub);
+}
+.connected-host.host-online-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 8px 6px 4px 20px;
+}
+.connected-host-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.connected-host-actions > small {
+    flex: 1;
+    min-width: 0;
+}
+@media (max-width: 359px) {
+    .connected-host.host-online-bar { padding-inline: 16px 4px; }
+}
 @media (max-width: 359px) {
     .home-actions > button { gap: 3px; padding-inline: 2px; font-size: var(--detail); }
     .attention-bell { width: 16px; height: 16px; }

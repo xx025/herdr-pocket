@@ -19,7 +19,11 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One SSH login per profile. Herdr multiplexes all terminal streams on a single exec channel. */
-internal class SshTransport(private val host: Host, auth: SshAuth, private val connected: () -> Unit) : Closeable, SocketFactory {
+internal class SshTransport(
+    private val host: Host, auth: SshAuth,
+    private val autoAttempt: Boolean = false,
+    private val connected: () -> Unit
+) : Closeable, SocketFactory {
     companion object {
         const val KEEP_ALIVE_MS = 20_000
     }
@@ -30,7 +34,7 @@ internal class SshTransport(private val host: Host, auth: SshAuth, private val c
     private val session = jsch.getSession(host.user, host.address, host.port).apply {
         setSocketFactory(this@SshTransport)
         setHostKeyRepository(auth)
-        setConfig("PreferredAuthentications", this@SshTransport.host.authenticationOrder)
+        setConfig("PreferredAuthentications", if (autoAttempt) "publickey" else this@SshTransport.host.authenticationOrder)
         setConfig("StrictHostKeyChecking", "yes")
         setConfig("MaxAuthTries", "3")
         setConfig("max_input_buffer_size", "1048576")

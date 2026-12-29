@@ -140,7 +140,9 @@ function createViews(model, terminals) {
             case 'terminal': return back + workspaceHeader(tabs.get(page.tab));
             case 'host': {
                 const host = model.host(page.id);
-                return home + addressBar(host) + iconButton('menu', 'more_vert', ui.hostOptions);
+                return back + `<h2 class="cut">${esc(hostTitle(host))}</h2>` +
+                    iconButton('search', 'search', ui.searchLabel) +
+                    iconButton('menu', 'more_vert', ui.hostOptions);
             }
             case 'tabs':
                 return button('search', ui.newTab, '', 'text-button', 'search') +
@@ -315,11 +317,17 @@ function createViews(model, terminals) {
                 ${split ? 'aria-haspopup="dialog"' : ''}><span class="cut">${esc(title)}</span>${pane}
                 ${split ? icon('expand_more', 18) : ''}</button></div>`;
         });
-        const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
+        const single = visible.length === 1;
+        const label = single
+            ? formatText(ui.manageWorkspaceTab, {name: workspaceTitle(group)})
+            : formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
+        const badge = single
+            ? icon('expand_more', 20)
+            : `<span class="tab-count">${visible.length}</span>`;
         return `<div class="workspace-tabs" data-color="${group.color}" data-pane="${esc(tab.id)}" role="group"
                 aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>
             <button ${action('workspaceTabs', tab.host)} data-space="${esc(group.id)}" class="icon-button"
-                aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>`;
+                aria-haspopup="dialog" aria-label="${esc(label)}">${badge}</button>`;
     }
 
     function workspaceTabList(group, current) {
@@ -494,36 +502,57 @@ function createViews(model, terminals) {
 
     function attentionPage(items) {
         if (!items.length) return empty('check', ui.nothingPending, ui.attentionHint);
-        let lastLevel;
-        const sections = [];
-        for (const {host, place, sessions, level} of items) {
-            if (lastLevel !== level) sections.push(section(level === 2 ? ui.needsYou : ui.completed));
-            lastLevel = level;
+        const unreadItems = items.filter(item => item.unread);
+        const readItems = items.filter(item => !item.unread);
+        const renderGroup = (item, isHistory) => {
+            const {host, place, sessions} = item;
             const title = place ? workspaceTabTitle(place.tab) : terminalTitle(sessions[0].info);
             const {label: source, sameName} = hostSource(host);
             const context = [source, place && workspaceTitle(place.group)].filter(Boolean).join(' · ');
-            const rows = sessions.map(({info}) => {
+            const rows = sessions.map(({info, read}) => {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
                 const label = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
                 const detail = [label, info.message || info.program].filter(Boolean).join(' · ');
-                return `<div class="row session-row"><button ${action('terminal', host.id)} class="row-main"
+                const markBtn = !read
+                    ? `<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
+                        class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name}))}"
+                        title="${esc(ui.markRead)}">${icon('check', 18)}</button>`
+                    : '';
+                return `<div class="row session-row${read ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}">
                     <span class="row-info"><strong class="cut">${esc(name)}</strong><small class="cut">${esc(detail)}</small></span>
-                    <span class="pane-address">${esc(info.address)}</span></button></div>`;
+                    <span class="pane-address">${esc(info.address)}</span></button>${markBtn}</div>`;
             }).join('');
-            sections.push(`<section class="attention-tab" data-color="${place?.group.color || 'slate'}">
+            return `<section class="attention-tab${isHistory ? ' is-history' : ''}" data-color="${place?.group.color || 'slate'}">
                 <h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
-                <span class="cut">${esc(title)}</span><small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small></h3>${rows}</section>`);
+                <span class="cut">${esc(title)}</span><small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small></h3>${rows}</section>`;
+        };
+        const sections = [];
+        if (unreadItems.length) {
+            sections.push(`<div class="attention-toolbar"><button ${action('markAllRead')} class="text-button">${esc(ui.markAllRead)}</button></div>`);
+            let lastLevel;
+            for (const item of unreadItems) {
+                if (lastLevel !== item.level) sections.push(section(item.level === 2 ? ui.needsYou : ui.completed));
+                lastLevel = item.level;
+                sections.push(renderGroup(item, false));
+            }
+        } else {
+            sections.push(`<p class="info-line">${esc(ui.nothingPending)}</p>`);
+        }
+        if (readItems.length) {
+            sections.push(section(ui.readHistory));
+            for (const item of readItems) sections.push(renderGroup(item, true));
         }
         return `<div class="attention-page">${sections.join('')}</div>`;
     }
 
     function homePage(page) {
         const items = attentionTabs(model);
+        const unreadCount = items.filter(item => item.unread).length;
         const nav = (name, label) => {
             const alerts = name === 'attention';
             const bell = alerts ? '<span class="attention-bell" aria-hidden="true"></span>' : '';
-            const count = alerts && items.length;
+            const count = alerts && unreadCount;
             const badge = count ? `<span class="attention-count" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : '';
             const accessible = count ? formatText(ui.attentionCount, {count}) : label;
             return `<button ${action(name)} ${page.kind === name ? 'aria-current="page"' : ''} aria-label="${esc(accessible)}">
@@ -567,9 +596,12 @@ function createViews(model, terminals) {
         const state = model.connection(id);
         const extra = state.version ? 'Herdr Core ' + state.version :
             {password: ui.password, key: ui.sshPrivateKey, interactive: ui.interactive}[host.mode];
-        const heading = `<div class="header-block"><div class="meta">${status(state.phase)}
+        const addressLine = host.name
+            ? profileAddress(host)
+            : [host.user, host.port && host.port !== 22 ? ':' + host.port : ''].filter(Boolean).join(' · ');
+        const heading = `<div class="host-meta"><div class="meta">${status(state.phase)}
             <small class="cut">${esc(extra)}</small></div>
-            <h1>${esc(hostTitle(host))}</h1><p>${esc(profileAddress(host))}</p></div>`;
+            ${addressLine ? `<p class="host-endpoint cut">${esc(addressLine)}</p>` : ''}</div>`;
         if (state.phase === 'connecting') {
             return heading + `<div class="empty"><div class="circle blue"><span class="spin">${icon('sync', 31)}</span></div>
                 <h2>${esc(ui[state.reason] || ui.connectingSsh)}</h2>
@@ -584,9 +616,9 @@ function createViews(model, terminals) {
         const emptyList = !state.loading && !state.terminals.length && !state.workspace?.groups.size;
         const tools = iconButton('refresh', 'refresh', ui.refreshSessions, id) +
             (emptyList ? '' : button('create', ui.newTerminal, id, 'text-button', 'add'));
-        const title = `<div class="connected-host">
-            <div class="row-info"><strong class="cut">${esc(hostTitle(host))}</strong>
-            <small class="cut">${esc(extra)}</small></div>${tools}</div>`;
+        const title = `<div class="connected-host host-online-bar">
+            ${addressLine ? `<p class="host-endpoint cut">${esc(addressLine)}</p>` : ''}
+            <div class="connected-host-actions"><small class="cut">${esc(extra)}</small>${tools}</div></div>`;
         if (state.loading) return title + `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         const rows = workspaceList(page);
         return title + rows +
