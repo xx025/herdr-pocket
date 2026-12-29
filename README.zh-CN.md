@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -17,7 +17,7 @@
   </a>
 </p>
 
-<p align="center"><sub>远程终端里的演示程序 Pocket Lab 会上报自身状态，并展示主机上的 Codex CLI 此前生成的示例回答。</sub></p>
+<p align="center"><sub>远程终端里的演示程序 Pocket Lab 会上报自身状态，并展示主机上的 Codex CLI 此前生成的示例回答。当前配图沿用上一版本，尚未展示 v0.2.0 的新版通知界面。</sub></p>
 
 Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上主机，查看 AI 的工作进度、置顶常用会话，在远程工作区内切换标签。
 
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.20 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.2.0 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.20.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.20.apk
+sha256sum -c herdr-pocket-0.2.0.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.0.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.20)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.19 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.0)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.20 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -51,7 +51,7 @@ apksigner verify --print-certs herdr-pocket-0.1.20.apk
 
 铃铛角标按有通知的标签页计数，同一标签页的两个分屏只计一次。「需要关注」优先列出输入请求和错误，「已完成」显示新完成的任务。主机同名时，可根据通知中的 SSH 账号和地址区分。
 
-点一条通知即可进入对应分屏。「通知」默认显示「未读」，点顶部筛选入口可切换「未读」「稍后」「已读」。点行内「✓」将单条标为已读，点顶部「全部已读」仅处理「未读」列表，点行末「⋮」可暂存到「稍后」。「稍后」或「已读」中的通知均可移回「未读」；出现新状态时会重新变为未读。
+点一条通知即可进入对应分屏。「通知」默认显示「未读」，组头精简为标签页 / 工作区，行内精简显示标题、状态、「✓」与「⋮」（完整主机与终端信息保留在无障碍朗读标签中；同名主机区分目前仅通过离线矩阵验证）。点顶部筛选入口可切换「未读」「稍后」「已读」。点行内「✓」将单条标为已读，点顶部「全部已读」仅处理「未读」列表，点行末「⋮」可暂存到「稍后」。「稍后」或「已读」中的通知均可移回「未读」；出现新状态时会重新变为未读。
 
 ## 浏览工作区和置顶智能体
 
@@ -66,7 +66,7 @@ apksigner verify --print-certs herdr-pocket-0.1.20.apk
 
 展开工作区后，只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
 
-在返回箭头和数字之间左右滑动，可浏览当前工作区的标签页。顶栏按后台顺序显示全部运行中的标签页，从本机移出的标签页也会保留在顶栏中。标签页溢出时左右边缘会渐隐提示。点标签页即可切换，再点当前标签页可选择分屏。
+在返回箭头和数字之间左右滑动，可浏览当前工作区的标签页。顶栏按后台顺序显示全部运行中的标签页，从本机移出的标签页也会保留在顶栏中。标签页溢出时左右边缘会渐隐提示。对于多分屏标签页，Herdr Pocket 在手机上以单屏视图一次显示一个窗格，同时保留桌面端分屏布局与各自独立的输出流。点标签页即可切换，再点当前标签页可打开按树形顺序排列的底部窗格选择器。确认结束当前窗格后，会自动接替切换到同一标签页内其余窗格。当前不可见的窗格会暂停 xterm 渲染，减少不必要的重绘开销。
 
 | 数字位置 | 统计范围 |
 | --- | --- |
