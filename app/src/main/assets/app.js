@@ -640,7 +640,7 @@
         if (!place) return;
         const key = workspaceTabKey(place.group, place.tab);
         tab.place = {space: place.group.id, key};
-        state.lastPane.set(key, tab.info.address);
+        rememberWorkspacePane(state, key, tab.info);
     }
 
     function indexWorkspaces(id, state) {
@@ -672,7 +672,7 @@
 
     function forgetPane(state, address) {
         for (const [key, last] of state.lastPane) {
-            if (last === address) state.lastPane.delete(key);
+            if (last.address === address) state.lastPane.delete(key);
         }
     }
 
@@ -691,7 +691,7 @@
         // A closed split must never make its neighbours disappear or attach a new pane.
         const siblings = Array.from(tabs.values()).filter(item => item.host === tab.host && item.place?.key === key);
         siblings.sort((a, b) => b.visited - a.visited);
-        if (siblings.length) state.lastPane.set(key, siblings[0].info.address);
+        if (siblings.length) rememberWorkspacePane(state, key, siblings[0].info);
     }
 
     function replacementFor(tab) {

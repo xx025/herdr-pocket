@@ -39,6 +39,66 @@ class WorkspaceClientTest {
 
     private fun firstSpace(result: JSONObject) = result.getJSONObject("value").getJSONArray("spaces").getJSONObject(0)
 
+    @Test fun layoutEventCarriesTheNestedDisplayTreeWithoutDesktopPrivateFields() {
+        val snapshot = desktop()
+        val root = firstSpace(snapshot).getJSONArray("tabs").getJSONObject(0).getJSONObject("root")
+        val children = root.getJSONArray("children")
+        children.getJSONObject(0).put("size", json("weight" to 2.5, "private" to "omit"))
+        val column = children.getJSONObject(1)
+        val stack = json("type" to "stack", "id" to "st1", "active" to "p3",
+            "size" to json("px" to 240), "header" to json("props" to "omit"),
+            "children" to column.getJSONArray("children"))
+        column.put("children", JSONArray().put(stack))
+        stack.getJSONArray("children").getJSONObject(0)
+            .put("hidden", true).put("size", json("px" to -10, "weight" to "2"))
+        val original = snapshot.toString()
+
+        client.refresh()
+        take("doc.get").reply(snapshot, null)
+
+        val tab = events.last().getJSONArray("spaces").getJSONObject(0)
+            .getJSONArray("tabs").getJSONObject(0)
+        val tree = tab.getJSONObject("tree")
+        assertEquals("row", tree.getString("type"))
+        assertEquals("tb1", tree.getString("id"))
+        val projectedChildren = tree.getJSONArray("children")
+        assertEquals(2.5, projectedChildren.getJSONObject(0).getJSONObject("size").getDouble("weight"), 0.0)
+        val projectedColumn = projectedChildren.getJSONObject(1)
+        assertEquals("column", projectedColumn.getString("type"))
+        assertFalse(projectedColumn.has("id"))
+        val projectedStack = projectedColumn.getJSONArray("children").getJSONObject(0)
+        assertEquals("stack", projectedStack.getString("type"))
+        assertEquals("p3", projectedStack.getString("active"))
+        assertEquals(240.0, projectedStack.getJSONObject("size").getDouble("px"), 0.0)
+        val projectedPanes = projectedStack.getJSONArray("children")
+        assertEquals("t2", projectedPanes.getJSONObject(0).getString("address"))
+        assertTrue(projectedPanes.getJSONObject(0).getBoolean("hidden"))
+        assertFalse(projectedPanes.getJSONObject(0).has("size"))
+        assertEquals("placeholder", projectedPanes.getJSONObject(1).getString("type"))
+        assertEquals("p3", projectedPanes.getJSONObject(1).getString("id"))
+        assertFalse(tree.toString().contains("private"))
+        assertFalse(tree.toString().contains("omit"))
+        assertEquals(listOf("t1", "t2"), (0..1).map {
+            tab.getJSONArray("panes").getJSONObject(it).getString("address")
+        })
+        assertEquals(original, snapshot.toString())
+    }
+
+    @Test fun futureContainersRemainReachableInTheExistingPaneList() {
+        val snapshot = desktop()
+        val root = firstSpace(snapshot).getJSONArray("tabs").getJSONObject(0).getJSONObject("root")
+        root.getJSONArray("children").getJSONObject(1)
+            .put("type", "future-layout").put("id", "x1")
+
+        val layout = WorkspaceLayout(snapshot)
+        val tab = layout.display.getJSONObject(0).getJSONArray("tabs").getJSONObject(0)
+        val unknown = tab.getJSONObject("tree").getJSONArray("children").getJSONObject(1)
+        assertEquals("placeholder", unknown.getString("type"))
+        assertFalse(unknown.has("children"))
+        assertEquals(setOf("t1", "t2"), layout.location("t2")?.addresses)
+        assertEquals(true, layout.location("t2")?.mixed)
+    }
+
     @Test fun tabRenameOnlyChangesOneNameAndPreservesTheLatestSplitDocument() {
         client.renameTab(tabEdit("   Build  测试  "))
         take("doc.get").reply(desktop(), null)

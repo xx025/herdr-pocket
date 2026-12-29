@@ -20,7 +20,7 @@ function workspaceIndex(host, state) {
 
     function tabFor(group, id, layout) {
         if (!group.tabs.has(id)) {
-            group.tabs.set(id, {id, name: layout?.name || '', writable: !!layout && group.writable,
+            group.tabs.set(id, {id, name: layout?.name || '', tree: layout?.tree || null, writable: !!layout && group.writable,
                 index: group.tabs.size + 1, sessions: [], names: new Map()});
         }
         return group.tabs.get(id);
@@ -90,7 +90,12 @@ function workspaceTabs(group) {
 
 function workspacePane(state, group, tab) {
     const last = state.lastPane.get(workspaceTabKey(group, tab));
-    return tab.sessions.find(info => info.address === last) || tab.sessions[0];
+    return tab.sessions.find(info => last && info.address === last.address &&
+        info.createdMs === last.createdMs) || tab.sessions[0];
+}
+
+function rememberWorkspacePane(state, key, info) {
+    state.lastPane.set(key, {address: info.address, createdMs: info.createdMs});
 }
 
 function workspaceTabKey(group, tab) {

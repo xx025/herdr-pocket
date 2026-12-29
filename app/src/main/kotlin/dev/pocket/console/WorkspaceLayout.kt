@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Keep the original document native. Only names and terminal references cross the bridge. */
+/** Keep the writable desktop document native and project only display fields across the bridge. */
 internal class WorkspaceLayout(result: JSONObject) {
     val version: Long
     val document: JSONObject
@@ -40,8 +40,8 @@ internal class WorkspaceLayout(result: JSONObject) {
                 val tabId = tab.identifier()
                 require(tabSpaces.put(tabId, spaceId) == null)
                 val panes = JSONArray()
-                collect(requireNotNull(tab.optJSONObject("root")), tabId, panes, 0)
-                tabs.put(json("id" to tabId, "name" to tab.title(), "panes" to panes))
+                val tree = collect(requireNotNull(tab.optJSONObject("root")), tabId, panes, 0)
+                tabs.put(json("id" to tabId, "name" to tab.title(), "panes" to panes, "tree" to tree))
                 val addresses = (0 until panes.length()).map { panes.getJSONObject(it).text("address") }.toSet()
                 val location = Location(spaceId, tabId, space.title(), tab.title(), addresses,
                     tabId in mixedTabs, space.getJSONArray("tabs").length() == 1)
@@ -52,10 +52,11 @@ internal class WorkspaceLayout(result: JSONObject) {
     }
 
     private fun JSONObject.identifier(): String {
-        val id = opt("id")
-        require(id is String && id.isNotBlank() && id.length <= 512 && id.none { it.isISOControl() })
-        return id
+        return requireNotNull(displayId("id"))
     }
+
+    private fun JSONObject.displayId(key: String) = (opt(key) as? String)
+        ?.takeIf { it.isNotBlank() && it.length <= 512 && it.none(Char::isISOControl) }
 
     private fun JSONObject.title(): String {
         require(isNull("name") || opt("name") is String)
@@ -67,19 +68,43 @@ internal class WorkspaceLayout(result: JSONObject) {
         return List(items.length()) { requireNotNull(items.optJSONObject(it)) }
     }
 
-    private fun collect(node: JSONObject, tabId: String, panes: JSONArray, depth: Int) {
+    private fun collect(node: JSONObject, tabId: String, panes: JSONArray, depth: Int): JSONObject {
         require(depth <= 64)
-        if (node.text("type") == "block") {
+        val type = node.text("type")
+        val view = json("type" to "placeholder")
+        node.displayId("id")?.let { view.put("id", it) }
+        if (node.opt("hidden") == true) view.put("hidden", true)
+        displaySize(node.optJSONObject("size"))?.let { view.put("size", it) }
+        if (type == "block") {
             val content = requireNotNull(node.optJSONObject("content"))
             if (!content.has("terminal") || content.has("mod")) mixedTabs.add(tabId)
-            if (!content.has("terminal")) return // Mod pane, including its private props.
+            if (!content.has("terminal")) return view
             val address = content.opt("terminal")
             require(address is String && address.isNotBlank() && paneTabs.put(address, tabId) == null)
-            panes.put(json("address" to address, "name" to node.title()))
-        } else {
-            if (node.text("type") !in setOf("row", "column")) mixedTabs.add(tabId)
-            for (child in node.objects("children")) collect(child, tabId, panes, depth + 1)
+            val name = node.title()
+            panes.put(json("address" to address, "name" to name))
+            if (!content.has("mod")) view.put("type", "terminal").put("address", address)
+            return view
         }
+        if (type != "row" && type != "column") mixedTabs.add(tabId)
+        val children = node.objects("children").map { collect(it, tabId, panes, depth + 1) }
+        when (type) {
+            "row", "column", "stack" -> view.put("type", type).put("children", JSONArray(children))
+        }
+        if (type == "stack") {
+            val active = node.displayId("active")
+            if (active != null && children.count { it.opt("id") == active } == 1) view.put("active", active)
+        }
+        return view
+    }
+
+    private fun displaySize(size: JSONObject?): JSONObject? {
+        if (size == null) return null
+        for (key in listOf("px", "weight")) {
+            val value = (size.opt(key) as? Number)?.toDouble() ?: continue
+            if (value.isFinite() && value > 0) return json(key to value)
+        }
+        return null
     }
 
     fun contains(space: String) = space in spaces
