@@ -561,20 +561,22 @@ function createViews(model, terminals) {
                 const sourceTag = single && (multiHost || sameName)
                     ? `<span class="notice-source${sameName ? ' has-account' : ''}">${esc(source)}</span>`
                     : '';
-                const accessible = [name, statusText, message, workspaceName, source, info.address].filter(Boolean).join(' · ');
+                const accessible = [...new Set([name, statusText, message, info.program, place && title,
+                    workspaceName, hostTitle(host), source, info.address].filter(Boolean))].join(' · ');
+                const actionName = [name, multiHost ? source : '', info.address].filter(Boolean).join(' · ');
                 const actions = [];
                 if (bucket === 'unread' || bucket === 'later') {
                     actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
-                        class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name}))}"
+                        class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
                         title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
                     actions.push(`<button ${action('noticeRowMenu', host.id)} data-address="${esc(info.address)}"
                         data-bucket="${esc(bucket)}" data-name="${esc(name)}"
                         class="icon-button notice-more" aria-haspopup="dialog"
-                        aria-label="${esc(formatText(ui.moreNoticeActions, {name}))}"
+                        aria-label="${esc(formatText(ui.moreNoticeActions, {name: actionName}))}"
                         title="${esc(ui.more)}">${icon('more_vert', 20)}</button>`);
                 } else {
                     actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
-                        class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name}))}"
+                        class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name: actionName}))}"
                         title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
                 const dot = single ? `<span class="workspace-dot" aria-hidden="true"></span>` : '';
