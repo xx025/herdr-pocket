@@ -51,7 +51,7 @@ The home screen puts **Alerts** first, followed by **Workspaces** and **My hosts
 
 The bell counts tabs with updates. Two panes in the same tab count once. **Needs you** lists input requests and errors before new completions under **Done**. If saved hosts share a name, check the SSH account and address shown on the alert.
 
-Tap a row to open the corresponding pane. **Alerts** opens to **Unread** by default with streamlined group headers (tab / workspace) and compact rows showing title, status, **✓**, and **⋮** (full host and terminal details remain in TalkBack labels; distinguishing duplicate-named hosts has been verified in the offline matrix only). Tap the header filter to switch between **Unread**, **Later**, and **Read**. Tap the row’s **✓** to mark a single alert read, use **Mark all read** in the header to mark only the **Unread** list read, and tap **⋮** on a row to move it to **Later**. Items in **Later** or **Read** can be moved back to **Unread**, and new state changes mark an alert unread again.
+Tap a row to open the corresponding pane. **Alerts** opens to **Unread** by default with streamlined group headers (tab / workspace) and compact rows showing title, status, **✓**, and a bookmark (full host and terminal details remain in TalkBack labels; distinguishing duplicate-named hosts has been verified in the offline matrix only). Tap the header filter to switch between **Unread**, **Later**, and **Read**. Tap the row’s **✓** to mark a single alert read, use **Mark all read** in the header to mark only the **Unread** list read, and tap the bookmark on a row to move it to **Later**. Items in **Later** or **Read** can be moved back to **Unread**, and new state changes mark an alert unread again.
 
 ## Browse workspaces and pin an agent
 

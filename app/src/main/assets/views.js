@@ -610,15 +610,15 @@ function createViews(model, terminals) {
                     workspaceName, hostTitle(host), source, info.address].filter(Boolean))].join(' · ');
                 const actionName = [name, multiHost ? source : '', info.address].filter(Boolean).join(' · ');
                 const actions = [];
-                if (bucket === 'unread' || bucket === 'later') {
+                if (bucket !== 'read') {
                     actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
                         title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
-                    actions.push(`<button ${action('noticeRowMenu', host.id)} data-address="${esc(info.address)}"
-                        data-bucket="${esc(bucket)}" data-name="${esc(name)}"
-                        class="icon-button notice-more" aria-haspopup="dialog"
-                        aria-label="${esc(formatText(ui.moreNoticeActions, {name: actionName}))}"
-                        title="${esc(ui.more)}">${icon('more_vert', 20)}</button>`);
+                }
+                if (bucket === 'unread') {
+                    actions.push(`<button ${action('markNoticeLater', host.id)} data-address="${esc(info.address)}"
+                        class="icon-button notice-later" aria-label="${esc(formatText(ui.laterNamed, {name: actionName}))}"
+                        title="${esc(ui.laterTab)}"><span class="notice-bookmark" aria-hidden="true"></span></button>`);
                 } else {
                     actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name: actionName}))}"

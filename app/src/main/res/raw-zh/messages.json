@@ -120,7 +120,6 @@
     "unreadCountLabel": "{count} 条未读",
     "laterCountLabel": "{count} 条稍后",
     "filterNotices": "筛选通知",
-    "moreNoticeActions": "「{name}」的更多操作",
     "restoreUnreadNamed": "将「{name}」移回未读",
     "noLaterNotices": "暂无稍后处理的通知",
     "noReadNotices": "暂无已读通知",

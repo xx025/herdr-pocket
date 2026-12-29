@@ -120,7 +120,6 @@
     "unreadCountLabel": "{count} unread",
     "laterCountLabel": "{count} later",
     "filterNotices": "Filter alerts",
-    "moreNoticeActions": "More actions for {name}",
     "restoreUnreadNamed": "Move {name} back to Unread",
     "noLaterNotices": "Nothing saved for later",
     "noReadNotices": "No read notifications",
