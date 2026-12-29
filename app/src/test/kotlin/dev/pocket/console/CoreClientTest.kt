@@ -274,6 +274,38 @@ class CoreClientTest {
         assertThrows(EOFException::class.java) { core.readFrame() }
     }
 
+    @Test fun splitPaneStreamsKeepOutputFocusInputAndDetachIndependent() {
+        val left = "left".toByteArray()
+        val right = "right".toByteArray()
+        val core = client(subscription() + reply(4, """{"channel":43}""") +
+            reply(3, """{"channel":42}""") + frame(43, right) + frame(42, left) +
+            frame(42, left) + frame(43, right))
+        core.subscribe()
+        core.readFrame()
+        core.attach("pane-left", "t1", 40, 24)
+        core.attach("pane-right", "t2", 42, 24)
+        repeat(4) { core.readFrame() }
+        assertEquals(listOf("pane-right", "pane-left"), output.map { it.first })
+        assertArrayEquals(right, output[0].second)
+        assertArrayEquals(left, output[1].second)
+
+        sent.reset()
+        core.focus("pane-left", false)
+        core.focus("pane-right", true)
+        core.input("pane-right", right)
+        core.detach("pane-left")
+        core.input("pane-left", left)
+        repeat(2) { core.readFrame() }
+
+        assertEquals(listOf("pane-right", "pane-left", "pane-right"), output.map { it.first })
+        assertArrayEquals(right, output.last().second)
+        assertArrayEquals(
+            header(42, 4, 1) + byteArrayOf(0) + header(43, 4, 1) + byteArrayOf(1) +
+                frame(43, right) + header(42, 2, 0),
+            sent.toByteArray()
+        )
+    }
+
     @Test fun lateRunIsRecoveredByLabelWithoutReplayingTheCommandOrReportingItTwice() {
         val source = PipedInputStream(8192)
         val wire = PipedOutputStream(source)
