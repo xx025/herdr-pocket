@@ -163,7 +163,7 @@ function bindTerminalInput(term) {
 // xterm 6 observes geometric intersection, which ignores visibility:hidden.
 // Use its existing render pause without hiding the layout box used for fit/reflow.
 // Keep the private xterm hooks here so a vendor upgrade has one compatibility seam.
-function bindTerminalRendering(term) {
+function bindTerminalRendering(term, cancelSwipe) {
     const core = term._core;
     const service = core._renderService;
     const renderer = service._renderer.value;
@@ -213,6 +213,12 @@ function bindTerminalRendering(term) {
     whileVisible(themeService._onChangeColors, 'fire', () => { colorsDirty = true; });
     // The protocol itself stays current. Defer its DOM event wiring and class.
     whileVisible(mouseService._onProtocolChange, 'fire', events => { pendingMouseEvents = events; });
+    // A program can enable and disable mouse tracking within one write.
+    let protocol = mouseService.activeProtocol;
+    mouseService.onProtocolChange(() => {
+        if (protocol !== mouseService.activeProtocol) cancelSwipe();
+        protocol = mouseService.activeProtocol;
+    });
 
     return visible => {
         suspended = !visible;
@@ -619,7 +625,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         active.screen.classList.add('active');
         if (!tab.term.element) {
             tab.term.open(tab.screen);
-            tab.setRendering = bindTerminalRendering(tab.term);
+            tab.setRendering = bindTerminalRendering(tab.term, () => tab.touch?.cancelPaneSwipe());
             bindTerminalInput(tab.term);
             tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
             tab.term.textarea.addEventListener('blur', updateKeyboardLabel);

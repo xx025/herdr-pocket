@@ -75,7 +75,6 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
 
     function canSwipePane() {
         return screen.classList.contains('active') && !document.hidden && !term.options.disableStdin &&
-            (!gesture || gesture.mouseMode === term.modes.mouseTrackingMode) &&
             !term.hasSelection() && (!imePreview || imePreview.hidden);
     }
 
@@ -370,7 +369,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         document.addEventListener('touchstart', outsideTouch, {capture: true, passive: false});
         gesture = {
             x, y, lastY: y, time: event.timeStamp, startedAt: event.timeStamp,
-            swipePane, crossTravel: 0, mouseMode: term.modes.mouseTrackingMode,
+            swipePane, crossTravel: 0,
             rect, height: rows?.firstChild?.getBoundingClientRect().height || rect.height / term.rows,
             trail: [], remainder: 0, pending: 0, ...stopped,
             remote: !moving && tracksWheel() && !awayFromBottom(), pages: paging().available, braking, axis: ''
