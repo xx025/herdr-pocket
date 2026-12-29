@@ -739,42 +739,35 @@ button.terminal-title:active { background: var(--tab-pressed); }
 /* Keep the list transparent above the outgoing row in the page stacking context. */
 :is(#content, .home-preview):has(.attention-page) { background: var(--pocket-canvas, #f0f4fa); }
 .dark :is(#content, .home-preview):has(.attention-page) { background: var(--pocket-canvas, #141922); }
-.attention-page { padding-block: 10px 12px; }
-.notice-toolbar {
-    display: grid;
-    grid-template-columns: 1.15fr 1fr 1fr;
-    margin-inline: 12px;
-    border-radius: var(--pocket-radius-control, 12px);
-    background: var(--pocket-control, #e4ecf8);
+.attention-page { padding-block: 4px 12px; }
+.notice-results > .section-title {
+    margin: 2px 12px 2px 20px;
+    gap: 4px;
 }
-.dark .notice-toolbar { background: var(--pocket-control, #273244); }
-.notice-filter {
-    min-width: 0;
-    min-height: 44px;
-    padding: 0 2px;
-    border-radius: inherit;
-    color: var(--pocket-secondary, var(--sub));
-    font-size: var(--pocket-font-item, var(--body));
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-}
-.notice-filter-trigger {
-    background: var(--pocket-selected, var(--selected));
-    color: var(--pocket-selected-ink, var(--selected-ink));
-    font-weight: 600;
-}
-.notice-results > .section-title { margin: 4px 12px 4px 20px; }
 .attention-page .section-title h2 {
+    margin-right: auto;
     font-size: var(--pocket-font-title, 16px);
     font-weight: 600;
     color: var(--pocket-ink, var(--text));
 }
+.notice-filter-trigger,
 .notice-mark-all {
     min-height: 44px;
+    min-width: 44px;
     padding-inline: 8px;
     font-size: var(--pocket-font-item, var(--body));
     color: var(--pocket-accent, var(--primary));
+    border-radius: var(--pocket-radius-control, 12px);
 }
+.notice-filter-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+.notice-mark-all { flex-shrink: 1; text-align: center; }
+.notice-filter-trigger .notice-bookmark { width: 17px; height: 17px; }
 .attention-tab {
     margin-inline: 12px;
     border-radius: var(--pocket-radius-card, 20px);
@@ -782,7 +775,6 @@ button.terminal-title:active { background: var(--tab-pressed); }
     color: var(--pocket-ink, var(--text));
 }
 .dark .attention-tab { background: var(--pocket-surface, #1c2430); }
-.notice-results > .attention-tab:first-child { margin-top: 10px; }
 .attention-tab + .attention-tab {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
@@ -853,7 +845,6 @@ button.terminal-title:active { background: var(--tab-pressed); }
     font-weight: 600;
     line-height: 1.35;
 }
-.attention-tab .session-row.is-read .row-info strong { font-weight: 500; }
 .attention-tab .session-row > .icon-button {
     flex: 0 0 44px;
     width: 44px;
@@ -867,9 +858,16 @@ button.terminal-title:active { background: var(--tab-pressed); }
     background-color: var(--pocket-selected, var(--selected));
     color: var(--pocket-selected-ink, var(--selected-ink));
 }
+@media (max-width: 399px) {
+    .notice-results > .section-title { margin-inline: 12px 8px; gap: 2px; }
+    .notice-filter-trigger, .notice-mark-all {
+        padding-inline: 4px;
+        font-size: var(--pocket-font-detail, var(--caption));
+    }
+}
 @media (max-width: 359px) {
-    .notice-toolbar { margin-inline: 8px; }
-    .notice-filter, .notice-mark-all { font-size: var(--pocket-font-detail, var(--caption)); }
+    .notice-results > .section-title h2 { font-size: var(--pocket-font-item, var(--body)); }
+    .notice-later-label { display: none; }
     .attention-heading, .attention-tab .session-row > .row-main {
         padding-left: 8px;
         column-gap: 5px;

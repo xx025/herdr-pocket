@@ -161,30 +161,35 @@ function stateToken(info) {
     return [info.createdMs || 0, info.statusMs || 0, info.turn || 0].join('/');
 }
 
+// Two 32-bit checksums for local change detection. Never persist the message itself.
+function noticeFingerprint(value) {
+    let first = 0x811c9dc5;
+    let second = 5381;
+    for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        first = Math.imul(first ^ code, 16777619);
+        second = Math.imul(second, 33) ^ code;
+    }
+    return [first, second].map(n => (n >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
 function noticeToken(info) {
-    return [info.status || '', info.createdMs || 0, info.statusMs || 0, info.turn || 0, info.message || ''].join('/');
-}
-
-function isNoticeRead(state, info) {
-    return !!state.read?.has(info.address) && state.read.get(info.address) === noticeToken(info);
-}
-
-function isNoticeLater(state, info) {
-    return !isNoticeRead(state, info) &&
-        !!state.later?.has(info.address) && state.later.get(info.address) === noticeToken(info);
+    return noticeFingerprint([info.status || '', stateToken(info), info.message || ''].join('/'));
 }
 
 function noticeBucket(state, info) {
-    if (isNoticeRead(state, info)) return 'read';
-    if (isNoticeLater(state, info)) return 'later';
-    return 'unread';
+    const marker = state.notices.get(info.address);
+    if (!marker) return 'unread';
+    const token = noticeToken(info);
+    if (marker === token) return 'read';
+    return marker === '+' + token ? 'later' : 'unread';
 }
 
 function visibleStatus(state, info) {
     if (info.status !== 'done') return info.status;
     const place = state.workspace?.location.get(info.address);
     if (place?.inherited || (!place && info.parent) || (info.turn >= 0 && info.seen >= info.turn) ||
-        state.seen.get(info.address) === stateToken(info)) return 'idle';
+        noticeBucket(state, info) === 'read') return 'idle';
     return 'done';
 }
 
@@ -194,7 +199,6 @@ function attentionLevel(state, info) {
     if (status === 'done') {
         const place = state.workspace?.location.get(info.address);
         if (place?.inherited || (!place && info.parent) || (info.turn >= 0 && info.seen >= info.turn)) return 0;
-        if (state.seen.get(info.address) === stateToken(info) && !isNoticeRead(state, info)) return 0;
         return 1;
     }
     return 0;
@@ -208,21 +212,19 @@ function attentionTabs(model) {
         for (const info of state.terminals) {
             const level = attentionLevel(state, info);
             if (!level) continue;
-            const read = isNoticeRead(state, info);
-            const later = isNoticeLater(state, info);
-            const bucket = read ? 'read' : later ? 'later' : 'unread';
+            const bucket = noticeBucket(state, info);
+            if (bucket === 'read') continue;
             const place = state.workspace?.location.get(info.address);
             const key = JSON.stringify([host.id, place?.group.id, place?.tab.id || info.address]);
-            if (!items.has(key)) items.set(key, {host, place, level, unread: false, later: false, sessions: []});
+            if (!items.has(key)) items.set(key, {host, place, level, unread: false, sessions: []});
             const item = items.get(key);
             item.level = Math.max(item.level, level);
-            if (!read && !later) item.unread = true;
-            if (later) item.later = true;
-            item.sessions.push({info, level, read, later, bucket});
+            if (bucket === 'unread') item.unread = true;
+            item.sessions.push({info, level, bucket});
         }
     }
     const ordered = Array.from(items.values());
-    for (const item of ordered) item.sessions.sort((a, b) => (a.read - b.read) || (b.level - a.level));
+    for (const item of ordered) item.sessions.sort((a, b) => b.level - a.level);
     return ordered.sort((a, b) => (b.unread - a.unread) || (b.level - a.level));
 }
 

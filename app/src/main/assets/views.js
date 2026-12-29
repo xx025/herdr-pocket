@@ -592,7 +592,7 @@ function createViews(model, terminals) {
     }
 
     function attentionPage(items, page) {
-        const activeFilter = page.noticeTab || 'unread';
+        const later = page.noticeTab === 'later';
         const bucketSessions = bucket => {
             const grouped = [];
             for (const item of items) {
@@ -606,23 +606,19 @@ function createViews(model, terminals) {
         };
         const unreadGroups = bucketSessions('unread');
         const laterGroups = bucketSessions('later');
-        const readGroups = bucketSessions('read');
         const countIn = list => list.reduce((sum, g) => sum + g.sessions.length, 0);
         const unreadTotal = countIn(unreadGroups);
         const laterTotal = countIn(laterGroups);
-        const filter = (key, label, count) => {
-            const selected = key === activeFilter;
-            const accessible = key === 'unread' ? formatText(ui.unreadCountLabel, {count}) : '';
-            const badge = key === 'later' && count ? ` <span>${count}</span>` : '';
-            return `<button ${action('noticeTab', key)} class="notice-filter${selected ? ' notice-filter-trigger' : ''}"
-                aria-pressed="${selected}"${accessible ? ` aria-label="${esc(accessible)}"` : ''}>${esc(label)}${badge}</button>`;
-        };
-        const toolbar = `<div class="notice-toolbar" role="group" aria-label="${esc(ui.filterNotices)}">
-            ${filter('unread', ui.unreadTab, unreadTotal)}
-            ${filter('later', ui.laterTab, laterTotal)}
-            ${filter('read', ui.readHistory)}
-        </div>`;
-        const markAll = activeFilter === 'unread' && unreadTotal
+        const destination = later ? 'unread' : 'later';
+        const label = later ? formatText(ui.unreadCountLabel, {count: unreadTotal})
+            : formatText(ui.laterCountLabel, {count: laterTotal});
+        const bookmark = '<span class="notice-bookmark" aria-hidden="true"></span>';
+        const laterLabel = laterTotal ? `<span class="notice-later-label">${esc(ui.laterTab)}</span> ${laterTotal}` : esc(ui.laterTab);
+        const shortcut = `<button ${action('noticeTab', destination)} class="notice-filter-trigger"
+            aria-label="${esc(label)}" title="${esc(label)}">
+            ${later ? icon('arrow_back', 18) : bookmark}
+            ${later ? esc(ui.unreadTab) : laterLabel}</button>`;
+        const markAll = !later && unreadTotal
             ? `<button ${action('markAllRead')} class="text-button notice-mark-all">${esc(ui.markAllRead)}</button>` : '';
 
         const renderGroup = (item) => {
@@ -645,12 +641,9 @@ function createViews(model, terminals) {
                 const accessible = [...new Set([name, statusText, message, info.program, place && title,
                     workspaceName, hostTitle(host), source, info.address].filter(Boolean))].join(' · ');
                 const actionName = [name, multiHost ? source : '', info.address].filter(Boolean).join(' · ');
-                const actions = [];
-                if (bucket !== 'read') {
-                    actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
+                const actions = [`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
-                        title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
-                }
+                        title="${esc(ui.markRead)}">${icon('check', 20)}</button>`];
                 if (bucket === 'unread') {
                     actions.push(`<button ${action('markNoticeLater', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-later" aria-label="${esc(formatText(ui.laterNamed, {name: actionName}))}"
@@ -661,7 +654,7 @@ function createViews(model, terminals) {
                         title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
                 const symbol = {blocked: '!', error: '×', done: '✓'}[info.status];
-                return `<div class="row session-row${bucket === 'read' ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
+                return `<div class="row session-row"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
                     data-notice="${esc(noticeToken(info))}" data-created="${paneCreatedMs(info)}" aria-label="${esc(accessible)}">
                     <span class="status ${info.status}" aria-hidden="true" title="${esc(statusText)}">${symbol}</span>
@@ -674,24 +667,21 @@ function createViews(model, terminals) {
             return `<section class="attention-tab${single ? ' is-single' : ''}" data-color="${place?.group.color || 'slate'}">${heading}${rows}</section>`;
         };
 
-        const currentList = activeFilter === 'later' ? laterGroups : activeFilter === 'read' ? readGroups : unreadGroups;
+        const currentList = later ? laterGroups : unreadGroups;
         const sections = [];
+        if (later || !currentList.length) sections.push(section(later ? ui.laterTab : ui.unreadTab, shortcut));
         if (!currentList.length) {
-            const msg = activeFilter === 'later' ? ui.noLaterNotices
-                : activeFilter === 'read' ? ui.noReadNotices : ui.nothingPending;
-            const hint = activeFilter === 'unread' ? ui.attentionHint : '';
-            sections.push(empty('check', msg, hint));
-        } else {
-            let lastLevel;
-            for (const [index, item] of currentList.entries()) {
-                if (activeFilter !== 'read' && lastLevel !== item.level) {
-                    sections.push(section(item.level === 2 ? ui.needsYou : ui.completed, index === 0 ? markAll : ''));
-                }
-                lastLevel = item.level;
-                sections.push(renderGroup(item));
-            }
+            sections.push(empty('check', later ? ui.noLaterNotices : ui.nothingPending, later ? '' : ui.attentionHint));
         }
-        return `<div class="attention-page">${toolbar}<div class="notice-results">${sections.join('')}</div></div>`;
+        let lastLevel;
+        for (const item of currentList) {
+            if (!later && lastLevel !== item.level) {
+                sections.push(section(item.level === 2 ? ui.needsYou : ui.completed, lastLevel ? '' : shortcut + markAll));
+            }
+            lastLevel = item.level;
+            sections.push(renderGroup(item));
+        }
+        return `<div class="attention-page"><div class="notice-results">${sections.join('')}</div></div>`;
     }
 
     function homePage(page) {

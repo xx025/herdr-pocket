@@ -14,7 +14,7 @@ android {
         applicationId 'dev.pocket.console'
         minSdk 28
         targetSdk 35
-        versionCode 29
+        versionCode 30
         versionName '0.2.4'
         manifestPlaceholders = [appLabel: 'Herdr Pocket']
     }

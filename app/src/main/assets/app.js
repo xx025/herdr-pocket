@@ -34,7 +34,7 @@
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
                     spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
-                    identities: new Map(), terminalChecks: new Map(), seen: loadSeen(id), read: loadRead(id), later: loadLater(id)});
+                    identities: new Map(), terminalChecks: new Map(), notices: loadMarkers('notices/' + id)});
             }
             return connections.get(id);
         }
@@ -90,65 +90,87 @@
     function savePreference(key, value) {
         try {
             localStorage.setItem(key, String(value));
+            return true;
         } catch {
             toast(ui.storageWriteFailed);
         }
     }
 
-    // Store only the last viewed completion token per address, scoped to this profile.
-    function loadSeen(id) {
+    function loadMarkers(key) {
         try {
-            return new Map(JSON.parse(localStorage.getItem('seen/' + id) || '[]'));
+            const entries = JSON.parse(localStorage.getItem(key) || '[]');
+            return new Map(entries.filter(entry => Array.isArray(entry) && entry.length === 2 &&
+                typeof entry[0] === 'string' && typeof entry[1] === 'string'));
         } catch {
             return new Map();
         }
     }
 
-    function saveSeen(id, state) {
-        while (state.seen.size > 512) state.seen.delete(state.seen.keys().next().value);
-        savePreference('seen/' + id, JSON.stringify(Array.from(state.seen)));
+    const migratingNotices = new Set();
+
+    function clearLegacyNotices(id) {
+        for (const name of ['seen/', 'later/', 'read/']) localStorage.removeItem(name + id);
+        migratingNotices.delete(id);
     }
 
-    function loadRead(id) {
-        try {
-            return new Map(JSON.parse(localStorage.getItem('read/' + id) || '[]'));
-        } catch {
-            return new Map();
-        }
-    }
-
-    function saveRead(id, state) {
-        if (state.read.size > 512) {
-            const live = new Set(state.terminals.filter(info =>
-                ['blocked', 'error', 'done'].includes(info.status)).map(info => info.address));
-            for (const key of Array.from(state.read.keys())) {
-                if (state.read.size <= 512) break;
-                if (!live.has(key)) state.read.delete(key);
+    function saveMarkers(id, markers, terminals) {
+        // Preserve every live choice, but bound addresses absent from recent snapshots.
+        if (terminals && markers.size > 512) {
+            const live = new Set(terminals.map(info => info.address));
+            for (const address of markers.keys()) {
+                if (markers.size <= 512) break;
+                if (!live.has(address)) markers.delete(address);
             }
-            while (state.read.size > 512) state.read.delete(state.read.keys().next().value);
         }
-        savePreference('read/' + id, JSON.stringify(Array.from(state.read)));
+        const key = 'notices/' + id;
+        if (markers.size) {
+            if (!savePreference(key, JSON.stringify(Array.from(markers)))) return;
+        } else localStorage.removeItem(key);
+        // A failed upgrade keeps both the in-memory choices and the old keys for retry.
+        if (migratingNotices.has(id)) clearLegacyNotices(id);
     }
 
-    function loadLater(id) {
-        try {
-            return new Map(JSON.parse(localStorage.getItem('later/' + id) || '[]'));
-        } catch {
-            return new Map();
+    function migrateNotices(hosts) {
+        const ids = new Set(hosts.map(host => host.id));
+        for (const key of Object.keys(localStorage)) {
+            const match = /^(seen|read|later|notices)\/(.+)$/.exec(key);
+            if (!match) continue;
+            const [, type, id] = match;
+            if (!ids.has(id)) localStorage.removeItem(key);
+            else if (type !== 'notices') migratingNotices.add(id);
         }
-    }
-
-    function saveLater(id, state) {
-        if (state.later.size > 512) {
-            const live = new Set(state.terminals.filter(info =>
-                ['blocked', 'error', 'done'].includes(info.status)).map(info => info.address));
-            for (const key of Array.from(state.later.keys())) {
-                if (state.later.size <= 512) break;
-                if (!live.has(key)) state.later.delete(key);
+        for (const id of migratingNotices) {
+            const {notices} = model.connection(id);
+            // A committed new marker wins even if cleanup was interrupted.
+            for (const [address, token] of loadMarkers('read/' + id)) {
+                if (!notices.has(address)) notices.set(address, noticeFingerprint(token));
             }
-            while (state.later.size > 512) state.later.delete(state.later.keys().next().value);
+            for (const [address, token] of loadMarkers('later/' + id)) {
+                if (!notices.has(address)) notices.set(address, '+' + noticeFingerprint(token));
+            }
+            // Old seen-only entries match creation time, status time and turn once.
+            for (const [address, stamp] of loadMarkers('seen/' + id)) {
+                if (!notices.has(address)) notices.set(address, '~' + noticeFingerprint(stamp));
+            }
+            saveMarkers(id, notices);
         }
-        savePreference('later/' + id, JSON.stringify(Array.from(state.later)));
+    }
+
+    function reconcileNotices(id, state) {
+        const markers = state.notices;
+        let changed = markers.size > 512;
+        for (const info of state.terminals) {
+            const marker = markers.get(info.address);
+            if (!marker) continue;
+            if (info.status === 'done' && marker === '~' + noticeFingerprint(stateToken(info))) {
+                markers.set(info.address, noticeToken(info));
+                changed = true;
+            } else if (noticeBucket(state, info) === 'unread') {
+                markers.delete(info.address);
+                changed = true;
+            }
+        }
+        if (changed) saveMarkers(id, markers, state.terminals);
     }
 
     const undoBar = $('#notice-undo');
@@ -163,7 +185,7 @@
         undoBar.hidden = true;
         undoBar.querySelector('button').remove();
         content.classList.remove('has-notice-undo');
-        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger[aria-pressed=true]')?.focus();
+        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger')?.focus();
     }
 
     function validNoticeUndo() {
@@ -183,24 +205,28 @@
 
     function saveNoticeChanges(changes, restore = false) {
         for (const [id, {state, rows}] of changes) {
-            for (const [key, save] of [['read', saveRead], ['later', saveLater], ['seen', saveSeen]]) {
-                const map = state[key];
-                let changed = false;
-                for (const row of rows) {
-                    const value = (restore ? row.before : row.after)[key];
-                    if (map.get(row.address) === value) continue;
-                    map.delete(row.address);
-                    if (value !== undefined) map.set(row.address, value);
-                    changed = true;
-                }
-                if (changed) save(id, state);
+            for (const row of rows) {
+                const marker = restore ? row.before : row.after;
+                state.notices.delete(row.address);
+                if (marker) state.notices.set(row.address, marker);
             }
+            saveMarkers(id, state.notices, state.terminals);
         }
     }
 
     function finishNoticeSlide() {
         if (tabPress?.slide) abortTabPress();
         sliding?.clear();
+    }
+
+    function switchNotices(id) {
+        if (!['later', 'unread'].includes(id) || (page.noticeTab || 'unread') === id) return;
+        finishNoticeSlide();
+        clearNoticeUndo();
+        page.noticeTab = id;
+        content.scrollTop = 0;
+        refreshView({filterDirection: id === 'later' ? 1 : -1});
+        content.querySelector('.notice-filter-trigger')?.focus({preventScroll: true});
     }
 
     function markNotices(bucket, label, button) {
@@ -221,14 +247,8 @@
                 if (session.bucket !== filter || (id ? info.address !== address : filter !== 'unread')) continue;
                 const token = noticeToken(info);
                 if (pending && token !== shown) return;
-                const before = {read: state.read.get(info.address), later: state.later.get(info.address),
-                    seen: state.seen.get(info.address)};
-                const after = {seen: before.seen};
-                if (bucket === 'read') {
-                    after.read = token;
-                    if (info.status === 'done') after.seen = stateToken(info);
-                } else if (bucket === 'later') after.later = token;
-                else after.seen = undefined;
+                const before = state.notices.get(info.address);
+                const after = bucket === 'read' ? token : bucket === 'later' ? '+' + token : undefined;
                 if (!changes.has(host.id)) changes.set(host.id, {state, rows: []});
                 changes.get(host.id).rows.push({address: info.address, token, bucket, before, after});
             }
@@ -258,6 +278,7 @@
         saveNoticeChanges(noticeUndo, true);
         clearNoticeUndo();
         refreshView('notice');
+        content.querySelector('.notice-filter-trigger')?.focus();
         toast(ui.noticeUndone);
     }
 
@@ -265,20 +286,14 @@
         const tab = tabs.get(page.tab);
         if (!tab || tab.state !== 'live' || tab.info.status !== 'done' || modal || document.hidden || !foreground) return;
         const state = model.connection(tab.host);
-        if (isNoticeLater(state, tab.info)) return;
-        const token = stateToken(tab.info);
-        if (state.seen.get(tab.info.address) === token) return;
+        if (noticeBucket(state, tab.info) !== 'unread') return;
+        const token = noticeToken(tab.info);
         requestAnimationFrame(() => {
             if (page.tab !== tab.id || tab.state !== 'live' || tab.info.status !== 'done' ||
                 tab.screen.hidden || !tab.screen.clientHeight || modal || document.hidden || !foreground ||
-                stateToken(tab.info) !== token || state.seen.get(tab.info.address) === token ||
-                isNoticeLater(state, tab.info)) return;
-            state.seen.delete(tab.info.address);
-            state.seen.set(tab.info.address, token);
-            saveSeen(tab.host, state);
-            state.read.delete(tab.info.address);
-            state.read.set(tab.info.address, noticeToken(tab.info));
-            saveRead(tab.host, state);
+                noticeToken(tab.info) !== token || noticeBucket(state, tab.info) !== 'unread') return;
+            state.notices.set(tab.info.address, token);
+            saveMarkers(tab.host, state.notices, state.terminals);
         });
     }
     document.addEventListener('visibilitychange', markVisible);
@@ -684,6 +699,10 @@
             dismiss();
             return true;
         }
+        if (page.kind === 'attention' && page.noticeTab === 'later') {
+            switchNotices('unread');
+            return true;
+        }
         if (page.kind === 'terminal' && terminal.hideExtra()) return true;
         if (!history.length && page.kind === 'home') return false;
         const previous = page;
@@ -757,7 +776,9 @@
 
         // Keep live controls at their visible positions until the departing text is gone.
         const offsets = new Map();
-        for (const heading of list.querySelectorAll('.section-title')) {
+        // The first heading owns the persistent Later/Unread shortcut, even when
+        // its title, count or actions change. Only move subsequent dividers.
+        for (const heading of list.querySelectorAll('.section-title:not(:first-child)')) {
             const old = headings.get(heading.textContent);
             offsets.set(heading, old === undefined ? null : old - heading.getBoundingClientRect().top);
         }
@@ -791,10 +812,13 @@
         for (const [target, delta] of offsets) {
             if (delta === 0) continue;
             const fresh = delta === null;
-            const from = fresh ? {transform: 'translateY(12px)', opacity: 0, visibility: 'hidden'} :
-                {transform: `translateY(${delta}px)`};
-            const animation = target.animate([from, {transform: 'none', opacity: 1, visibility: 'visible'}],
-                fresh && !reordered ? {...options, delay: noticeExitMs} : options);
+            // Fade at the final position so a new divider never crosses a row.
+            // Block taps during the delay without hiding the keyboard focus target.
+            const timing = fresh && !reordered ? {...options, delay: noticeExitMs} : options;
+            if (fresh && timing.delay) target.animate({pointerEvents: ['none', 'none']}, timing.delay);
+            const frames = fresh ? [{opacity: 0}, {opacity: 1}] :
+                [{transform: `translateY(${delta}px)`}, {transform: 'none'}];
+            const animation = target.animate(frames, timing);
             if (delta === drop) animation.onfinish = () => { list.style.paddingBottom = ''; };
         }
     }
@@ -804,12 +828,12 @@
         const before = animate && !motion.filterDirection ? sessionPositions() : null;
         const headings = new Map();
         if (before) {
-            for (const title of content.querySelectorAll('.attention-page .section-title')) {
+            for (const title of content.querySelectorAll('.attention-page .section-title:not(:first-child)')) {
                 headings.set(title.textContent, title.getBoundingClientRect().top);
             }
         }
         const focused = !modal && content.querySelector(
-            '.attention-page button:focus-visible, .notice-filter:focus');
+            '.attention-page button:focus-visible, .notice-filter-trigger:focus');
         const row = focused && focused.closest('.session-row');
         const index = row ? Array.from(content.querySelectorAll('.attention-page .session-row')).indexOf(row) : -1;
         render(true);
@@ -827,7 +851,7 @@
         // A read or saved row disappears. Continue on a title, never on another quick action.
         const titles = content.querySelectorAll('.attention-page .session-row .row-main');
         const next = titles[Math.min(index, titles.length - 1)];
-        (next || content.querySelector('.notice-filter-trigger[aria-pressed=true]'))?.focus();
+        (next || content.querySelector('.notice-filter-trigger'))?.focus();
     }
 
     function refreshView(motion) {
@@ -1374,9 +1398,7 @@
 
     function clearPaneHistory(id, state, address) {
         state.pinning.delete(address);
-        if (state.seen.delete(address)) saveSeen(id, state);
-        if (state.read.delete(address)) saveRead(id, state);
-        if (state.later.delete(address)) saveLater(id, state);
+        if (state.notices.delete(address)) saveMarkers(id, state.notices, state.terminals);
         forgetPane(state, address);
     }
 
@@ -1442,6 +1464,7 @@
             releaseTab(tab);
         }
         state.terminals = Array.from(current.values());
+        reconcileNotices(id, state);
         indexWorkspaces(id, state);
         if (replaced) showAfterClose(replaced, false);
         return current;
@@ -1881,17 +1904,9 @@
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
-            case 'noticeTab': {
-                if (page.kind !== 'attention' || !content.contains(button)) return;
-                const current = page.noticeTab || 'unread';
-                if (current === id) return;
-                const filters = ['unread', 'later', 'read'];
-                const filterDirection = Math.sign(filters.indexOf(id) - filters.indexOf(current));
-                finishNoticeSlide();
-                clearNoticeUndo();
-                page.noticeTab = id;
-                return refreshView({filterDirection});
-            }
+            case 'noticeTab':
+                if (page.kind === 'attention' && content.contains(button)) switchNotices(id);
+                return;
             case 'markNoticeLater': return markNotices('later', ui.noticeSaved, button);
             case 'markNoticeUnread': return markNotices('unread', ui.noticeRestored, button);
             case 'markNoticeRead': return markNotices('read', ui.noticeRead, button);
@@ -2366,9 +2381,8 @@
             terminal.close(tab);
         }
         connections.delete(id);
-        localStorage.removeItem('seen/' + id);
-        localStorage.removeItem('read/' + id);
-        localStorage.removeItem('later/' + id);
+        localStorage.removeItem('notices/' + id);
+        clearLegacyNotices(id);
         for (const target of new Set([...history, page, roots.workspacePage])) {
             if (target.kind !== 'workspacePage' && target.id !== id) continue;
             if (target.filter && JSON.parse(target.filter)[0] === id) delete target.filter;
@@ -2388,6 +2402,7 @@
             const current = data.hosts.find(host => host.id === old.id);
             if (!current || identity.some(key => (old[key] ?? '') !== (current[key] ?? ''))) invalidateHost(old.id);
         }
+        if (!ready) migrateNotices(data.hosts);
         model.hosts = data.hosts;
         model.keys = data.keys;
         night = systemNight;
@@ -2519,30 +2534,6 @@
             case 'list': {
                 state.loading = false;
                 const current = updateTerminals(id, state, event.terminals);
-                let changed = false;
-                let readChanged = false;
-                let laterChanged = false;
-                for (const info of state.terminals) {
-                    if (info.status !== 'done' && state.seen.delete(info.address)) changed = true;
-                    if (!['blocked', 'error', 'done'].includes(info.status)) {
-                        if (state.read.delete(info.address)) readChanged = true;
-                        if (state.later.delete(info.address)) laterChanged = true;
-                    } else {
-                        const token = noticeToken(info);
-                        if (state.read.has(info.address) && state.read.get(info.address) !== token) {
-                            // A new status/message/turn re-marks the session unread.
-                            state.read.delete(info.address);
-                            readChanged = true;
-                        }
-                        if (state.later.has(info.address) && state.later.get(info.address) !== token) {
-                            state.later.delete(info.address);
-                            laterChanged = true;
-                        }
-                    }
-                }
-                if (changed) saveSeen(id, state);
-                if (readChanged) saveRead(id, state);
-                if (laterChanged) saveLater(id, state);
                 for (const item of tabs.values()) {
                     if (item.host !== id) continue;
                     const info = current.get(item.info.address);
