@@ -356,18 +356,22 @@ button.terminal-title:active { background: var(--tab-pressed); }
 }
 .workspace-tab-list { padding: 0 10px; }
 .workspace-tab-list .row-info strong { font-size: var(--body); font-weight: 400; }
-.workspace-tab-list [aria-pressed="true"] strong { font-weight: 500; }
 .workspace-tab-list .row-main {
     min-height: 50px;
     padding: 7px 12px;
     gap: 8px;
 }
-.workspace-tab-list .row-main[aria-pressed="true"] {
-    background: var(--selected);
-    color: var(--selected-ink);
+.workspace-tab-row.is-current .row-info strong,
+.pane-row.is-current .row-info strong { font-weight: 600; }
+.workspace-tab-row.is-current .picker-context { color: inherit; }
+.workspace-tab-list .picker-context {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+    font-size: var(--caption);
 }
-.workspace-tab-list .row-main[aria-pressed="true"] small { color: inherit; }
-.workspace-tab-list .row-main:active { background: var(--panel); color: var(--text); }
+.workspace-tab-list .picker-context > span { flex: none; }
 .workspace-tab-list .ico { font-size: 20px; }
 .pane-list .row { min-height: 56px; }
 .pane-list .row-main { min-height: 56px; padding-block: 6px; }
@@ -539,7 +543,10 @@ button.terminal-title:active { background: var(--tab-pressed); }
 .workspace-tab-row.is-drop-after::after { bottom: -1px; }
 .workspace-tab-row > .row-main { touch-action: pan-y; }
 .workspace-tab-row > .row-main:not(:only-child) { padding-right: 0; }
-.workspace-tab-row > .row-main[aria-pressed="true"]:not(:active) { background: transparent; }
+.workspace-tab-row > .row-main:active,
+.pane-row > .row-main:active {
+    background-color: var(--touch);
+}
 .picker-title-line {
     display: flex;
     align-items: baseline;
@@ -700,7 +707,12 @@ button.terminal-title:active { background: var(--tab-pressed); }
     font-size: var(--body);
     line-height: 1.4;
 }
-.attention-heading small { grid-column: 2; font-weight: 400; color: var(--sub); font-size: var(--detail); }
+.attention-heading small {
+    grid-column: 2;
+    font-weight: 400;
+    color: var(--muted);
+    font-size: var(--caption);
+}
 .attention-heading small.has-account {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -708,27 +720,32 @@ button.terminal-title:active { background: var(--tab-pressed); }
 .attention-tab .session-row {
     background: transparent;
     border-radius: 0;
-    padding: 0 4px 0 14px;
-    min-height: 60px;
+    padding: 0 4px 0 10px;
+    min-height: 56px;
 }
 .attention-tab .session-row > .row-main {
-    padding-block: 10px;
-    gap: 10px;
-    min-height: 60px;
+    padding-block: 8px;
+    gap: 8px;
+    min-height: 56px;
 }
-.attention-tab .session-row .row-info { gap: 3px; }
-.attention-tab .session-row .row-info strong { font-size: var(--item); }
-.attention-tab .session-row .row-info small { font-size: var(--detail); color: var(--sub); }
-.attention-tab .session-row .row-info small.has-account {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
+.attention-tab .session-row .row-info { gap: 2px; }
+.attention-tab .session-row .row-info strong { font-size: var(--body); font-weight: 600; }
+.attention-tab .session-row.is-read .row-info strong { font-weight: 400; }
 .attention-tab .session-row + .session-row { border-top: 1px solid var(--line); margin-top: 0; }
 .attention-tab.is-single .session-row > .row-main { align-items: flex-start; }
-.attention-tab.is-single .session-row > .row-main > .workspace-dot { margin-top: 7px; }
+.attention-tab.is-single .session-row > .row-main > .workspace-dot { margin-top: 6px; }
+.attention-tab .notice-detail {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.attention-tab .notice-detail .status {
+    font-size: inherit;
+    font-weight: 500;
+}
+.attention-tab .notice-detail .status::before { display: none; }
 .attention-tab .notice-source {
-    display: block;
-    font-size: var(--detail);
+    font-size: var(--caption);
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -737,15 +754,6 @@ button.terminal-title:active { background: var(--tab-pressed); }
 .attention-tab .notice-source.has-account {
     white-space: normal;
     overflow-wrap: anywhere;
-}
-.attention-tab .pane-address {
-    flex: none;
-    max-width: 35%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--muted);
-    font: 12px/1.4 monospace;
 }
 .notice-toolbar {
     display: flex;
@@ -782,8 +790,14 @@ button.terminal-title:active { background: var(--tab-pressed); }
     flex: 0 0 44px;
     width: 44px;
     min-height: 44px;
+    align-self: flex-start;
+    margin-top: 6px;
     padding: 0;
     color: var(--primary);
+}
+.attention-tab .session-row > .icon-button:active {
+    background-color: var(--selected);
+    color: var(--selected-ink);
 }
 .attention-tab .notice-later,
 .attention-tab .notice-restore {

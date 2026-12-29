@@ -1155,7 +1155,7 @@
             const tabTitle = workspaceTabTitle(target);
             const title = count > 1 ? ui.choosePane + ' · ' + tabTitle : tabTitle;
             panel.setAttribute('aria-label', title);
-            panel.querySelector('.sheet-title').textContent = title;
+            panel.querySelector('.sheet-title').textContent = tabTitle;
             const badge = panel.querySelector('.pane-count');
             badge.hidden = !count;
             badge.textContent = count === 1 ? ui.singlePane : formatText(ui.paneCount, {count});

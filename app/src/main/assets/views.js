@@ -358,8 +358,8 @@ function createViews(model, terminals) {
             const split = count > 1;
             const fullAddress = pane?.address || tab.sessions[0].address;
             const address = fullAddress.slice(fullAddress.lastIndexOf('/') + 1);
-            const detail = split ? formatText(ui.tabPanes, {count, address})
-                : titles.indexOf(title) !== titles.lastIndexOf(title) ? address : '';
+            const showContext = split || titles.indexOf(title) !== titles.lastIndexOf(title);
+            const countLabel = split ? formatText(ui.paneCount, {count}) : '';
             const name = title + ' · ' + fullAddress;
             const statusId = 'workspace-tab-status-' + index;
             statuses.push(workspaceTabStatus(state, tab));
@@ -383,7 +383,8 @@ function createViews(model, terminals) {
                     aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count, address: fullAddress}) : name)}">
                 <span class="row-info"><span class="picker-title-line"><strong class="cut">${esc(title)}</strong>
                     <span class="workspace-tab-status" id="${statusId}" data-picker-status="${index}"></span></span>
-                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${related}${manage}</div>`;
+                ${showContext ? `<small class="picker-context"><bdi class="cut" dir="rtl">${esc(address)}</bdi>
+                    ${countLabel ? `<span>· ${esc(countLabel)}</span>` : ''}</small>` : ''}</span></button>${edit}${related}${manage}</div>`;
         }).join('');
         return {html, statuses};
     }
@@ -602,7 +603,8 @@ function createViews(model, terminals) {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
                 const statusText = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
                 const message = info.message && info.message.trim() !== info.program ? info.message.trim() : '';
-                const detailParts = [statusText, message].filter(Boolean).join(' · ');
+                const detail = `<small class="notice-detail">${status(info.status, statusText)}
+                    ${message ? `<span class="cut">${esc(message)}</span>` : ''}</small>`;
                 const sourceTag = single && (multiHost || sameName)
                     ? `<span class="notice-source${sameName ? ' has-account' : ''}">${esc(source)}</span>`
                     : '';
@@ -629,7 +631,7 @@ function createViews(model, terminals) {
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
                     aria-label="${esc(accessible)}">
                     ${dot}<span class="row-info"><strong class="cut">${esc(name)}</strong>
-                    ${detailParts ? `<small class="cut">${esc(detailParts)}</small>` : ''}${sourceTag}</span>
+                    ${detail}${sourceTag}</span>
                     </button>${actions.join('')}</div>`;
             }).join('');
             const heading = single ? '' : `<h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
