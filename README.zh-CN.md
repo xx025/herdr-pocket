@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.18/herdr-pocket-0.1.18.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.17 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.18 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.18/herdr-pocket-0.1.18.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.18/herdr-pocket-0.1.18.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.17.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.17.apk
+sha256sum -c herdr-pocket-0.1.18.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.18.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.17)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.16 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.18)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.17 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -140,7 +140,7 @@ apksigner verify --print-certs herdr-pocket-0.1.17.apk
 
 如果你手动关闭「后台 SSH 连接」或拒绝通知，应用会记住你的选择。你仍可以在应用内使用 SSH。之后如需开启，请前往「设置 → 后台 SSH 连接」。若提示通知受限，点「通知设置」，允许 Herdr Pocket 和「SSH 连接」通知渠道显示通知，再返回应用开启「后台 SSH 连接」。
 
-登录后若网络短暂波动，应用会留出恢复时间。已成功建立的无交互密钥登录在遇到暂时断线时会有限次自动续连，期间可取消；若需要验证码或认证失败，请使用手动「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
+登录后若网络短暂波动，应用会留出恢复时间。已成功建立的无交互密钥登录在无默认网络时会显示「等待网络…」，在网络恢复或切换后有限次自动续连（前提是同一主机在新网络上可达），期间可取消；手动断开会保持离线。若需要验证码或认证失败，请使用手动「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
 
 在 Android 13（API 33）及以上系统中，按 Home 返回桌面后再进入最近任务，Herdr Pocket 会显示静态品牌蓝隐私卡（浅色 `#0B57D0`、深色 `#0842A0`），点击卡片即可恢复。直接从应用内进入最近任务总览时可能短暂看到系统的实时过渡画面，不承诺该过渡隐藏内容。
 

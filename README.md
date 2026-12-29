@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.18/herdr-pocket-0.1.18.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.17 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.18 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.18/herdr-pocket-0.1.18.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.18/herdr-pocket-0.1.18.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.17.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.17.apk
+sha256sum -c herdr-pocket-0.1.18.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.18.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.17). Open the APK on your phone to install it. If you have v0.1.16, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.18). Open the APK on your phone to install it. If you have v0.1.17, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -140,7 +140,7 @@ One notification shows the SSH connection count. Tap **Return** to reopen Herdr 
 
 If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **Notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
 
-After sign-in, Herdr Pocket allows time for brief network interruptions to clear. A previously successful non-interactive key login retries a limited number of times after a temporary drop and can be canceled. If a verification code is required, authentication fails, or SSH disconnects manually, use **Reconnect** on the disconnection prompt and enter a fresh code if prompted. You can resume a terminal that’s still running on the host.
+After sign-in, Herdr Pocket allows time for brief network interruptions to clear. A previously successful non-interactive key login waits with **Waiting for network…** when offline and retries a limited number of times once the network changes or returns, provided the same host is reachable on the new network. You can cancel during retry, and disconnecting manually keeps the host offline. If a verification code is required, authentication fails, or SSH disconnects manually, use **Reconnect** on the disconnection prompt and enter a fresh code if prompted. You can resume a terminal that’s still running on the host.
 
 On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a static brand-blue privacy card (`#0B57D0` light, `#0842A0` dark); tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
 
