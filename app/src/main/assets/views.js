@@ -613,8 +613,10 @@ function createViews(model, terminals) {
         const laterTotal = countIn(laterGroups);
         const filter = (key, label, count) => {
             const selected = key === activeFilter;
+            const accessible = key === 'unread' ? formatText(ui.unreadCountLabel, {count}) : '';
+            const badge = key === 'later' && count ? ` <span>${count}</span>` : '';
             return `<button ${action('noticeTab', key)} class="notice-filter${selected ? ' notice-filter-trigger' : ''}"
-                aria-pressed="${selected}">${esc(label)}${count ? ` <span>${count}</span>` : ''}</button>`;
+                aria-pressed="${selected}"${accessible ? ` aria-label="${esc(accessible)}"` : ''}>${esc(label)}${badge}</button>`;
         };
         const toolbar = `<div class="notice-toolbar" role="group" aria-label="${esc(ui.filterNotices)}">
             ${filter('unread', ui.unreadTab, unreadTotal)}

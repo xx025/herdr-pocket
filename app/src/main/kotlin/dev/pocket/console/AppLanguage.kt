@@ -25,7 +25,7 @@ internal fun interfaceLocale(preference: String, system: Locale): Locale = when 
 internal class AppLanguage(private val context: Context) {
     private val settings = context.getSharedPreferences("display", Context.MODE_PRIVATE)
 
-    class Catalog(preference: String, locale: Locale, private val messages: JSONObject) {
+    class Catalog(preference: String, val locale: Locale, private val messages: JSONObject) {
         val payload = json(
             "preference" to preference, "tag" to locale.toLanguageTag(),
             "version" to BuildConfig.VERSION_NAME, "messages" to messages

@@ -35,7 +35,7 @@ internal class CoreClient(
     private val input = DataInputStream(source.buffered())
     private val output = sink.buffered()
     private val sequence = AtomicInteger(1)
-    private data class AttachTarget(val address: String, val createdMs: Long)
+    private data class AttachTarget(val address: String, val createdMs: Long, val generation: Long?)
     private data class Pending(
         val method: String, val tab: String, val handler: CoreReply?, val marker: String,
         val target: AttachTarget?,
@@ -44,6 +44,8 @@ internal class CoreClient(
     private val calls = ConcurrentHashMap<Int, Pending>()
     private val streams = ConcurrentHashMap<Int, String>()
     private val channels = ConcurrentHashMap<String, Int>()
+    private val attachTargets = mutableMapOf<String, AttachTarget>()
+    private val mediaBindings = mutableMapOf<String, Pair<MediaBinding, Int>>()
     private val eventLine = ByteArrayOutputStream()
     private var updates = 0
     private var methods = emptySet<String>()
@@ -146,12 +148,25 @@ internal class CoreClient(
         json("bg" to "#ffffff", "fg" to "#202124", "cursor" to "#0b57d0")
     }
 
-    fun attach(tab: String, address: String, cols: Int, rows: Int, dark: Boolean = true, createdMs: Long = 0) {
+    fun attach(
+        tab: String, address: String, cols: Int, rows: Int, dark: Boolean = true,
+        createdMs: Long = 0, generation: Long? = null
+    ) {
         val params = json(
             "terminal" to address, "cols" to cols, "rows" to rows, "history" to 1500,
             "display" to display(dark)
         )
-        request("terminal.attach", params, tab, AttachTarget(address, createdMs))
+        val target = AttachTarget(address, createdMs, generation)
+        synchronized(attachTargets) {
+            attachTargets[tab] = target
+            mediaBindings.remove(tab)
+        }
+        request("terminal.attach", params, tab, target)
+    }
+
+    fun mediaBindingIsLive(binding: MediaBinding): Boolean = synchronized(attachTargets) {
+        val live = mediaBindings[binding.tab] ?: return false
+        live.first == binding && channels[binding.tab] == live.second
     }
 
     // A stream can also close when a kept terminal loses its holder. Only
@@ -226,7 +241,11 @@ internal class CoreClient(
     }
 
     fun detach(tab: String) {
-        val channel = channels.remove(tab) ?: return
+        val channel = synchronized(attachTargets) {
+            attachTargets.remove(tab)
+            mediaBindings.remove(tab)
+            channels.remove(tab)
+        } ?: return
         streams.remove(channel)
         frame(channel, CLOSE, ByteArray(0))
     }
@@ -310,7 +329,11 @@ internal class CoreClient(
                 val tab = streams[channel] ?: return
                 if (kind == CLOSE) {
                     streams.remove(channel)
-                    if (channels.remove(tab, channel)) {
+                    val wasLive = synchronized(attachTargets) {
+                        if (mediaBindings[tab]?.second == channel) mediaBindings.remove(tab)
+                        channels.remove(tab, channel)
+                    }
+                    if (wasLive) {
                         notify(json("type" to "ended", "tab" to tab, "finished" to finalClose(payload)))
                     }
                 } else if (kind == DATA && channels[tab] == channel) {
@@ -327,9 +350,19 @@ internal class CoreClient(
         if (call.handler != null) return call.handler(if (error == null) reply.optJSONObject("result") else null, error)
         if (error != null) {
             if (call.method == "events.subscribe") throw IOException("无法订阅 Herdr 会话，请检查 hc 版本")
-            if (call.method == "terminal.attach" && error.terminalGone()) {
-                notify(json("type" to "ended", "tab" to call.tab, "finished" to true))
-                return
+            if (call.method == "terminal.attach") {
+                val current = synchronized(attachTargets) {
+                    if (attachTargets[call.tab] !== call.target) false
+                    else {
+                        attachTargets.remove(call.tab)
+                        true
+                    }
+                }
+                if (!current) return
+                if (error.terminalGone()) {
+                    notify(json("type" to "ended", "tab" to call.tab, "finished" to true))
+                    return
+                }
             }
             notify(json("type" to "error", "method" to call.method, "tab" to call.tab,
                 "message" to error.text("message").take(1024)))
@@ -350,16 +383,33 @@ internal class CoreClient(
                 }
                 val actual = result.optJSONObject("terminal")
                 val target = checkNotNull(call.target)
-                if (actual != null && (actual.text("address") != target.address ||
+                val differentTerminal = actual != null && (actual.text("address") != target.address ||
                     (target.createdMs > 0 && actual.optLong("created_ms") > 0 &&
-                        actual.optLong("created_ms") != target.createdMs))) {
+                        actual.optLong("created_ms") != target.createdMs))
+                val current = synchronized(attachTargets) {
+                    if (attachTargets[call.tab] !== target) false
+                    else {
+                        attachTargets.remove(call.tab)
+                        if (!differentTerminal) {
+                            streams[channel] = call.tab
+                            channels[call.tab] = channel
+                            if (target.generation != null && target.createdMs > 0 && actual != null &&
+                                actual.optLong("created_ms") == target.createdMs) {
+                                mediaBindings[call.tab] =
+                                    MediaBinding(call.tab, target.address, target.createdMs, target.generation) to channel
+                            }
+                        }
+                        true
+                    }
+                }
+                if (!current || differentTerminal) {
                     frame(channel, CLOSE, ByteArray(0))
-                    notify(json("type" to "error", "tab" to call.tab, "reason" to "sessionChanged"))
-                    notify(json("type" to "changed"))
+                    if (current) {
+                        notify(json("type" to "error", "tab" to call.tab, "reason" to "sessionChanged"))
+                        notify(json("type" to "changed"))
+                    }
                     return
                 }
-                streams[channel] = call.tab
-                channels[call.tab] = channel
                 notify(json("type" to "attached", "tab" to call.tab))
             }
         }

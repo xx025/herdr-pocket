@@ -45,6 +45,13 @@ class PocketActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val control = Executors.newSingleThreadExecutor()
     private val network = Executors.newCachedThreadPool()
+    private val mediaFocus = TerminalMediaFocus()
+    private val media by lazy {
+        TerminalMediaUi(this, network) { resource ->
+            val configuration = Configuration().apply { setLocale(language.current.locale) }
+            createConfigurationContext(configuration).getString(resource)
+        }
+    }
     private class Active(val owner: String, val connection: Connection) {
         var online = false
     }
@@ -321,6 +328,7 @@ class PocketActivity : Activity() {
 
     override fun onPause() {
         appForeground = false
+        media.cancel()
         if (!background.isEnabled) cancelAllReconnects(notifyOffline = true)
         send(json("type" to "pause"))
         background.pause()
@@ -343,6 +351,7 @@ class PocketActivity : Activity() {
 
     override fun onDestroy() {
         stopped = true
+        media.cancel()
         main.removeCallbacks(networkSwitchTask)
         main.removeCallbacks(networkLostTask)
         networkCallback?.let { cb ->
@@ -573,6 +582,12 @@ class PocketActivity : Activity() {
                 vault.forgetPin(target)
                 snapshot("forget", id)
             }
+            "openTerminalMedia" -> openTerminalMedia(id, data)
+            "focus", "detach" -> sessions[id]?.connection?.let { connection ->
+                mediaFocus.update(connection, data.text("tab"), data.mediaInteger("generation"),
+                    operation == "focus" && data.optBoolean("active"))
+                connection.command(data)
+            }
             "connect" -> connect(id, auto = false)
             "disconnect" -> disconnect(id, manual = true)
             "generate" -> saveKey(label, Identities.generate())
@@ -602,6 +617,28 @@ class PocketActivity : Activity() {
                 }
             }
             else -> sessions[id]?.connection?.command(data)
+        }
+    }
+
+    private fun openTerminalMedia(id: String, data: JSONObject) {
+        if (!appForeground) return
+        val connection = sessions[id]?.connection
+        val binding = MediaBinding.from(data)
+        val ticket = if (connection != null && binding != null) mediaFocus.capture(connection, binding) else null
+        if (connection == null || binding == null || ticket == null || !connection.mediaBindingIsLive(binding)) {
+            main.post { if (appForeground && !stopped) media.feedback(R.string.media_inactive) }
+            return
+        }
+        val target = TerminalMediaTarget.parse(data.text("kind"), data.opt("target") as? String ?: "")
+        if (target == null) {
+            main.post { if (appForeground && !stopped) media.feedback(R.string.media_invalid_target) }
+            return
+        }
+        main.post {
+            if (appForeground && !stopped) media.open(connection, target) {
+                appForeground && !stopped && sessions[id]?.connection === connection &&
+                    mediaFocus.owns(ticket) && connection.mediaBindingIsLive(binding)
+            }
         }
     }
 

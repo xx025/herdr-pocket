@@ -252,7 +252,12 @@
     justify-content: center;
     gap: 4px;
 }
-#terminal.is-selecting #term-keys > button:not(.term-cancel):not(.term-copy) { display: none; }
+#terminal.is-selecting #term-keys > button:not(.term-cancel):not(.term-copy):not(.term-media) { display: none; }
+#term-keys .term-media {
+    flex: 1.5 0 auto;
+    max-width: 190px;
+    color: var(--terminal-key-active);
+}
 #term-keys .term-cancel,
 #term-keys .term-copy { max-width: 176px; }
 #term-keys .term-copy {

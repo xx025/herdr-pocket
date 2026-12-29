@@ -244,7 +244,132 @@ function bindTerminalRendering(term, cancelSwipe) {
     };
 }
 
-function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe) {
+// Terminal text is untrusted. Resolve a single selected token without activating
+// xterm links or changing the cells that Copy will read.
+function terminalTarget(value, osc) {
+    if (!value || value.length > 8192 || /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\\<>"]/.test(value)) return;
+    try {
+        if (/^https:\/\//i.test(value)) {
+            if (/\s|%(?![\da-f]{2})/i.test(value) || !/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(value)) return;
+            const url = new URL(value);
+            if (url.href.length <= 2048 && url.hostname && !url.username && !url.password &&
+                !/[\\\x00-\x1f\x7f-\x9f]/.test(decodeURIComponent(url.href))) {
+                return {kind: 'link', target: url.href};
+            }
+            return;
+        }
+        if (osc && /^file:\/\/\//i.test(value)) {
+            if (/[?#]|%2f/i.test(value)) return;
+            value = decodeURIComponent(value.slice(7));
+        }
+    } catch {
+        return;
+    }
+    if (!/^\/(?!\/).+\.(?:png|jpe?g|webp|gif)$/i.test(value) ||
+        /[\\?#\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]|\/\.{1,2}\//.test(value)) return;
+    if (value.includes('//') || new TextEncoder().encode(value).length > 1024) return;
+    return {kind: 'image', target: value};
+}
+
+function selectedTerminalTarget(term) {
+    const selection = term.getSelectionPosition();
+    if (!selection) return;
+    const {start, end} = selection;
+    const {cols} = term;
+    const buffer = term.buffer.active;
+    const first = start.y * cols + start.x;
+    const last = end.y * cols + end.x;
+    if (last <= first || last - first > 16384) return;
+
+    // Core can repaint soft wraps as physical rows. Codex also uses cursor
+    // positioning and a two-cell hanging indent for long paths on narrow grids.
+    function continuation(y) {
+        const line = buffer.getLine(y);
+        const prev = buffer.getLine(y - 1);
+        if (!line || !prev) return -1;
+        if (line.isWrapped) return 0;
+        const text = line.translateToString(true);
+        const indent = /^  \S/.test(text) ? 2 : 0;
+        if (!text || (!indent && /^\s/.test(text))) return -1;
+        const previous = prev.translateToString(true);
+        if (!previous || /\s$/.test(previous)) return -1;
+        // Codex can break at a slash or hyphen just before the right edge.
+        const tail = prev.getCell(cols - 1);
+        if (tail.getWidth() && !tail.getChars()) {
+            const wide = line.getCell(indent)?.getWidth() === 2;
+            const split = indent && /[-/]$/.test(previous);
+            if (!wide && !split) return -1;
+            const edge = prev.getCell(Math.max(0, cols - (split ? 3 : 2)));
+            if (edge.getWidth() && !edge.getChars()) return -1;
+        }
+        if (indent && !/^(?:• |  )/.test(previous)) return -1;
+        if (!indent && /^(?:• |  )/.test(previous)) return -1;
+        return indent;
+    }
+
+    let top = start.y;
+    let bottom = start.y;
+    while (top > 0 && continuation(top) >= 0) {
+        top--;
+        if ((start.y - top) * cols > 16384) return;
+    }
+    while (bottom + 1 < buffer.length && continuation(bottom + 1) >= 0) {
+        bottom++;
+        if ((bottom - top) * cols > 16384) return;
+    }
+    if (last > (bottom + 1) * cols) return;
+
+    let text = '';
+    let from, to, linkId;
+    const linked = [];
+    for (let y = top; y <= bottom; y++) {
+        const line = buffer.getLine(y);
+        const offset = y === top ? 0 : continuation(y);
+        let width = cols;
+        if (y < bottom) {
+            while (width > offset) {
+                const tail = line.getCell(width - 1);
+                if (!tail.getWidth() || tail.getChars()) break;
+                width--;
+            }
+        }
+        for (let x = offset; x < width; x++) {
+            const cell = line.getCell(x);
+            if (!cell.getWidth()) continue;
+            const index = y * cols + x;
+            const id = cell.extended?.urlId || 0;
+            const chars = cell.getChars() || ' ';
+            if (id) linked.push(text.length);
+            if (index < last && index + cell.getWidth() > first) {
+                if (linkId !== undefined && linkId !== id) return;
+                linkId = id;
+                from ??= text.length;
+                to = text.length + chars.length;
+            }
+            text += chars;
+        }
+    }
+    if (from === undefined) return;
+    if (linkId) {
+        // The bundled xterm exposes the OSC 8 id on cells, but no public URI lookup.
+        return terminalTarget(term._core._oscLinkService?.getLinkData(linkId)?.uri, true);
+    }
+
+    const tokens = /(?:^|[\s"'(\[<“‘（【：\x60])((?:https:\/\/|\/)[^\s"'<>\x60“”‘’。，；！？、【】（）]+)/gi;
+    for (const match of text.matchAll(tokens)) {
+        let value = match[1];
+        const begin = match.index + match[0].length - value.length;
+        if (begin > from) break;
+        value = value.replace(/[.,;:!]+$/, '');
+        for (const [open, close] of [['(', ')'], ['[', ']']]) {
+            if (value.endsWith(close) && value.split(close).length > value.split(open).length) value = value.slice(0, -1);
+        }
+        const limit = begin + value.length;
+        if (to <= limit && !linked.some(i => i >= begin && i < limit)) return terminalTarget(value, false);
+    }
+}
+
+function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe, canOpenMedia) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
     const extra = document.querySelector('#term-extra');
@@ -252,6 +377,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
     const latestButton = keyboard.querySelector('[data-key="scrollToBottom"]');
     const keyboardButton = keyboard.querySelector('[data-key="showKeyboard"]');
     const cancelButton = keyboard.querySelector('[data-key="cancelSelection"]');
+    const mediaButton = keyboard.querySelector('[data-key="openTerminalMedia"]');
+    let media;
     const copyButton = keyboard.querySelector('[data-key="copySelection"]');
     const controlButton = extra.querySelector('[data-key="control"]');
     const swipePage = extra.querySelector('[data-key="swipePage"]');
@@ -314,6 +441,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         swipePage.textContent = ui.swipePage;
         cancelButton.textContent = ui.cancel;
         copyButton.textContent = ui.copySelection;
+        updateMedia();
         const labels = {more: ui.moreKeys, compose: ui.composeOrPaste, cancelSelection: ui.cancel};
         for (const button of document.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
             const key = button.dataset.key;
@@ -338,6 +466,30 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         if (event.detail.prompt) showExtra();
     });
 
+    function sameMedia(a, b) {
+        return a && b && a.tab === b.tab && a.buffer === b.buffer &&
+            Object.keys(a.payload).every(key => a.payload[key] === b.payload[key]);
+    }
+
+    function selectedMedia() {
+        const tab = active;
+        if (!tab || tab.state !== 'live' || tab.checking || !tab.term.hasSelection()) return;
+        const createdMs = paneCreatedMs(tab.info);
+        if (!createdMs) return;
+        const target = selectedTerminalTarget(tab.term);
+        if (!target) return;
+        const payload = {address: tab.info.address, createdMs, generation: tab.generation, ...target};
+        return {tab, buffer: tab.term.buffer.active, payload};
+    }
+
+    function updateMedia() {
+        const next = selectedMedia();
+        if (media && !sameMedia(media, next)) cancelKeyPress();
+        media = next;
+        mediaButton.hidden = mediaButton.disabled = !media;
+        if (media) mediaButton.textContent = media.payload.kind === 'image' ? ui.viewTerminalImage : ui.openTerminalLink;
+    }
+
     function updateKeys() {
         const selecting = !!active?.screen.classList.contains('selecting');
         const away = !!active?.screen.classList.contains('scrolled');
@@ -346,9 +498,10 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         screens.parentElement.classList.toggle('is-selecting', selecting);
         latestButton.hidden = !away || selecting;
         cancelButton.hidden = copyButton.hidden = !selecting;
+        updateMedia();
         const disabled = selecting || active?.state !== 'live';
         for (const key of screens.parentElement.querySelectorAll('#term-keys > [data-key], #term-extra > [data-key]')) {
-            if (key !== cancelButton && key !== copyButton && key !== latestButton) key.disabled = disabled;
+            if (key !== cancelButton && key !== copyButton && key !== latestButton && key !== mediaButton) key.disabled = disabled;
         }
     }
 
@@ -380,6 +533,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
     }
 
     function send(tab, op, payload = {}) {
+        if (op === 'attach' || op === 'focus') payload.generation = tab.generation;
         post(op, {id: tab.host, tab: tab.id, ...payload});
     }
 
@@ -401,6 +555,12 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
 
     function sendKey(key) {
         const tab = active;
+        if (key === 'openTerminalMedia') {
+            if (!media || media.tab !== tab || document.hidden || tab.screen.inert || !canOpenMedia(tab)) return;
+            const current = selectedMedia();
+            if (sameMedia(media, current)) send(tab, key, media.payload);
+            return;
+        }
         if (key === 'cancelSelection' || key === 'copySelection') {
             if (!tab?.term.hasSelection()) return;
             if (key === 'copySelection') {
@@ -446,7 +606,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
     function rememberPress(event) {
         const button = event.target.closest('button[data-key]:enabled');
         // Output may overwrite the selected cells without moving either endpoint.
-        const selection = button === copyButton || button === cancelButton;
+        const selection = button === mediaButton || button === copyButton || button === cancelButton;
         pressedKey = {button, text: selection ? active?.term.getSelection() : null};
     }
 
@@ -603,8 +763,15 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         tabs.set(id, tab);
         term.onData(text => input(tab, text));
         term.onBinary(text => input(tab, text, true));
+        term.onWriteParsed(() => {
+            if (tab === active && (media || term.hasSelection())) updateMedia();
+        });
         term.onResize(size => {
-            if (tab.state === 'live' && tab === active) send(tab, 'resize', size);
+            if (tab.state === 'live' && tab === active) {
+                if (media) cancelKeyPress();
+                updateMedia();
+                send(tab, 'resize', size);
+            }
         });
         return tab;
     }
@@ -632,7 +799,9 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
             // A different nonempty selection reuses the same buttons. Invalidate
             // both a held pointer and a pending Space activation on every change.
             tab.term.onSelectionChange(() => {
-                if (tab === active) cancelKeyPress();
+                if (tab !== active) return;
+                cancelKeyPress();
+                updateMedia();
             });
             tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize}, () => beginPaneSwipe(tab));
         } else {
@@ -640,7 +809,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         }
         fitTab(tab);
         updatePaging(tab.touch.paging());
-        if (tab.state === 'live') send(tab, 'focus', {active: true});
+        if (tab.state === 'live') send(tab, 'focus', {active: !document.hidden});
         fitActive();
     }
 
@@ -742,6 +911,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe)
         tab.message = message;
         if (tab === active) {
             resetKeys();
+            updateMedia();
             tab.term.blur();
         }
     }

@@ -1,0 +1,16 @@
+<resources>
+    <string name="media_image">Remote image preview</string>
+    <string name="media_link">Open HTTPS link</string>
+    <string name="media_open">Open</string>
+    <string name="media_close">Close</string>
+    <string name="media_cancel">Cancel</string>
+    <string name="media_loading">Reading image over SSH…</string>
+    <string name="media_inactive">The terminal session changed. Return to the active terminal and try again.</string>
+    <string name="media_invalid_target">Use an absolute image path or a full HTTPS URL.</string>
+    <string name="media_read_failed">Could not read the image over SSH. Check the path and SFTP access.</string>
+    <string name="media_unsupported">This is not a supported regular image file.</string>
+    <string name="media_too_large">The image exceeds the preview size limit.</string>
+    <string name="media_timeout">The SSH image read timed out.</string>
+    <string name="media_busy">The previous image transfer is still closing.</string>
+    <string name="media_browser_failed">Could not open the HTTPS link in a browser.</string>
+</resources>

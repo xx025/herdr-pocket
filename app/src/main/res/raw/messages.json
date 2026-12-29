@@ -365,6 +365,8 @@
     "unpinAgent": "Unpin {name}",
     "pinFailed": "Couldn’t update this pin. Refresh and try again.",
     "scrollToBottom": "Jump to latest",
+    "viewTerminalImage": "View image",
+    "openTerminalLink": "Open link",
     "copySelection": "Copy",
     "selectionCopied": "Text copied",
     "fromClipboard": "Insert from clipboard",

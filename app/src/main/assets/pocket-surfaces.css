@@ -51,7 +51,7 @@
 
 .home-actions {
     isolation: isolate;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 32fr) minmax(0, 36fr) minmax(0, 32fr);
     padding: 0 var(--pocket-gutter) 6px;
     border: 0;
     background: var(--pocket-canvas);
@@ -89,11 +89,17 @@
 }
 @media (max-width: 359px) {
     .home-actions { --pocket-gutter: 8px; }
-    .home-actions > button { font-size: var(--detail); gap: 3px; padding-inline: 3px; }
+    .home-actions > button {
+        font-size: var(--caption);
+        letter-spacing: -.2px;
+        gap: 3px;
+        padding-inline: 2px;
+    }
 }
 
 .workspace-home {
     display: flow-root;
+    min-height: calc(100vh - var(--bar) - 52px);
     min-height: calc(100dvh - var(--bar) - 52px);
     padding: 4px var(--pocket-gutter) 16px;
     background: var(--pocket-canvas);
@@ -155,6 +161,13 @@
     font-size: var(--pocket-font-title);
     font-weight: 600;
     color: var(--pocket-ink);
+}
+.workspace-home .workspace-toggle > .cut {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 .workspace-home .workspace-toggle .workspace-dot { width: 8px; height: 8px; }
 .workspace-home .workspace-toggle > .ico { color: var(--pocket-secondary); --size: 18px; }

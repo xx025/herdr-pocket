@@ -1,0 +1,16 @@
+<resources>
+    <string name="media_image">远程图片预览</string>
+    <string name="media_link">打开 HTTPS 链接</string>
+    <string name="media_open">打开</string>
+    <string name="media_close">关闭</string>
+    <string name="media_cancel">取消</string>
+    <string name="media_loading">正在通过 SSH 读取图片…</string>
+    <string name="media_inactive">终端会话已变化，请返回当前终端后重试。</string>
+    <string name="media_invalid_target">请使用图片的绝对路径或完整的 HTTPS 地址。</string>
+    <string name="media_read_failed">无法通过 SSH 读取图片，请检查路径和 SFTP 权限。</string>
+    <string name="media_unsupported">该文件不是受支持的常规图片文件。</string>
+    <string name="media_too_large">图片超过预览大小限制。</string>
+    <string name="media_timeout">通过 SSH 读取图片超时。</string>
+    <string name="media_busy">上一项图片传输正在关闭。</string>
+    <string name="media_browser_failed">无法在浏览器中打开此 HTTPS 链接。</string>
+</resources>

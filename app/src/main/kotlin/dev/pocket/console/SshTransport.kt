@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.ChannelSubsystem
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.SocketFactory
 import org.json.JSONObject
@@ -73,6 +74,29 @@ internal class SshTransport(
         val client = CoreClient(exec.inputStream, exec.outputStream, listener, terminalData)
         exec.connect(15_000)
         return client
+    }
+
+    fun mediaSessionAlive(): Boolean = !closed.get() && session.isConnected
+
+    fun readMedia(image: TerminalMediaTarget.Image, cancel: MediaCancellation): ByteArray {
+        cancel.check()
+        if (!mediaSessionAlive()) throw MediaFailure("mediaInactive")
+        val transfer = session.openChannel("subsystem") as ChannelSubsystem
+        try {
+            transfer.setSubsystem("sftp")
+            transfer.setWantReply(true)
+            transfer.setPty(false)
+            val input = transfer.inputStream
+            val output = transfer.outputStream
+            cancel.bind(transfer::disconnect)
+            cancel.check()
+            transfer.connect(4_000)
+            cancel.check()
+            return TerminalMediaSftp(input, output, cancel::check).read(image)
+        } finally {
+            cancel.unbind()
+            transfer.disconnect()
+        }
     }
 
     override fun createSocket(address: String, port: Int): Socket {

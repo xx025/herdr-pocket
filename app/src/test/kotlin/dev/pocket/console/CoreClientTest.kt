@@ -250,6 +250,33 @@ class CoreClientTest {
         assertArrayEquals("new pane".toByteArray(), output.single().second)
     }
 
+    @Test fun mediaBindingUsesTheCurrentAckVerifiedChannelAndRejectsLateAttach() {
+        val terminal = """{"address":"t1","created_ms":202}"""
+        val core = client(reply(2, """{"channel":42,"terminal":$terminal}""") +
+            reply(3, """{"channel":43,"terminal":$terminal}""") +
+            header(43, 2, 0) + reply(4, """{"channel":44}"""))
+        val first = MediaBinding("tab", "t1", 202, 3)
+        val second = first.copy(generation = 5)
+        core.attach("tab", "t1", 80, 30, createdMs = 202, generation = first.generation)
+        assertFalse(core.mediaBindingIsLive(first))
+        core.detach("tab")
+        core.attach("tab", "t1", 80, 30, createdMs = 202, generation = second.generation)
+        core.readFrame()
+        assertTrue(events.isEmpty())
+        assertFalse(core.mediaBindingIsLive(second))
+        core.readFrame()
+        assertFalse(core.mediaBindingIsLive(first))
+        assertFalse(core.mediaBindingIsLive(second.copy(createdMs = 201)))
+        assertTrue(core.mediaBindingIsLive(second))
+        assertEquals("attached", events.single().text("type"))
+        core.readFrame()
+        assertFalse(core.mediaBindingIsLive(second))
+        core.attach("tab", "t1", 80, 30, createdMs = 202, generation = 7)
+        core.readFrame()
+        assertEquals("attached", events.last().text("type"))
+        assertFalse(core.mediaBindingIsLive(second.copy(generation = 7)))
+    }
+
     @Test fun attachFailureUsesStructuredKindAndKeepsRetryForTemporaryErrors() {
         for (kind in listOf("finished", "not_found", "unavailable")) {
             events.clear()

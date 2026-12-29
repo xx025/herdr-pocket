@@ -115,6 +115,12 @@ internal class Connection(
         }
     }
 
+    fun mediaBindingIsLive(binding: MediaBinding): Boolean =
+        ready && !closed.get() && transport.mediaSessionAlive() && core.mediaBindingIsLive(binding)
+
+    fun readMedia(image: TerminalMediaTarget.Image, cancel: MediaCancellation): ByteArray =
+        transport.readMedia(image, cancel)
+
     private fun receiveTerminalData(tab: String, bytes: ByteArray) {
         if (!closed.get() && tab in tabs) emitTerminalData(tab, bytes)
     }
@@ -178,7 +184,7 @@ internal class Connection(
                 data.optBoolean("afterExit"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {
                 core.attach(tab, data.text("address"), cells("cols"), cells("rows"), data.optBoolean("dark", true),
-                    data.optLong("createdMs"))
+                    data.optLong("createdMs"), data.mediaInteger("generation"))
             }
             "detach" -> {
                 tabs.remove(tab)

@@ -365,6 +365,8 @@
     "unpinAgent": "取消置顶 {name}",
     "pinFailed": "置顶状态更新失败，请刷新后重试。",
     "scrollToBottom": "回到最新",
+    "viewTerminalImage": "查看图片",
+    "openTerminalLink": "打开链接",
     "copySelection": "复制",
     "selectionCopied": "已复制所选内容",
     "fromClipboard": "从剪贴板插入",

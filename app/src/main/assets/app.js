@@ -68,7 +68,9 @@
         modal.generation = tab.generation;
         $('#compose').focus();
     }
-    const terminal = terminalTabs(post, compose, fontRange, beginPaneSwipe);
+    const terminal = terminalTabs(post, compose, fontRange, beginPaneSwipe, tab =>
+        foreground && !modal && layer.hidden && !sliding && page.kind === 'terminal' &&
+        tabs.get(page.tab) === tab && model.connection(tab.host).phase === 'online');
     const {tabs} = terminal;
     const views = createViews(model, terminal);
     terminal.setFontSize(model.font);
@@ -798,7 +800,8 @@
                 headings.set(title.textContent, title.getBoundingClientRect().top);
             }
         }
-        const focused = !modal && content.querySelector('.attention-page button:focus-visible');
+        const focused = !modal && content.querySelector(
+            '.attention-page button:focus-visible, .notice-filter:focus');
         const row = focused && focused.closest('.session-row');
         const index = row ? Array.from(content.querySelectorAll('.attention-page .session-row')).indexOf(row) : -1;
         render(true);
@@ -975,7 +978,8 @@
         const width = body.offsetWidth;
         const buttons = nav ? Array.from(nav.children) : [];
         const selected = buttons.findIndex(button => button.matches('[aria-current]'));
-        const centers = buttons.map(button => button.offsetLeft + button.offsetWidth / 2);
+        const bounds = buttons.map(button => button.getBoundingClientRect());
+        const centers = bounds.map(rect => rect.left + rect.width / 2);
         let line = nav?.querySelector('.home-line');
         let offset = 0;
         let carry = 0;
@@ -983,6 +987,8 @@
         let side;
         let trailing;
         let indicator = 0;
+        let widthChange = 0;
+        let lineWidth = line?.offsetWidth || 1;
         const animations = [];
         const translate = x => 'translate3d(' + x + 'px,0,0)';
 
@@ -1014,7 +1020,7 @@
             entrance?.cancel();
             if (sliding?.body === body) {
                 carry = sliding.position();
-                indicator = sliding.indicator();
+                ({indicator, widthChange} = sliding.indicator());
                 // A second tap in the same direction can leave part of the
                 // first outgoing page exposed until the middle page crosses zero.
                 if (step * carry > 0) trailing = sliding.releaseSide();
@@ -1050,13 +1056,15 @@
             body.style.transform = translate(offset);
             if (side) side.node.style.transform = translate(offset + direction * width);
             if (line) {
-                indicator = lineOffset();
-                line.style.transform = translate(indicator);
+                const progress = side ? Math.abs(offset) / width : 0;
+                indicator = side ? (centers[selected + direction] - centers[selected]) * progress : 0;
+                widthChange = side ? (bounds[selected + direction].width - bounds[selected].width) * progress : 0;
+                line.style.transform = indicatorTransform();
             }
         }
 
-        function lineOffset() {
-            return side ? (centers[selected + direction] - centers[selected]) * Math.abs(offset) / width : 0;
+        function indicatorTransform() {
+            return translate(indicator) + ` scaleX(${1 + widthChange / lineWidth})`;
         }
 
         function finish(choice) {
@@ -1085,7 +1093,10 @@
                     offset -= direction * width;
                     if (nav) {
                         indicator -= centers[selected + choice] - centers[selected];
+                        // Keep both edges in place when the wider middle button takes ownership.
+                        widthChange -= bounds[selected + choice].width - bounds[selected].width;
                         line = content.querySelector('.home-line');
+                        lineWidth = line.offsetWidth || 1;
                         side = homePreview(old, scroll);
                     } else {
                         side = parkedScreen(old);
@@ -1109,7 +1120,10 @@
             coast(body, offset, 0);
             if (side) coast(side.node, offset + direction * width, direction * width);
             if (trailing) coast(trailing.node, offset + 2 * direction * width, 2 * direction * width);
-            if (line) coast(line, indicator, 0);
+            if (line) {
+                line.style.transform = '';
+                animations.push(line.animate([{transform: indicatorTransform()}, {transform: 'none'}], options));
+            }
             animations[0].onfinish = clear;
         }
 
@@ -1120,7 +1134,7 @@
         const slide = {
             get body() { return body; },
             position: () => offset * remaining(),
-            indicator: () => indicator * remaining(),
+            indicator: () => ({indicator: indicator * remaining(), widthChange: widthChange * remaining()}),
             move, jump, finish, clear, releaseSide, cancel: () => finish(0)
         };
         return slide;
