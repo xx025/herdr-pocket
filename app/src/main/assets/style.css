@@ -608,7 +608,7 @@ details[open] > summary { margin-bottom: 8px; }
 #terminal { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
 /* Keep the IME from scrolling the outer container while xterm adjusts its own viewport. */
 #screens { flex: 1; position: relative; min-height: 0; overflow: hidden; overflow: clip; }
-.screen { position: absolute; inset: 0; padding: 6px 4px 0 6px; visibility: hidden; pointer-events: none; }
+.screen { position: absolute; inset: 0; padding: 6px 5px 0 5px; visibility: hidden; pointer-events: none; }
 .screen.active { visibility: visible; pointer-events: auto; }
 .xterm { height: 100%; }
 .screen .xterm { overscroll-behavior: contain; }

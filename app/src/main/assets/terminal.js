@@ -68,40 +68,48 @@ function bindTerminalInput(term) {
         // next cursor move. Read the current grid when a resize occurs mid-IME.
         const buffer = term.buffer.active;
         const height = grid.offsetHeight / term.rows;
-        const left = buffer.cursorX * grid.offsetWidth / term.cols;
+        const left = grid.offsetLeft + buffer.cursorX * grid.offsetWidth / term.cols;
         preview.style.fontSize = term.options.fontSize + 'px';
         preview.style.top = buffer.cursorY * height + 'px';
         preview.style.lineHeight = height + 'px';
-        const lastLeft = term.element.clientWidth - preview.offsetWidth;
-        preview.style.left = Math.max(0, Math.min(left, lastLeft)) + 'px';
+        const lastLeft = grid.offsetLeft + grid.offsetWidth - preview.offsetWidth;
+        preview.style.left = Math.max(grid.offsetLeft, Math.min(left, lastLeft)) + 'px';
     }
 
     for (const name of ['compositionstart', 'compositionupdate', 'compositionend']) {
         term.element.addEventListener(name, composition, true);
     }
-    let tailRows = null;
-    function markTailBg(event) {
-        if (!tailRows) tailRows = term.element.querySelector('.xterm-rows');
-        if (!tailRows) return;
+    let edgeRows = null;
+    function markEdgeBg(event) {
+        if (!edgeRows) edgeRows = term.element.querySelector('.xterm-rows');
+        if (!edgeRows) return;
         const buf = term.buffer.active;
         const lastCol = term.cols - 1;
         if (lastCol < 0) return;
         const start = event?.start ?? 0;
         const end = event?.end ?? (term.rows - 1);
         for (let y = start; y <= end; y++) {
-            const row = tailRows.children[y];
-            const last = row?.lastElementChild;
-            if (!last) continue;
+            const row = edgeRows.children[y];
+            if (!row) continue;
             const line = buf.getLine(buf.viewportY + y);
-            let cell = line?.getCell(lastCol);
-            if (cell && cell.getWidth() === 0 && lastCol > 0) cell = line.getCell(lastCol - 1);
-            const colored = !!(cell && (!cell.isBgDefault() || cell.isInverse()));
-            last.classList.toggle('pocket-tail-bg', colored);
+            const first = row.firstElementChild;
+            if (first) {
+                const head = line?.getCell(0);
+                const headColored = !!(head && (!head.isBgDefault() || head.isInverse()));
+                first.classList.toggle('pocket-head-bg', headColored);
+            }
+            const last = row.lastElementChild;
+            if (last) {
+                let tail = line?.getCell(lastCol);
+                if (tail && tail.getWidth() === 0 && lastCol > 0) tail = line.getCell(lastCol - 1);
+                const tailColored = !!(tail && (!tail.isBgDefault() || tail.isInverse()));
+                last.classList.toggle('pocket-tail-bg', tailColored);
+            }
         }
     }
     term.onRender(event => {
         positionPreview();
-        markTailBg(event);
+        markEdgeBg(event);
     });
     editor.addEventListener('blur', () => {
         heldKeys.clear();
@@ -445,6 +453,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
         // WebView also zooms explicit pixel line heights. A unitless value
         // follows the corrected font size and the actual rounded grid height.
         root.style.setProperty('--terminal-leading', grid.offsetHeight / term.rows / fontSize);
+        const slack = Math.max(0, width - grid.offsetWidth);
+        root.style.setProperty('--grid-shift', Math.floor(slack / 2) + 'px');
         if (sameSize) return;
         term.refresh(0, term.rows - 1);
         if (buffer.type !== 'normal' || !buffer.baseY) return;

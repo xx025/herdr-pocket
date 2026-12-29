@@ -289,7 +289,7 @@ class PocketActivity : Activity() {
 
     private fun updateTaskDescription(night: Boolean) {
         if (Build.VERSION.SDK_INT < 33) return
-        val bg = Color.parseColor(if (night) "#202124" else "#F0F4F9")
+        val bg = Color.parseColor(if (night) "#343A43" else "#F0F4F9")
         setTaskDescription(
             android.app.ActivityManager.TaskDescription.Builder()
                 .setLabel(applicationInfo.loadLabel(packageManager).toString())

@@ -1210,12 +1210,54 @@
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
+            case 'noticeFilterMenu': {
+                const items = attentionTabs(model);
+                const counts = {unread: 0, later: 0, read: 0};
+                for (const item of items) {
+                    for (const s of item.sessions) counts[s.bucket]++;
+                }
+                const current = page.noticeTab || 'unread';
+                const row = (key, label, count) => `<button type="button" data-act="noticeTab" data-id="${key}"
+                    class="notice-menu-item${current === key ? ' active' : ''}" aria-pressed="${current === key}">
+                    <span>${esc(label)}</span>${count ? `<small>${count > 99 ? '99+' : count}</small>` : ''}
+                    ${current === key ? views.icon('check', 18) : ''}</button>`;
+                const body = `<div class="notice-menu-list">${
+                    row('unread', ui.unreadTab, counts.unread) +
+                    row('later', ui.laterTab, counts.later) +
+                    row('read', ui.readHistory, 0)
+                }</div>`;
+                return sheet('noticeFilter', ui.filterNotices, body);
+            }
+            case 'noticeRowMenu': {
+                const bucket = button.dataset.bucket || 'unread';
+                const name = button.dataset.name || address;
+                const actionRow = (act, label) => `<button type="button" data-act="${act}" data-id="${esc(id)}"
+                    data-address="${esc(address)}" class="notice-menu-item"><span>${esc(label)}</span></button>`;
+                const items = [];
+                if (bucket === 'unread') {
+                    items.push(actionRow('markNoticeLater', ui.laterTab));
+                    items.push(actionRow('markNoticeRead', ui.markRead));
+                } else if (bucket === 'later') {
+                    items.push(actionRow('markNoticeUnread', ui.moveToUnread));
+                    items.push(actionRow('markNoticeRead', ui.markRead));
+                } else {
+                    items.push(actionRow('markNoticeUnread', ui.moveToUnread));
+                }
+                return sheet('noticeRowMenu', name, `<div class="notice-menu-list">${items.join('')}</div>`, id);
+            }
             case 'noticeTab':
                 page.noticeTab = id;
+                dismiss();
                 return refreshView();
-            case 'markNoticeLater': return markNoticeLater(id, address);
-            case 'markNoticeUnread': return markNoticeUnread(id, address);
-            case 'markNoticeRead': return markNoticeRead(id, address);
+            case 'markNoticeLater':
+                if (modal?.kind === 'noticeRowMenu') dismiss();
+                return markNoticeLater(id, address);
+            case 'markNoticeUnread':
+                if (modal?.kind === 'noticeRowMenu') dismiss();
+                return markNoticeUnread(id, address);
+            case 'markNoticeRead':
+                if (modal?.kind === 'noticeRowMenu') dismiss();
+                return markNoticeRead(id, address);
             case 'markAllRead': return markAllRead();
             case 'toggleAgentPin': {
                 const state = model.connection(id);

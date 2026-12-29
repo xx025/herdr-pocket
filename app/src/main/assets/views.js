@@ -517,13 +517,18 @@ function createViews(model, terminals) {
         const laterGroups = bucketSessions('later');
         const readGroups = bucketSessions('read');
         const countIn = list => list.reduce((sum, g) => sum + g.sessions.length, 0);
-        const tabBtn = (id, label, count) => `<button ${action('noticeTab', id)}
-            aria-pressed="${activeFilter === id}" class="${activeFilter === id ? 'active' : ''}">
-            <span>${esc(label)}</span>${count ? `<small class="notice-tab-count">${count > 99 ? '99+' : count}</small>` : ''}</button>`;
-        const tabsBar = `<div class="notice-tabs" role="tablist" aria-label="${esc(ui.attention)}">
-            ${tabBtn('unread', ui.unreadTab, countIn(unreadGroups))}
-            ${tabBtn('later', ui.laterTab, countIn(laterGroups))}
-            ${tabBtn('read', ui.readHistory, 0)}</div>`;
+        const unreadTotal = countIn(unreadGroups);
+        const laterTotal = countIn(laterGroups);
+        const filterLabel = activeFilter === 'later'
+            ? (laterTotal ? formatText(ui.laterCountLabel, {count: laterTotal}) : ui.laterTab)
+            : activeFilter === 'read'
+                ? ui.readHistory
+                : (unreadTotal ? formatText(ui.unreadCountLabel, {count: unreadTotal}) : ui.unreadTab);
+        const toolbar = `<div class="notice-toolbar">
+            <button ${action('noticeFilterMenu')} class="notice-filter-trigger" aria-haspopup="dialog" aria-label="${esc(ui.filterNotices)} · ${esc(filterLabel)}">
+                <span class="cut">${esc(filterLabel)}</span>${icon('expand_more', 18)}</button>
+            ${activeFilter === 'unread' && unreadTotal ? `<button ${action('markAllRead')} class="text-button notice-mark-all">${esc(ui.markAllRead)}</button>` : ''}
+        </div>`;
 
         const renderGroup = (item) => {
             const {host, place, sessions} = item;
@@ -535,24 +540,19 @@ function createViews(model, terminals) {
                 const label = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
                 const detail = [label, info.message || info.program].filter(Boolean).join(' · ');
                 const actions = [];
-                if (bucket === 'unread') {
-                    actions.push(`<button ${action('markNoticeLater', host.id)} data-address="${esc(info.address)}"
-                        class="icon-button notice-later" aria-label="${esc(formatText(ui.laterNamed, {name}))}"
-                        title="${esc(ui.laterTab)}"><span class="notice-bookmark" aria-hidden="true"></span><span class="notice-act-label" aria-hidden="true">${esc(ui.laterTab)}</span></button>`);
+                if (bucket === 'unread' || bucket === 'later') {
                     actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name}))}"
-                        title="${esc(ui.markRead)}">${icon('check', 18)}<span class="notice-act-label" aria-hidden="true">${esc(ui.readHistory)}</span></button>`);
-                } else if (bucket === 'later') {
-                    actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
-                        class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name}))}"
-                        title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span><span class="notice-act-label" aria-hidden="true">${esc(ui.undoNotice)}</span></button>`);
-                    actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
-                        class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name}))}"
-                        title="${esc(ui.markRead)}">${icon('check', 18)}<span class="notice-act-label" aria-hidden="true">${esc(ui.readHistory)}</span></button>`);
+                        title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
+                    actions.push(`<button ${action('noticeRowMenu', host.id)} data-address="${esc(info.address)}"
+                        data-bucket="${esc(bucket)}" data-name="${esc(name)}"
+                        class="icon-button notice-more" aria-haspopup="dialog"
+                        aria-label="${esc(formatText(ui.moreNoticeActions, {name}))}"
+                        title="${esc(ui.more)}">${icon('more_vert', 20)}</button>`);
                 } else {
                     actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name}))}"
-                        title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span><span class="notice-act-label" aria-hidden="true">${esc(ui.undoNotice)}</span></button>`);
+                        title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
                 const subtitle = `<span class="session-address">${esc(info.address)}</span>` +
                     (detail ? `<span class="cut"> · ${esc(detail)}</span>` : '');
@@ -567,10 +567,7 @@ function createViews(model, terminals) {
         };
 
         const currentList = activeFilter === 'later' ? laterGroups : activeFilter === 'read' ? readGroups : unreadGroups;
-        const sections = [tabsBar];
-        if (activeFilter === 'unread' && unreadGroups.length) {
-            sections.push(`<div class="attention-toolbar"><button ${action('markAllRead')} class="text-button">${esc(ui.markAllRead)}</button></div>`);
-        }
+        const sections = [toolbar];
         if (!currentList.length) {
             const msg = activeFilter === 'later' ? ui.noLaterNotices
                 : activeFilter === 'read' ? ui.noReadNotices : ui.nothingPending;
@@ -898,5 +895,5 @@ function createViews(model, terminals) {
 
     return {header, pageBody, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
         hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
-        workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog};
+        workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog, icon};
 }
