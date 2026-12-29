@@ -629,26 +629,59 @@ button.terminal-title:active { background: var(--tab-pressed); }
 .attention-page .section-title h2 { font-size: var(--item); }
 .attention-tab {
     margin: 0 12px 10px;
-    padding: 0 4px 4px;
+    padding: 0;
     border-radius: 16px;
-    background: var(--panel);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    overflow: hidden;
 }
 .attention-heading {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 8px;
+    column-gap: 9px;
     align-items: center;
-    padding: 9px 10px;
+    padding: 12px 14px 8px;
     font-size: var(--body);
     line-height: 1.4;
 }
-.attention-heading small { grid-column: 2; font-weight: 400; color: var(--sub); }
+.attention-heading small { grid-column: 2; font-weight: 400; color: var(--sub); font-size: var(--detail); }
 .attention-heading small.has-account {
     white-space: normal;
     overflow-wrap: anywhere;
 }
-.attention-tab .session-row { background: var(--bg); border-radius: 12px; padding-inline: 8px; }
-.attention-tab .session-row + .session-row { margin-top: 3px; }
+.attention-tab .session-row {
+    background: transparent;
+    border-radius: 0;
+    padding: 0 4px 0 14px;
+    min-height: 60px;
+}
+.attention-tab .session-row > .row-main {
+    padding-block: 10px;
+    gap: 10px;
+    min-height: 60px;
+}
+.attention-tab .session-row .row-info { gap: 3px; }
+.attention-tab .session-row .row-info strong { font-size: var(--item); }
+.attention-tab .session-row .row-info small { font-size: var(--detail); color: var(--sub); }
+.attention-tab .session-row .row-info small.has-account {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.attention-tab .session-row + .session-row { border-top: 1px solid var(--line); margin-top: 0; }
+.attention-tab.is-single .session-row > .row-main { align-items: flex-start; }
+.attention-tab.is-single .session-row > .row-main > .workspace-dot { margin-top: 7px; }
+.attention-tab .notice-source {
+    display: block;
+    font-size: var(--detail);
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.attention-tab .notice-source.has-account {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .attention-tab .pane-address {
     flex: none;
     max-width: 35%;

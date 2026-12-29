@@ -547,13 +547,21 @@ function createViews(model, terminals) {
 
         const renderGroup = (item) => {
             const {host, place, sessions} = item;
+            const single = sessions.length === 1;
             const title = place ? workspaceTabTitle(place.tab) : terminalTitle(sessions[0].info);
             const {label: source, sameName} = hostSource(host);
-            const context = [source, place && workspaceTitle(place.group)].filter(Boolean).join(' · ');
+            const multiHost = model.hosts.length > 1;
+            const workspaceName = place && workspaceTitle(place.group);
+            const context = [multiHost || sameName ? source : '', workspaceName].filter(Boolean).join(' · ');
             const rows = sessions.map(({info, bucket}) => {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
-                const label = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
-                const detail = [label, info.message || info.program].filter(Boolean).join(' · ');
+                const statusText = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
+                const message = info.message && info.message.trim() !== info.program ? info.message.trim() : '';
+                const detailParts = [statusText, message].filter(Boolean).join(' · ');
+                const sourceTag = single && (multiHost || sameName)
+                    ? `<span class="notice-source${sameName ? ' has-account' : ''}">${esc(source)}</span>`
+                    : '';
+                const accessible = [name, statusText, message, workspaceName, source, info.address].filter(Boolean).join(' · ');
                 const actions = [];
                 if (bucket === 'unread' || bucket === 'later') {
                     actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
@@ -569,16 +577,17 @@ function createViews(model, terminals) {
                         class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name}))}"
                         title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
-                const subtitle = `<span class="session-address">${esc(info.address)}</span>` +
-                    (detail ? `<span class="cut"> · ${esc(detail)}</span>` : '');
+                const dot = single ? `<span class="workspace-dot" aria-hidden="true"></span>` : '';
                 return `<div class="row session-row${bucket === 'read' ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
-                    data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}">
-                    <span class="row-info"><strong class="cut">${esc(name)}</strong><small class="cut">${subtitle}</small></span>
+                    data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
+                    aria-label="${esc(accessible)}">
+                    ${dot}<span class="row-info"><strong class="cut">${esc(name)}</strong>
+                    ${detailParts ? `<small class="cut">${esc(detailParts)}</small>` : ''}${sourceTag}</span>
                     </button>${actions.join('')}</div>`;
             }).join('');
-            return `<section class="attention-tab${activeFilter === 'read' ? ' is-history' : ''}" data-color="${place?.group.color || 'slate'}">
-                <h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
-                <span class="cut">${esc(title)}</span><small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small></h3>${rows}</section>`;
+            const heading = single ? '' : `<h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
+                <span class="cut">${esc(title)}</span>${context ? `<small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small>` : ''}</h3>`;
+            return `<section class="attention-tab${single ? ' is-single' : ''}${activeFilter === 'read' ? ' is-history' : ''}" data-color="${place?.group.color || 'slate'}">${heading}${rows}</section>`;
         };
 
         const currentList = activeFilter === 'later' ? laterGroups : activeFilter === 'read' ? readGroups : unreadGroups;
