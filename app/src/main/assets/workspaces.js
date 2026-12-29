@@ -1,5 +1,40 @@
 'use strict';
 
+// The tree orders the desktop panes. Keep flat entries that the tree cannot
+// describe, such as terminals inside an unsupported desktop container.
+function desktopPaneRows(tree, panes) {
+    const remaining = new Map(panes.map(pane => [pane.address, pane]));
+    const rows = [];
+    function visit(node) {
+        switch (node?.type) {
+            case 'row':
+            case 'column':
+            case 'stack':
+                for (const child of node.children) visit(child);
+                break;
+            case 'terminal':
+                if (remaining.has(node.address)) {
+                    rows.push(remaining.get(node.address));
+                    remaining.delete(node.address);
+                }
+                break;
+            case 'placeholder':
+                rows.push(null);
+                break;
+        }
+    }
+    visit(tree);
+    return rows.concat(Array.from(remaining.values()));
+}
+
+function paneRows(tab) {
+    return tab.desktopPanes ?? tab.sessions;
+}
+
+function paneCount(tab) {
+    return paneRows(tab).filter(Boolean).length;
+}
+
 // One index per SSH connection. A desktop pane takes precedence over stale labels.
 function workspaceIndex(host, state) {
     const groups = new Map();
@@ -20,7 +55,7 @@ function workspaceIndex(host, state) {
 
     function tabFor(group, id, layout) {
         if (!group.tabs.has(id)) {
-            group.tabs.set(id, {id, name: layout?.name || '', tree: layout?.tree || null, writable: !!layout && group.writable,
+            group.tabs.set(id, {id, name: layout?.name || '', desktopPanes: layout ? [] : null, writable: !!layout && group.writable,
                 index: group.tabs.size + 1, sessions: [], names: new Map()});
         }
         return group.tabs.get(id);
@@ -38,7 +73,16 @@ function workspaceIndex(host, state) {
         const group = groupFor(layout.id, layout);
         for (const item of layout.tabs) {
             const tab = tabFor(group, item.id, item);
-            for (const pane of item.panes) add(group, tab, live.get(pane.address), pane.name);
+            for (const pane of desktopPaneRows(item.tree, item.panes)) {
+                if (!pane) {
+                    tab.desktopPanes.push(null);
+                    continue;
+                }
+                const info = live.get(pane.address);
+                if (!info || location.has(pane.address)) continue;
+                add(group, tab, info, pane.name);
+                tab.desktopPanes.push(info);
+            }
         }
     }
     function machine(address) {

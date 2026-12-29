@@ -373,6 +373,45 @@ button.terminal-title:active { background: var(--tab-pressed); }
 .pane-list .row-main { min-height: 56px; padding-block: 6px; }
 .pane-list .row-info strong { font-size: var(--body); }
 .pane-list .ico { font-size: 20px; color: var(--primary); }
+.panes-sheet .sheet-title { padding-bottom: 2px; }
+.panes-sheet .pane-count {
+    margin: 0 20px 8px;
+    color: var(--muted);
+    font-size: var(--detail);
+}
+.panes-sheet .pane-list { padding-inline: 8px; }
+.panes-sheet .pane-row {
+    padding-inline: 6px 0;
+    border-radius: 12px;
+}
+.pane-row.is-current {
+    background: var(--selected);
+    color: var(--selected-ink);
+}
+.pane-row .row-main { padding: 8px; gap: 6px; }
+.pane-row .row-info strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.pane-row .row-info .status {
+    align-self: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.pane-row .status::before { flex: 0 0 7px; }
+.panes-sheet .pane-row.is-current :is(.ico, .status, small, .tab-close) { color: inherit; }
+.pane-placeholder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 7px 14px;
+    color: var(--muted);
+    font-size: var(--detail);
+}
 @media (max-height: 310px) {
     .workspace-tabs-sheet.sheet { margin-bottom: 0; padding-bottom: 8px; }
     .workspace-tabs-sheet.sheet::before { margin-block: 7px; }

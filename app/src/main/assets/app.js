@@ -329,6 +329,7 @@
         if (modal.kind === 'closeTerminal' && modal.request && !modal.busy) {
             post('cancelClose', {id: modal.id, request: modal.request});
         }
+        const panes = modal.kind === 'panes';
         modal = null;
         const panel = layer.firstElementChild;
         function clear() {
@@ -348,6 +349,7 @@
         bar.removeAttribute('inert');
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
+        if (panes) focusPaneTitle();
         markVisible();
     }
 
@@ -556,6 +558,7 @@
     function back() {
         if (modal) {
             if (modal.kind === 'panes' && modal.fromList) return showWorkspaceTabs(modal.id, modal.space);
+            if (modal.kind === 'closeTerminal' && modal.picker && !modal.busy) return cancelPaneClose();
             dismiss();
             return true;
         }
@@ -712,12 +715,11 @@
             const sameTab = siblings.find(item => item.place.key === key);
             if (sameTab) return navigate({kind: 'terminal', tab: sameTab.id}, true);
             if (remoteExit) {
-                const layout = state.spaces.find(item => item.id === space)?.tabs.find(item => item.id === tabId);
-                const desktopPanes = new Set(layout?.panes.map(pane => pane.address));
                 const opened = new Set(Array.from(tabs.values()).filter(item => item.host === tab.host)
                     .map(item => item.info.address));
-                const next = state.workspace?.groups.get(space)?.tabs.get(tabId)?.sessions.find(info =>
-                    desktopPanes.has(info.address) && !opened.has(info.address) && !closingPane(state, info));
+                const target = state.workspace?.groups.get(space)?.tabs.get(tabId);
+                const next = target?.desktopPanes?.find(info =>
+                    info && !opened.has(info.address) && !closingPane(state, info));
                 if (next) return openTerminal(tab.host, next);
             }
             if (siblings.length) return navigate({kind: 'terminal', tab: siblings[0].id}, true);
@@ -778,7 +780,8 @@
         const source = [profileAddress(model.host(id)), place && workspaceTitle(place.group),
             place && workspaceTabTitle(place.tab)].filter(Boolean).join(' · ');
         const displayTab = tab || {host: id, info};
-        const review = {kind: 'closeTerminal', id, tab: displayTab, localTab: tab,
+        const picker = modal?.kind === 'panes' ? modal : modal?.picker;
+        const review = {kind: 'closeTerminal', id, tab: displayTab, localTab: tab, picker,
             generation: tab ? tab.generation : -1, scope, split, source,
             names: place?.tab.names || new Map(), address, createdMs, request: String(++requestId)};
         if (state.phase !== 'online') review.error = ui.reconnectHost;
@@ -1084,13 +1087,19 @@
         const panel = layer.firstElementChild;
         if (modal.kind === 'panes') {
             const target = group.tabs.get(modal.tabId);
-            if (!target || target.sessions.length < 2) return dismiss();
+            if (!target || paneCount(target) < 2) return dismiss();
             const list = panel.querySelector('.pane-list');
             const title = ui.choosePane + ' · ' + workspaceTabTitle(target);
             panel.setAttribute('aria-label', title);
             panel.querySelector('.sheet-title').textContent = title;
-            const html = views.panes(group.host, target, tabs.get(page.tab).info.address, group);
-            if (modal.rows !== html) list.innerHTML = modal.rows = html;
+            panel.querySelector('.pane-count').textContent = formatText(ui.paneCount, {count: paneCount(target)});
+            const info = tabs.get(page.tab).info;
+            const html = views.panes(group, target, {address: info.address, createdMs: paneCreatedMs(info)});
+            if (modal.rows !== html) {
+                const focused = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+                list.innerHTML = modal.rows = html;
+                if (focused) focusPaneRow(focused);
+            }
             return;
         }
         panel.dataset.color = group.color;
@@ -1138,16 +1147,51 @@
         post('moveTab', {id, space, tabId, toIndex, expectedOrder, request: req});
     }
 
+    function focusPaneTitle() {
+        bar.querySelector('.workspace-tab-button[aria-pressed="true"]')?.focus({preventScroll: true});
+    }
+
+    function focusPaneRow(target) {
+        const list = layer.querySelector('.pane-list');
+        const match = target && Array.from(list.querySelectorAll('button')).find(button =>
+            ['act', 'address', 'created'].every(key => button.dataset[key] === target[key]));
+        (match || list.querySelector('[aria-current="true"]') || list.querySelector('.row-main'))?.focus();
+    }
+
+    function showPanePicker(id, space, tabId, fromList, focus) {
+        const item = activePlace(id, space)?.group.tabs.get(tabId);
+        if (!item || paneCount(item) < 2) return dismiss();
+        sheet('panes', ui.choosePane, '<p class="pane-count"></p><div class="pane-list"></div>', id);
+        Object.assign(modal, {space, tabId, fromList});
+        layer.firstElementChild.classList.add('panes-sheet');
+        refreshTabPicker(id);
+        focusPaneRow(focus);
+    }
+
+    function panePickerTarget(button) {
+        const {id, space, tab, address, created} = button.dataset;
+        if (modal.id !== id || modal.space !== space || modal.tabId !== tab) return;
+        const item = activePlace(id, space)?.group.tabs.get(tab);
+        return item && paneRows(item).find(info =>
+            info?.address === address && paneCreatedMs(info) === Number(created));
+    }
+
+    function cancelPaneClose() {
+        const {picker, address, createdMs} = modal;
+        const {id, space, tabId, fromList} = picker;
+        dismiss(false);
+        showPanePicker(id, space, tabId, fromList, {act: 'closeTerminal', address, created: String(createdMs)});
+        if (!modal) focusPaneTitle();
+        return true;
+    }
+
     function chooseTab(id, space, tabId, showPanes = false) {
         const place = activePlace(id, space);
         const item = place?.group.tabs.get(tabId);
         if (!item?.sessions.length) return toast(ui.sessionChanged);
         if (showPanes || item === place.tab) {
-            if (item.sessions.length === 1) return dismiss();
-            const fromList = modal?.kind === 'workspaceTabs';
-            sheet('panes', ui.choosePane, '<div class="pane-list"></div>', id);
-            Object.assign(modal, {space, tabId, fromList});
-            return refreshTabPicker(id);
+            if (paneCount(item) < 2) return dismiss();
+            return showPanePicker(id, space, tabId, modal?.kind === 'workspaceTabs');
         }
         const target = workspacePane(model.connection(id), place.group, item);
         openTerminal(id, target, item.index < place.tab.index ? -1 : 1);
@@ -1206,7 +1250,9 @@
             case 'home':
             case 'workspacePage':
             case 'attention': return home(act);
-            case 'dismiss': return dismiss();
+            case 'dismiss':
+                if (modal?.kind === 'closeTerminal' && modal.picker && !modal.busy) return cancelPaneClose();
+                return dismiss();
             case 'confirm': {
                 const callback = modal.callback;
                 dismiss();
@@ -1357,21 +1403,23 @@
                     }
                 }
                 if (modal?.kind === 'panes') {
-                    const target = activePlace(id, modal.space)?.group.tabs.get(modal.tabId);
-                    if (!target?.sessions.some(info => info.address === address)) {
-                        dismiss();
-                        return toast(ui.sessionChanged);
-                    }
-                    if (tabs.get(page.tab).info.address === address) return dismiss();
+                    const info = panePickerTarget(button);
+                    if (!info) return toast(ui.sessionChanged);
+                    const active = tabs.get(page.tab).info;
+                    if (active.address === address && paneCreatedMs(active) === paneCreatedMs(info)) return dismiss();
+                    const keyboard = button.matches(':focus-visible');
+                    openTerminal(id, info);
+                    if (keyboard && !modal) focusPaneTitle();
+                    return;
                 }
                 const info = model.connection(id).terminals.find(item => item.address === address);
                 return openTerminal(id, info);
             }
             case 'switch': return switchTab(id);
             case 'closeTab': return openCloseDialog(tabs.get(id));
-            case 'closeTerminal': return openCloseDialog({
-                hostId: id, address, createdMs: Number(button.dataset.created) || 0
-            });
+            case 'closeTerminal':
+                if (modal?.kind === 'panes' && !panePickerTarget(button)) return toast(ui.sessionChanged);
+                return openCloseDialog({hostId: id, address, createdMs: Number(button.dataset.created) || 0});
             case 'closeScope':
                 if (modal?.kind === 'closeTerminal' && !modal.busy && id !== modal.scope) {
                     openCloseDialog(modal.localTab || {hostId: modal.id, address: modal.address, createdMs: modal.createdMs}, id);
@@ -1703,6 +1751,15 @@
     });
 
     layer.addEventListener('keydown', event => {
+        if (modal?.kind === 'panes' && event.key === 'Tab') {
+            const buttons = layer.querySelectorAll('.pane-row button:not(:disabled)');
+            const first = buttons[0], last = buttons[buttons.length - 1];
+            if (event.target === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+            return;
+        }
         const handle = event.target.closest('.tab-drag-handle');
         if (!handle || modal?.kind !== 'workspaceTabs' || modal.moveRequest) return;
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
@@ -2036,7 +2093,7 @@
                 post('init');
                 break;
         }
-        if (event.type === 'layout' || event.type === 'layoutUnavailable' || event.type === 'list') refreshTabPicker(id);
+        if (modal?.kind === 'panes' || ['layout', 'layoutUnavailable', 'list'].includes(event.type)) refreshTabPicker(id);
         refreshView();
         if (before?.size) {
             for (const [key, item] of sessionPositions()) {
@@ -2066,6 +2123,7 @@
             case 'language':
                 readLanguage();
                 terminal.updateLanguage();
+                if (modal?.kind === 'panes') refreshTabPicker(modal.id);
                 snack.hidden = true;
                 if (page.kind === 'settings') render(true);
                 else refreshView();

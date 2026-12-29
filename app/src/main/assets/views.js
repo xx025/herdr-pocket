@@ -166,8 +166,7 @@ function createViews(model, terminals) {
         return labels.get(value);
     }
 
-    function status(value) {
-        const label = statusLabel(value);
+    function status(value, label = statusLabel(value)) {
         return label ? `<span class="status ${value}">${esc(label)}</span>` : '';
     }
 
@@ -308,26 +307,22 @@ function createViews(model, terminals) {
         const visible = workspaceTabs(group);
         const buttons = visible.map(item => {
             const selected = current === item;
-            const split = selected && item.sessions.length > 1;
+            const split = selected && paneCount(item) > 1;
             const title = workspaceTabTitle(item);
-            const pane = split ? `<span class="pane-address">${esc(tab.info.address)}</span>` : '';
+            const address = tab.info.address;
+            const pane = split ? `<span class="pane-address">${esc(address.slice(address.lastIndexOf('/') + 1))}</span>` : '';
+            const label = split ? ` aria-label="${esc([ui.choosePane, title, address].join(' · '))}"` : '';
             return `<div class="workspace-tab-item${selected ? ' is-current' : ''}" data-tab="${esc(item.id)}">
                 <button ${tabAction('workspaceTab', group, item)} class="workspace-tab-button"
                 aria-pressed="${selected}" ${item.writable ? 'aria-keyshortcuts="F2 Shift+F10"' : ''}
-                ${split ? 'aria-haspopup="dialog"' : ''}><span class="cut">${esc(title)}</span>${pane}
+                ${split ? 'aria-haspopup="dialog"' : ''}${label}><span class="cut">${esc(title)}</span>${pane}
                 ${split ? icon('expand_more', 18) : ''}</button></div>`;
         });
-        const single = visible.length === 1;
-        const label = single
-            ? formatText(ui.manageWorkspaceTab, {name: workspaceTitle(group)})
-            : formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
-        const badge = single
-            ? icon('expand_more', 20)
-            : `<span class="tab-count">${visible.length}</span>`;
+        const label = formatText(ui.switchWorkspaceTabs, {name: workspaceTitle(group), count: visible.length});
         return `<div class="workspace-tabs" data-color="${group.color}" data-pane="${esc(tab.id)}" role="group"
                 aria-label="${esc(workspaceTitle(group))}">${buttons.join('')}</div>
             <button ${action('workspaceTabs', tab.host)} data-space="${esc(group.id)}" class="icon-button"
-                aria-haspopup="dialog" aria-label="${esc(label)}">${badge}</button>`;
+                aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>`;
     }
 
     function workspaceTabList(group, current) {
@@ -339,9 +334,10 @@ function createViews(model, terminals) {
             const title = titles[index];
             const selected = tab === current;
             const pane = workspacePane(state, group, tab);
-            const split = tab.sessions.length > 1;
+            const count = paneCount(tab);
+            const split = count > 1;
             const address = pane.address.slice(pane.address.lastIndexOf('/') + 1);
-            const detail = split ? formatText(ui.tabPanes, {count: tab.sessions.length, address})
+            const detail = split ? formatText(ui.tabPanes, {count, address})
                 : titles.indexOf(title) !== titles.lastIndexOf(title) ? address : '';
             const name = title + ' · ' + pane.address;
             const handle = reorderable
@@ -355,7 +351,7 @@ function createViews(model, terminals) {
                 : closeTargetButton(group.host.id, pane, group.id, tab.id);
             return `<div class="workspace-tab-row${selected ? ' is-current' : ''}" data-tab="${esc(tab.id)}">${handle}
                 <button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}"
-                    aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count: tab.sessions.length, address: pane.address}) : name)}">
+                    aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count, address: pane.address}) : name)}">
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
                 ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${manage}</div>`;
         }).join('');
@@ -471,12 +467,31 @@ function createViews(model, terminals) {
         return row('dismiss', tab.id, '', terminalTitle(info), detail, icon('check'), closeButton(tab), info.address);
     }
 
-    function panes(host, tab, current, group) {
-        return tab.sessions.map((info, index) => {
-            const title = tab.names.get(info.address) || terminalTitle(info);
-            const detail = [info.address, formatText(ui.paneNumber, {number: index + 1}), info.cwd].filter(Boolean).join(' · ');
-            return row('terminal', host.id, '', title, detail, current === info.address ? icon('check') : '',
-                closeTargetButton(host.id, info, group?.id || '', tab.id), info.address);
+    function panes(group, tab, current) {
+        const host = group.host.id;
+        const state = model.connection(host);
+        const open = openPanes(group.host);
+        let index = 0;
+        return paneRows(tab).map(info => {
+            if (!info) return `<p class="pane-placeholder">${icon('desktop_windows', 18)}
+                <span>${esc(ui.desktopPaneUnavailable)}</span></p>`;
+            const {address} = info;
+            const createdMs = paneCreatedMs(info);
+            const selected = current.address === address && current.createdMs === createdMs;
+            const title = tab.names.get(address) || terminalTitle(info);
+            const detail = [address, formatText(ui.paneNumber, {number: ++index}), info.cwd].filter(Boolean).join(' · ');
+            const local = open.get(address);
+            const phase = state.phase !== 'online' ? state.phase :
+                local?.state === 'attaching' ? 'connecting' :
+                local?.state === 'ended' ? 'offline' : visibleStatus(state, info);
+            return `<div class="row pane-row${selected ? ' is-current' : ''}">
+                <button ${tabAction('terminal', group, tab)} data-address="${esc(address)}" data-created="${createdMs}"
+                    class="row-main" ${selected ? 'aria-current="true"' : ''}>
+                    <span class="row-info"><strong>${esc(title)}</strong><small>${esc(detail)}</small>
+                    ${status(phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable)}</span>
+                    ${selected ? icon('check', 20) : ''}
+                </button>${closeTargetButton(host, info, group.id, tab.id)}
+            </div>`;
         }).join('');
     }
 
