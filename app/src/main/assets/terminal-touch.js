@@ -1,10 +1,11 @@
 'use strict';
 
-function bindTerminalTouch(term, screen, font) {
+function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
     const root = term.element;
     const grid = root.querySelector('.xterm-screen');
     const rows = grid.querySelector('.xterm-rows');
     const viewport = grid.parentElement;
+    const imePreview = root.querySelector('.ime-preview');
     let gesture = null;
     let pinch = null;
     let hold = 0;
@@ -46,6 +47,16 @@ function bindTerminalTouch(term, screen, font) {
         clearTimeout(hold);
         gesture = null;
         document.removeEventListener('touchstart', outsideTouch, true);
+    }
+
+    function cancelPaneSwipe() {
+        if (gesture) gesture.swipePane = null;
+    }
+
+    function canSwipePane() {
+        return screen.classList.contains('active') && !document.hidden && !term.options.disableStdin &&
+            term.buffer.active.type === 'normal' && term.modes.mouseTrackingMode === 'none' &&
+            !term.hasSelection() && (!imePreview || imePreview.hidden);
     }
 
     function cancelGesture() {
@@ -332,10 +343,15 @@ function bindTerminalTouch(term, screen, font) {
         const touch = event.touches[0];
         const rect = grid.getBoundingClientRect();
         if (!rect.height || !rect.width) return cancelGesture();
+        const {clientX: x, clientY: y} = touch;
+        // Reserve the start of either edge for the system Back gesture.
+        const fromBody = x >= Math.max(rect.left, 28) && x <= Math.min(rect.right, window.innerWidth - 28) &&
+            y >= rect.top && y <= rect.bottom;
+        const swipePane = !braking && fromBody && canSwipePane() ? beginPaneSwipe() : null;
         document.addEventListener('touchstart', outsideTouch, {capture: true, passive: false});
         gesture = {
-            x: touch.clientX, y: touch.clientY, lastY: touch.clientY, time: event.timeStamp,
-            rect, height: rows?.firstChild?.getBoundingClientRect().height || rect.height / term.rows,
+            x, y, lastY: y, time: event.timeStamp, startedAt: event.timeStamp,
+            swipePane, crossTravel: 0, rect, height: rows?.firstChild?.getBoundingClientRect().height || rect.height / term.rows,
             trail: [], remainder: 0, pending: 0, ...stopped,
             remote: !moving && tracksWheel() && !awayFromBottom(), pages: paging().available, braking, axis: ''
         };
@@ -367,6 +383,10 @@ function bindTerminalTouch(term, screen, font) {
             if (event.cancelable) event.preventDefault();
             select(drag, x, y);
             return;
+        }
+        if (drag.swipePane) {
+            if (!canSwipePane()) cancelPaneSwipe();
+            drag.crossTravel = Math.max(drag.crossTravel, Math.abs(y - drag.y));
         }
         if (!drag.axis) {
             const dx = Math.abs(x - drag.x);
@@ -420,6 +440,13 @@ function bindTerminalTouch(term, screen, font) {
         releaseTouch();
         if (event.cancelable) event.preventDefault();
         if (!drag.axis && !drag.anchor && !drag.braking) return tap(drag);
+        if (drag.axis === 'x' && drag.swipePane) {
+            const distance = drag.x - event.changedTouches[0].clientX;
+            const threshold = Math.max(64, Math.min(100, drag.rect.width * 0.24));
+            if (event.timeStamp - drag.startedAt <= 700 && Math.abs(distance) >= threshold &&
+                Math.abs(distance) >= drag.crossTravel * 1.8) drag.swipePane(Math.sign(distance));
+            return;
+        }
         if (drag.pages && drag.axis === 'y') return page(drag);
         if (motion !== drag) return;
         const speed = releaseSpeed(drag, event.timeStamp);
@@ -441,12 +468,16 @@ function bindTerminalTouch(term, screen, font) {
     root.addEventListener('mousedown', blockTouchMouse, true);
     root.addEventListener('contextmenu', blockTouchMouse, true);
     function interruptScroll() {
+        cancelPaneSwipe();
         if (motion) cancelGesture();
     }
     root.addEventListener('wheel', interruptScroll, true);
     term.onData(interruptScroll);
     term.onScroll(update);
-    term.onSelectionChange(update);
+    term.onSelectionChange(() => {
+        if (term.hasSelection()) cancelPaneSwipe();
+        update();
+    });
     term.onResize(() => {
         cancelGesture();
         update();
@@ -456,6 +487,7 @@ function bindTerminalTouch(term, screen, font) {
         update();
     });
     term.onWriteParsed(() => {
+        if (gesture?.swipePane && !canSwipePane()) cancelPaneSwipe();
         // Live output can replace the clipped row when following the bottom
         // or evict it at the top of a full scrollback ring.
         if (motion && motion.remainder) {
@@ -472,5 +504,5 @@ function bindTerminalTouch(term, screen, font) {
         else cancel();
     });
     update();
-    return {cancel, cancelGesture, latest, paging, setPaging, syncSelection: update};
+    return {cancel, cancelGesture, cancelPaneSwipe, latest, paging, setPaging, syncSelection: update};
 }

@@ -68,7 +68,7 @@
         modal.generation = tab.generation;
         $('#compose').focus();
     }
-    const terminal = terminalTabs(post, compose, fontRange);
+    const terminal = terminalTabs(post, compose, fontRange, beginPaneSwipe);
     const {tabs} = terminal;
     const views = createViews(model, terminal);
     terminal.setFontSize(model.font);
@@ -354,6 +354,7 @@
     }
 
     function sheet(kind, title, body, id = '') {
+        tabs.get(page.tab)?.touch?.cancelPaneSwipe();
         layer.classList.remove('closing');
         modal = {kind, id};
         const menu = kind === 'menu';
@@ -647,7 +648,12 @@
     }
 
     function indexWorkspaces(id, state) {
+        const current = tabs.get(page.tab);
+        const previous = current?.host === id ? paneSwipeOrder(state, current)?.key : undefined;
         state.workspace = workspaceIndex(model.host(id), state);
+        if (previous !== undefined && previous !== paneSwipeOrder(state, current)?.key) {
+            current.touch?.cancelPaneSwipe();
+        }
         for (const tab of tabs.values()) {
             if (tab.host !== id) continue;
             const place = state.workspace.location.get(tab.info.address);
@@ -700,6 +706,44 @@
 
     function closingPane(state, info) {
         return state.closing?.targets.get(info.address) === paneCreatedMs(info);
+    }
+
+    function paneSwipeOrder(state, tab) {
+        const place = state.workspace?.location.get(tab.info.address);
+        if (!place?.tab.desktopPanes || place.inherited) return;
+        const rows = paneRows(place.tab);
+        const key = JSON.stringify([place.group.id, place.tab.id,
+            rows.map(info => info ? [info.address, paneCreatedMs(info)] : null)]);
+        return {key, rows};
+    }
+
+    function beginPaneSwipe(tab) {
+        const state = model.connection(tab.host);
+        const generation = tab.generation;
+        const available = () => {
+            if (!foreground || document.hidden || modal || !layer.hidden || page.kind !== 'terminal' ||
+                tabs.get(page.tab) !== tab || tab.generation !== generation || tab.state !== 'live' ||
+                tab.checking || state.phase !== 'online') return;
+            const order = paneSwipeOrder(state, tab);
+            if (!order) return;
+            const panes = order.rows.filter(info => info && !closingPane(state, info) &&
+                !state.identities.get(info.address)?.finished && !state.terminalChecks.has(info.address));
+            const index = panes.findIndex(info => info.address === tab.info.address &&
+                paneCreatedMs(info) === paneCreatedMs(tab.info));
+            if (index !== -1 && panes.length > 1) return {key: order.key, panes, index};
+        };
+        const start = available();
+        if (!start) return;
+        return direction => {
+            const current = available();
+            if (current?.key !== start.key) return;
+            const previous = start.panes[start.index + direction];
+            const next = current.panes[current.index + direction];
+            // Re-read the pane and its generation before using the normal open path.
+            if (next && previous?.address === next.address && paneCreatedMs(previous) === paneCreatedMs(next)) {
+                openTerminal(tab.host, next, direction);
+            }
+        };
     }
 
     function showAfterClose(tab, remoteExit) {
@@ -1871,7 +1915,11 @@
         switch (event.type) {
             case 'phase':
                 state.reason = event.reason;
-                if (event.auto) state.phase = 'connecting';
+                if (event.auto) {
+                    state.phase = 'connecting';
+                    const current = tabs.get(page.tab);
+                    if (current?.host === id) current.touch?.cancelPaneSwipe();
+                }
                 break;
             case 'notice':
                 state.notice = event.message;
@@ -2136,6 +2184,7 @@
                 terminal.fitActive();
                 return applyTheme();
             case 'pause':
+                tabs.get(page.tab)?.touch?.cancelPaneSwipe();
                 foreground = false;
                 return;
             case 'resume':

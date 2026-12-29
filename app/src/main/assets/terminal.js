@@ -238,7 +238,7 @@ function bindTerminalRendering(term) {
     };
 }
 
-function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
+function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
     const extra = document.querySelector('#term-extra');
@@ -628,7 +628,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
             tab.term.onSelectionChange(() => {
                 if (tab === active) cancelKeyPress();
             });
-            tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize});
+            tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize}, () => beginPaneSwipe(tab));
         } else {
             tab.setRendering(true);
         }
