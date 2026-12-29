@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.16/herdr-pocket-0.1.16.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.16 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.16/herdr-pocket-0.1.16.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.16/herdr-pocket-0.1.16.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.17 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.16.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.16.apk
+sha256sum -c herdr-pocket-0.1.17.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.17.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.16)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.15 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.17)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.16 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -51,7 +51,7 @@ apksigner verify --print-certs herdr-pocket-0.1.16.apk
 
 铃铛角标按有通知的标签页计数，同一标签页的两个分屏只计一次。「需要关注」优先列出输入请求和错误，「已完成」显示新完成的任务。主机同名时，可根据通知中的 SSH 账号和地址区分。
 
-点一条通知即可进入对应分屏。已完成任务的终端显示后，对应通知会在本机标为已读。
+点一条通知即可进入对应分屏。可对通知逐条点「已读」，或点「全部已读」清零未读角标。已读项仍可在「已读」分区查看当前状态；出现新状态时会重新变为未读。
 
 ## 浏览工作区和置顶智能体
 
@@ -71,7 +71,7 @@ apksigner verify --print-certs herdr-pocket-0.1.16.apk
 | 数字位置 | 统计范围 |
 | --- | --- |
 | 工作区名称旁 | 运行中的终端会话，包括子终端。置顶的会话只计一次。 |
-| 终端顶栏最右侧 | 点开数字后，列表中有运行会话的标签页。一个标签页有多个分屏也只计一次。 |
+| 终端顶栏最右侧 | 点开数字（仅剩一个标签页时显示图标）后的列表中有运行会话的标签页。一个标签页有多个分屏也只计一次。 |
 | 首页顶栏 | 首页本身和这台设备上已打开的终端。 |
 
 例如，两个标签页里共有五个运行中的会话。即使从本机移出了某个标签页，两个标签仍按后台顺序显示在顶栏，数字显示 **2**。点开数字即可在列表中切换、拖动排序或重新打开。
@@ -88,7 +88,7 @@ apksigner verify --print-certs herdr-pocket-0.1.16.apk
 
 输入 `dev@host:22` 这样的完整地址并按回车时，应用会精确匹配用户名、主机地址和端口。匹配到一条时直接打开，多条时可从列表选择。没有匹配项时会打开预填好的表单。例如，输入端口 `:22` 不会连到 `:2222`。
 
-在主机详情页，点顶栏的 SSH 地址即可搜索主机和会话。点「⋮ → 主机指纹」可查看已保存的指纹。
+在主机详情页，主机名作为普通标题显示，SSH 账号与地址只显示一次；点独立的搜索图标即可搜索主机和会话。点「⋮ → 主机指纹」可查看已保存的指纹。
 
 本机有打开的终端时，点「⋮」菜单首项「本机标签页」可切换标签页。移出最后一个终端后，该选项自动隐藏。
 
@@ -140,7 +140,9 @@ apksigner verify --print-certs herdr-pocket-0.1.16.apk
 
 如果你手动关闭「后台 SSH 连接」或拒绝通知，应用会记住你的选择。你仍可以在应用内使用 SSH。之后如需开启，请前往「设置 → 后台 SSH 连接」。若提示通知受限，点「通知设置」，允许 Herdr Pocket 和「SSH 连接」通知渠道显示通知，再返回应用开启「后台 SSH 连接」。
 
-登录后若网络短暂波动，应用会留出恢复时间。若 SSH 已断开，请等网络恢复后，在断线提示中点「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
+登录后若网络短暂波动，应用会留出恢复时间。已成功建立的无交互密钥登录在遇到暂时断线时会有限次自动续连，期间可取消；若需要验证码或认证失败，请使用手动「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
+
+在 Android 13（API 33）及以上系统中，按 Home 返回桌面后再进入最近任务，Herdr Pocket 会显示静态品牌蓝隐私卡（浅色 `#0B57D0`、深色 `#0842A0`），点击卡片即可恢复。直接从应用内进入最近任务总览时可能短暂看到系统的实时过渡画面，不承诺该过渡隐藏内容。
 
 ## 无法读取本机数据时
 

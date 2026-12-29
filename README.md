@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.16/herdr-pocket-0.1.16.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.16 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.16/herdr-pocket-0.1.16.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.16/herdr-pocket-0.1.16.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.17 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.17/herdr-pocket-0.1.17.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.16.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.16.apk
+sha256sum -c herdr-pocket-0.1.17.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.17.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.16). Open the APK on your phone to install it. If you have v0.1.15, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.17). Open the APK on your phone to install it. If you have v0.1.16, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -51,7 +51,7 @@ The home screen puts **Alerts** first, followed by **Workspaces** and **My hosts
 
 The bell counts tabs with updates. Two panes in the same tab count once. **Needs you** lists input requests and errors before new completions under **Done**. If saved hosts share a name, check the SSH account and address shown on the alert.
 
-Tap a row to open the corresponding pane. A completion alert is marked as read on this device when its terminal is visible.
+Tap a row to open the corresponding pane. Use **Mark read** beside an alert or **Mark all read** to clear items from the unread count. Marked items stay viewable under **Read** with their current status, and a new state change marks the alert unread again.
 
 ## Browse workspaces and pin an agent
 
@@ -71,7 +71,7 @@ Swipe across the tabs between the back arrow and the tab count to browse the cur
 | Where to look | What the number counts |
 | --- | --- |
 | Beside a workspace name | Live terminal sessions, including child terminals. Pinning a session doesn’t count it twice. |
-| At the far right of the terminal’s top bar | Tabs in the list that opens when you tap the number. Each tab with live sessions counts once, even with several panes. |
+| At the far right of the terminal’s top bar | Tabs in the list that opens when you tap the number (or the icon when only one tab is running). Each tab with live sessions counts once, even with several panes. |
 | On the home screen | Home plus the terminals open on this device. |
 
 For example, two tabs can hold five live sessions. Both tabs stay visible in the top bar in the host’s order—even after removing one from this device—and the number reads **2**. Tap the number to open the list to switch, reorder, or reopen a tab.
@@ -88,7 +88,7 @@ Open **My hosts** to choose a saved connection. To search from the list of open 
 
 When you enter a full address such as `dev@host:22` and press **Enter**, the username, host and port must match a saved connection exactly. One match opens that host. If several match, choose one from the list. If none match, you get a prefilled form. For example, entering `:22` won’t connect you to `:2222`.
 
-On the host details page, tap the SSH address to search for hosts and sessions. To check a saved fingerprint, choose **⋮ → Host key fingerprint**.
+On the host details page, the host name appears as a regular heading with the SSH account and address shown once. Tap the separate search icon to search for hosts and sessions. To check a saved fingerprint, choose **⋮ → Host key fingerprint**.
 
 When a terminal is open on this device, **Tabs on this device** appears first in **⋮**. Use it to switch tabs. Removing the last terminal from the list hides this option.
 
@@ -140,7 +140,9 @@ One notification shows the SSH connection count. Tap **Return** to reopen Herdr 
 
 If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **Notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
 
-After sign-in, Herdr Pocket allows time for brief network interruptions to clear. If SSH disconnects, wait for the network to recover, tap **Reconnect** on the disconnection prompt and use a fresh code if prompted. You can resume a terminal that’s still running on the host.
+After sign-in, Herdr Pocket allows time for brief network interruptions to clear. A previously successful non-interactive key login retries a limited number of times after a temporary drop and can be canceled. If a verification code is required, authentication fails, or SSH disconnects manually, use **Reconnect** on the disconnection prompt and enter a fresh code if prompted. You can resume a terminal that’s still running on the host.
+
+On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a static brand-blue privacy card (`#0B57D0` light, `#0842A0` dark); tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
 
 ## If saved data won’t load
 
