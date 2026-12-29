@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.19/herdr-pocket-0.1.19.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.1.19 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.19/herdr-pocket-0.1.19.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.19/herdr-pocket-0.1.19.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.1.20 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.1.19.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.19.apk
+sha256sum -c herdr-pocket-0.1.20.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.20.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.19)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.18 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.20)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.19 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -51,7 +51,7 @@ apksigner verify --print-certs herdr-pocket-0.1.19.apk
 
 铃铛角标按有通知的标签页计数，同一标签页的两个分屏只计一次。「需要关注」优先列出输入请求和错误，「已完成」显示新完成的任务。主机同名时，可根据通知中的 SSH 账号和地址区分。
 
-点一条通知即可进入对应分屏。「通知」分为「未读」「稍后」「已读」。点「已读」会立即将该项移出「未读」；「全部已读」仅处理「未读」项；「稍后」或「已读」中的通知均可移回「未读」。出现新状态时会重新变为未读。
+点一条通知即可进入对应分屏。「通知」默认显示「未读」，点顶部筛选入口可切换「未读」「稍后」「已读」。点行内「✓」将单条标为已读，点顶部「全部已读」仅处理「未读」列表，点行末「⋮」可暂存到「稍后」。「稍后」或「已读」中的通知均可移回「未读」；出现新状态时会重新变为未读。
 
 ## 浏览工作区和置顶智能体
 
@@ -126,7 +126,7 @@ apksigner verify --print-certs herdr-pocket-0.1.19.apk
 
 | 操作 | 手势或按键 |
 | --- | --- |
-| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容。快速滑动后，轻触屏幕即可停下。点快捷键栏中带底线的下箭头即可回到最新输出。安卓端终端输出转发改为原始字节与有界分批处理。有底色的终端末列斜体笔画可完整显示，且保留原有列数。 |
+| 查看历史输出 | 在普通终端里单指下滑查看较早的输出，上滑查看较新的内容。快速滑动后，轻触屏幕即可停下。点快捷键栏中带底线的下箭头即可回到最新输出。安卓端终端输出转发改为原始字节与有界分批处理。双侧边缘的有色格笔画可完整显示，且不减少列数。 |
 | 在全屏程序中翻页 | 若程序开启了鼠标跟踪，滑动会发送滚轮事件。在未开启鼠标跟踪的备用屏幕上，可点 PgUp、PgDn，或开启「滑动翻页」，下滑翻到上一页，上滑翻到下一页。 |
 | 复制几行文字 | 长按起始字符，拖动选中文字。底部快捷键栏会显示两个按钮，左侧是「取消」，右侧是「复制」。点任一按钮后，选区清除，快捷键恢复。 |
 | 发送快捷键 | 在终端工具栏点 Esc、Tab 或方向键。点「更多快捷键」（…）可使用 Shift+Tab、Ctrl+C、Ctrl+D 和翻页键。 |
@@ -142,7 +142,7 @@ apksigner verify --print-certs herdr-pocket-0.1.19.apk
 
 登录后若网络短暂波动，应用会留出恢复时间。已成功建立的无交互密钥登录在无默认网络时会显示「等待网络…」，在网络恢复或切换后有限次自动续连（前提是同一主机在新网络上可达），期间可取消；手动断开会保持离线。若需要验证码或认证失败，请使用手动「重新连接」，按提示输入新的验证码。只要远端终端仍在运行，就能继续原来的会话。
 
-在 Android 13（API 33）及以上系统中，按 Home 返回桌面后再进入最近任务，Herdr Pocket 会显示跟随明暗主题的中性静态隐私卡（保留应用图标与终端隐私），点击卡片即可恢复。直接从应用内进入最近任务总览时可能短暂看到系统的实时过渡画面，不承诺该过渡隐藏内容。
+在 Android 13（API 33）及以上系统中，按 Home 返回桌面后再进入最近任务，Herdr Pocket 会显示中性静态隐私卡（本版将深色底调浅为 `#343A43`，保留羊标与应用图标及截图保护），点击卡片即可恢复。直接从应用内进入最近任务总览时可能短暂看到系统的实时过渡画面，不承诺该过渡隐藏内容。
 
 ## 无法读取本机数据时
 

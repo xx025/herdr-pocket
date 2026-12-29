@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.19/herdr-pocket-0.1.19.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.1.19 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.19/herdr-pocket-0.1.19.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.19/herdr-pocket-0.1.19.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.1.20 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.1.20/herdr-pocket-0.1.20.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.1.19.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.1.19.apk
+sha256sum -c herdr-pocket-0.1.20.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.1.20.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.19). Open the APK on your phone to install it. If you have v0.1.18, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.1.20). Open the APK on your phone to install it. If you have v0.1.19, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -51,7 +51,7 @@ The home screen puts **Alerts** first, followed by **Workspaces** and **My hosts
 
 The bell counts tabs with updates. Two panes in the same tab count once. **Needs you** lists input requests and errors before new completions under **Done**. If saved hosts share a name, check the SSH account and address shown on the alert.
 
-Tap a row to open the corresponding pane. **Alerts** separates items into **Unread**, **Later**, and **Read**. **Mark read** immediately moves an item out of **Unread**, **Mark all read** moves only **Unread** items, and items in **Later** or **Read** can be moved back to **Unread**. New state changes mark an alert unread again.
+Tap a row to open the corresponding pane. **Alerts** opens to **Unread** by default. Tap the header filter to switch between **Unread**, **Later**, and **Read**. Tap the row’s **✓** to mark a single alert read, use **Mark all read** in the header to mark only the **Unread** list read, and tap **⋮** on a row to move it to **Later**. Items in **Later** or **Read** can be moved back to **Unread**, and new state changes mark an alert unread again.
 
 ## Browse workspaces and pin an agent
 
@@ -126,7 +126,7 @@ In **Settings → Appearance**, choose **System** to follow Android’s theme as
 
 | Task | Gesture or key |
 | --- | --- |
-| Review earlier output | Swipe down with one finger in a regular shell. Swipe up for newer output. Flick to scroll farther, then touch the screen to stop. Tap the underlined down arrow on the shortcut bar to jump to the latest output. On Android, output forwarding uses raw bytes with bounded batching. Italic strokes with background colors in the last column render completely without reducing the column count. |
+| Review earlier output | Swipe down with one finger in a regular shell. Swipe up for newer output. Flick to scroll farther, then touch the screen to stop. Tap the underlined down arrow on the shortcut bar to jump to the latest output. On Android, output forwarding uses raw bytes with bounded batching. Colored-cell strokes at both left and right edges render completely without reducing the column count. |
 | Scroll inside a full-screen program | If the program tracks the mouse, swipes send wheel events. On an alternate screen without mouse tracking, tap **PgUp** or **PgDn**, or turn on **Swipe to page**. Swipe down for the previous page and up for the next. |
 | Copy a few lines | Long-press the first character and drag to select text. The bottom shortcut bar shows **Cancel** on the left and **Copy** on the right. Tap either button to clear the selection and restore the shortcuts. |
 | Send a keyboard shortcut | Use **Esc**, **Tab**, or the arrow keys on the terminal toolbar. Open **More shortcuts** (…) for **Shift+Tab**, **Ctrl+C**, **Ctrl+D**, and paging keys. |
@@ -142,7 +142,7 @@ If you turn off **Background SSH** or deny notifications, the app remembers your
 
 After sign-in, Herdr Pocket allows time for brief network interruptions to clear. A previously successful non-interactive key login waits with **Waiting for network…** when offline and retries a limited number of times once the network changes or returns, provided the same host is reachable on the new network. You can cancel during retry, and disconnecting manually keeps the host offline. If a verification code is required, authentication fails, or SSH disconnects manually, use **Reconnect** on the disconnection prompt and enter a fresh code if prompted. You can resume a terminal that’s still running on the host.
 
-On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a neutral light or dark static privacy card with the app icon; tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
+On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a neutral static privacy card with the app icon (the dark-mode card is now lightened to `#343A43`) and screenshot protection; tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
 
 ## If saved data won’t load
 
