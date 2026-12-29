@@ -3,7 +3,7 @@
 <p align="center">Keep coding with AI on the go.</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk"><strong>Get APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.1/herdr-pocket-0.2.1.apk"><strong>Get APK</strong></a> ·
   <a href="#connect-to-a-host">Connect</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.2.0 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.2.1 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.1/herdr-pocket-0.2.1.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.1/herdr-pocket-0.2.1.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.2.0.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.0.apk
+sha256sum -c herdr-pocket-0.2.1.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.1.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.0). Open the APK on your phone to install it. If you have v0.1.20, install the update over it to keep your saved hosts and keys.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.1). Open the APK on your phone to install it. If you have v0.2.0, install the update over it to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -64,9 +64,9 @@ Use **All workspaces** to find a project.
 - To start another terminal in an existing workspace, tap **+** beside the workspace name.
 - To rename an editable workspace, tap the pencil beside the workspace name.
 
-Expand a workspace to see its terminals. A single-pane tab shares one row with its terminal. Split tabs keep a heading with a row for each session below it. The terminal ID, such as `t3`, comes before long paths so it stays visible on a narrow screen.
+Expand a workspace to see its terminals. The workspace bottom list—opened from the number at the far right of the terminal’s top bar—also shows status indicators for unopened items and counts when multiple agents have active status. A single-pane tab shares one row with its terminal. Split tabs keep a heading with a row for each session below it. The terminal ID, such as `t3`, comes before long paths so it stays visible on a narrow screen.
 
-Swipe across the tabs between the back arrow and the tab count to browse the current workspace. The top bar shows all running tabs in the host’s order, including tabs removed from this device. Overflowing edges fade as you scroll. For a split tab, Herdr Pocket shows one pane at a time in a single-pane view while preserving the desktop layout and independent streams. Tap a tab to switch to it, or tap the active tab again to open the tree-ordered bottom pane picker. Closing the active pane falls back to another remaining pane in the same tab after confirming the remote end action. Panes that are not visible suspend xterm rendering to avoid unnecessary redraw work.
+Swipe across the tabs between the back arrow and the tab count to browse the current workspace. The top bar shows all running tabs in the host’s order, including tabs removed from this device. Overflowing edges fade as you scroll. For a split tab, Herdr Pocket shows one pane at a time in a single-pane view while preserving the desktop layout and independent streams. Swipe left or right on the terminal body with one finger to switch between adjacent panes in the same tab (bounded at the first and last pane), or tap the active tab to open the tree-ordered bottom pane picker. The compact top bar gives more room to titles, while terminal rows, columns, and font size remain unchanged. Closing the active pane falls back to another remaining pane in the same tab after confirming the remote end action. Panes that are not visible suspend xterm rendering to avoid unnecessary redraw work.
 
 | Where to look | What the number counts |
 | --- | --- |

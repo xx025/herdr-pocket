@@ -3,7 +3,7 @@
 <p align="center">在手机上接着和 AI 写代码。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk"><strong>下载 APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.1/herdr-pocket-0.2.1.apk"><strong>下载 APK</strong></a> ·
   <a href="#连接主机">连接主机</a> ·
   <a href="README.md">English</a>
 </p>
@@ -25,14 +25,14 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.2.0 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.0/herdr-pocket-0.2.0.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.2.1 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.1/herdr-pocket-0.2.1.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.1/herdr-pocket-0.2.1.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.2.0.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.0.apk
+sha256sum -c herdr-pocket-0.2.1.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.1.apk
 ```
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.0)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.1.20 的用户可直接覆盖升级，保留已保存的主机和密钥。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.1)中的证书指纹一致。在手机上打开 APK 安装。已安装 v0.2.0 的用户可直接覆盖升级，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -64,9 +64,9 @@ apksigner verify --print-certs herdr-pocket-0.2.0.apk
 - 要在已有工作区内再开一个终端，点工作区名称旁的「＋」。
 - 要给可编辑的工作区改名，点工作区名称旁的铅笔。
 
-展开工作区后，只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
+展开工作区后，可查看其中的终端。点终端右上角数字打开的工作区底部列表同样会显示未打开项的状态，多个 Agent 时显示状态计数。只有一个分屏的标签页与终端合并为一行。多个分屏共用一个标签页标题，下方每个会话各占一行。终端编号（如 `t3`）排在长路径前，窄屏上也方便辨认。
 
-在返回箭头和数字之间左右滑动，可浏览当前工作区的标签页。顶栏按后台顺序显示全部运行中的标签页，从本机移出的标签页也会保留在顶栏中。标签页溢出时左右边缘会渐隐提示。对于多分屏标签页，Herdr Pocket 在手机上以单屏视图一次显示一个窗格，同时保留桌面端分屏布局与各自独立的输出流。点标签页即可切换，再点当前标签页可打开按树形顺序排列的底部窗格选择器。确认结束当前窗格后，会自动接替切换到同一标签页内其余窗格。当前不可见的窗格会暂停 xterm 渲染，减少不必要的重绘开销。
+在返回箭头和数字之间左右滑动，可浏览当前工作区的标签页。顶栏按后台顺序显示全部运行中的标签页，从本机移出的标签页也会保留在顶栏中。标签页溢出时左右边缘会渐隐提示。对于多分屏标签页，Herdr Pocket 在手机上以单屏视图一次显示一个窗格，同时保留桌面端分屏布局与各自独立的输出流。在终端正文区域单指左右滑动可在同一标签页内的子窗格间切换（首尾边界停止，不循环），也可点当前标签页打开按树形顺序排列的底部窗格选择器。紧凑顶栏为标题留出更多空间，终端正文行列数与字体大小保持不变。确认结束当前窗格后，会自动接替切换到同一标签页内其余窗格。当前不可见的窗格会暂停 xterm 渲染，减少不必要的重绘开销。
 
 | 数字位置 | 统计范围 |
 | --- | --- |
