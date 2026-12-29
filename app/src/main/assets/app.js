@@ -669,7 +669,8 @@
 
     function indexWorkspaces(id, state) {
         const current = tabs.get(page.tab);
-        const previous = current?.host === id ? paneSwipeOrder(state, current)?.key : undefined;
+        const tracking = current?.host === id && current.touch?.swipePending;
+        const previous = tracking ? paneSwipeOrder(state, current)?.key : undefined;
         state.workspace = workspaceIndex(model.host(id), state);
         if (previous !== undefined && previous !== paneSwipeOrder(state, current)?.key) {
             current.touch?.cancelPaneSwipe();
@@ -730,11 +731,16 @@
 
     function paneSwipeOrder(state, tab) {
         const place = state.workspace?.location.get(tab.info.address);
-        if (!place?.tab.desktopPanes || place.inherited) return;
-        const rows = paneRows(place.tab);
-        const key = JSON.stringify([place.group.id, place.tab.id,
-            rows.map(info => info ? [info.address, paneCreatedMs(info)] : null)]);
-        return {key, rows};
+        if (!place || place.inherited) return;
+        // Traverse the strip in desktop order, including tabs not yet opened on this phone.
+        // Enter a split tab at its near edge so reversing the swipe retraces the same path.
+        const rows = [];
+        const layout = workspaceTabs(place.group).map(item => {
+            const panes = paneRows(item);
+            rows.push(...panes);
+            return [item.id, panes.map(info => info && [info.address, paneCreatedMs(info)])];
+        });
+        return {key: JSON.stringify([place.group.id, layout]), rows};
     }
 
     function beginPaneSwipe(tab) {

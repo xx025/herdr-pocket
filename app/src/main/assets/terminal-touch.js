@@ -1,5 +1,25 @@
 'use strict';
 
+// Leave both screen edges to Android's Back gesture.
+function insideSwipeArea(x) {
+    return x >= 28 && x <= window.innerWidth - 28;
+}
+
+function trackSwipeAxis(drag, x, y) {
+    const dx = Math.abs(x - drag.x);
+    const dy = Math.abs(y - drag.y);
+    drag.crossTravel = Math.max(drag.crossTravel, dy);
+    if (!drag.axis && Math.max(dx, dy) >= 5) drag.axis = dy > dx ? 'y' : 'x';
+}
+
+function swipeDirection(drag, event, width) {
+    if (drag.axis !== 'x' || event.timeStamp - drag.startedAt > 700) return 0;
+    const distance = drag.x - event.changedTouches[0].clientX;
+    const threshold = Math.max(64, Math.min(100, width * 0.24));
+    if (Math.abs(distance) < Math.max(threshold, drag.crossTravel * 1.8)) return 0;
+    return Math.sign(distance);
+}
+
 function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
     const root = term.element;
     const grid = root.querySelector('.xterm-screen');
@@ -55,7 +75,7 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
 
     function canSwipePane() {
         return screen.classList.contains('active') && !document.hidden && !term.options.disableStdin &&
-            term.buffer.active.type === 'normal' && term.modes.mouseTrackingMode === 'none' &&
+            (!gesture || gesture.mouseMode === term.modes.mouseTrackingMode) &&
             !term.hasSelection() && (!imePreview || imePreview.hidden);
     }
 
@@ -344,14 +364,14 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         const rect = grid.getBoundingClientRect();
         if (!rect.height || !rect.width) return cancelGesture();
         const {clientX: x, clientY: y} = touch;
-        // Reserve the start of either edge for the system Back gesture.
-        const fromBody = x >= Math.max(rect.left, 28) && x <= Math.min(rect.right, window.innerWidth - 28) &&
+        const fromBody = insideSwipeArea(x) && x >= rect.left && x <= rect.right &&
             y >= rect.top && y <= rect.bottom;
         const swipePane = !braking && fromBody && canSwipePane() ? beginPaneSwipe() : null;
         document.addEventListener('touchstart', outsideTouch, {capture: true, passive: false});
         gesture = {
             x, y, lastY: y, time: event.timeStamp, startedAt: event.timeStamp,
-            swipePane, crossTravel: 0, rect, height: rows?.firstChild?.getBoundingClientRect().height || rect.height / term.rows,
+            swipePane, crossTravel: 0, mouseMode: term.modes.mouseTrackingMode,
+            rect, height: rows?.firstChild?.getBoundingClientRect().height || rect.height / term.rows,
             trail: [], remainder: 0, pending: 0, ...stopped,
             remote: !moving && tracksWheel() && !awayFromBottom(), pages: paging().available, braking, axis: ''
         };
@@ -384,17 +404,10 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
             select(drag, x, y);
             return;
         }
-        if (drag.swipePane) {
-            if (!canSwipePane()) cancelPaneSwipe();
-            drag.crossTravel = Math.max(drag.crossTravel, Math.abs(y - drag.y));
-        }
-        if (!drag.axis) {
-            const dx = Math.abs(x - drag.x);
-            const dy = Math.abs(y - drag.y);
-            if (Math.max(dx, dy) < 5) return;
-            clearTimeout(hold);
-            drag.axis = dy > dx ? 'y' : 'x';
-        }
+        trackSwipeAxis(drag, x, y);
+        if (drag.swipePane && (drag.axis === 'y' || !canSwipePane())) cancelPaneSwipe();
+        if (!drag.axis) return;
+        clearTimeout(hold);
         if (event.cancelable) event.preventDefault();
         if (drag.axis !== 'y' || drag.lastY === y) return;
         const previous = drag.lastY;
@@ -441,10 +454,9 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         if (event.cancelable) event.preventDefault();
         if (!drag.axis && !drag.anchor && !drag.braking) return tap(drag);
         if (drag.axis === 'x' && drag.swipePane) {
-            const distance = drag.x - event.changedTouches[0].clientX;
-            const threshold = Math.max(64, Math.min(100, drag.rect.width * 0.24));
-            if (event.timeStamp - drag.startedAt <= 700 && Math.abs(distance) >= threshold &&
-                Math.abs(distance) >= drag.crossTravel * 1.8) drag.swipePane(Math.sign(distance));
+            // Full-screen programs still receive taps and vertical wheel or page gestures.
+            const direction = swipeDirection(drag, event, drag.rect.width);
+            if (direction) drag.swipePane(direction);
             return;
         }
         if (drag.pages && drag.axis === 'y') return page(drag);
@@ -504,5 +516,6 @@ function bindTerminalTouch(term, screen, font, beginPaneSwipe) {
         else cancel();
     });
     update();
-    return {cancel, cancelGesture, cancelPaneSwipe, latest, paging, setPaging, syncSelection: update};
+    return {cancel, cancelGesture, cancelPaneSwipe, latest, paging, setPaging, syncSelection: update,
+        get swipePending() { return !!gesture?.swipePane; }};
 }
