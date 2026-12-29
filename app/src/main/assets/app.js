@@ -330,6 +330,7 @@
             post('cancelClose', {id: modal.id, request: modal.request});
         }
         const panes = modal.kind === 'panes';
+        const focusFilter = modal.kind === 'noticeFilter' && layer.querySelector('button:focus-visible');
         if (modal.kind === 'workspaceTabs') clearDragVisuals();
         modal = null;
         const panel = layer.firstElementChild;
@@ -351,6 +352,7 @@
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
         if (panes) focusPaneTitle();
+        if (focusFilter) content.querySelector('.notice-filter-trigger')?.focus();
         markVisible();
     }
 
@@ -584,6 +586,22 @@
     }
     window.pocketBack = back;
 
+    function refreshNotices() {
+        const focused = !modal && content.querySelector('.attention-page button:focus-visible');
+        const row = focused && focused.closest('.session-row');
+        const index = row ? Array.from(content.querySelectorAll('.session-row')).indexOf(row) : -1;
+        render(true);
+        if (!focused) return;
+        const buttons = content.querySelectorAll('.attention-page button');
+        const same = Array.from(buttons).find(button =>
+            ['act', 'id', 'address'].every(key => button.dataset[key] === focused.dataset[key]));
+        if (same) return same.focus({preventScroll: true});
+        // A read or saved row disappears. Continue on a title, never on another quick action.
+        const titles = content.querySelectorAll('.session-row .row-main');
+        const next = titles[Math.min(index, titles.length - 1)];
+        (next || content.querySelector('.notice-filter-trigger'))?.focus();
+    }
+
     function refreshView() {
         // A host event must not replace a form, discard IME composition, or steal focus.
         if (page.kind === 'search') {
@@ -593,7 +611,8 @@
             updateTerminal();
         } else if (roots[page.kind] || ['host', 'hosts', 'tabs'].includes(page.kind)) {
             page.scroll = content.scrollTop;
-            render(true);
+            if (page.kind === 'attention') refreshNotices();
+            else render(true);
         }
         refreshMenu();
     }
@@ -1401,12 +1420,15 @@
                     row('later', ui.laterTab, counts.later) +
                     row('read', ui.readHistory, 0)
                 }</div>`;
-                return sheet('noticeFilter', ui.filterNotices, body);
+                const keyboard = button.matches(':focus-visible');
+                sheet('noticeFilter', ui.filterNotices, body);
+                if (keyboard) layer.querySelector('[aria-pressed="true"]').focus();
+                return;
             }
             case 'noticeTab':
                 page.noticeTab = id;
-                dismiss();
-                return refreshView();
+                refreshView();
+                return dismiss();
             case 'markNoticeLater': return markNoticeLater(id, address);
             case 'markNoticeUnread': return markNoticeUnread(id, address);
             case 'markNoticeRead': return markNoticeRead(id, address);
@@ -1497,6 +1519,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="closeTerminal"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="moveTabHandle"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
+        '.attention-page [data-act], .notice-menu-list [data-act], ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
@@ -1787,8 +1810,8 @@
     });
 
     layer.addEventListener('keydown', event => {
-        if (modal?.kind === 'panes' && event.key === 'Tab') {
-            const buttons = layer.querySelectorAll('.pane-row button:not(:disabled)');
+        if (event.key === 'Tab' && (modal?.kind === 'panes' || modal?.kind === 'noticeFilter')) {
+            const buttons = layer.querySelectorAll('.pane-row button:not(:disabled), .notice-menu-item');
             const first = buttons[0], last = buttons[buttons.length - 1];
             if (!first) {
                 event.preventDefault();
@@ -1812,6 +1835,10 @@
     });
 
     document.addEventListener('keydown', event => {
+        if (event.repeat && event.key === 'Enter' && event.target.closest('.attention-page, .notice-menu-list')) {
+            event.preventDefault();
+            return;
+        }
         if (event.key === 'Escape' && !event.isComposing && dragState) {
             const {id} = dragState;
             clearDragVisuals();
