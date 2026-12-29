@@ -28,7 +28,11 @@ function desktopPaneRows(tree, panes) {
 }
 
 function paneRows(tab) {
-    return tab.desktopPanes ?? tab.sessions;
+    return tab.desktopPanes ?? tab.sessions.filter(info => !tab.inherited.has(info.address));
+}
+
+function inheritedPaneTasks(tab) {
+    return tab.sessions.filter(info => tab.inherited.has(info.address) && info.status);
 }
 
 function paneCount(tab) {
@@ -56,7 +60,7 @@ function workspaceIndex(host, state) {
     function tabFor(group, id, layout) {
         if (!group.tabs.has(id)) {
             group.tabs.set(id, {id, name: layout?.name || '', desktopPanes: layout ? [] : null, writable: !!layout && group.writable,
-                index: group.tabs.size + 1, sessions: [], names: new Map()});
+                index: group.tabs.size + 1, sessions: [], names: new Map(), inherited: new Set()});
         }
         return group.tabs.get(id);
     }
@@ -66,6 +70,7 @@ function workspaceIndex(host, state) {
         group.sessions.push(info);
         tab.sessions.push(info);
         if (paneName) tab.names.set(info.address, paneName);
+        if (inherited) tab.inherited.add(info.address);
         location.set(info.address, {group, tab, inherited});
     }
 
@@ -139,8 +144,9 @@ function paneCreatedMs(info) {
 
 function workspacePane(state, group, tab) {
     const last = state.lastPane.get(workspaceTabKey(group, tab));
-    return tab.sessions.find(info => last && info.address === last.address &&
-        paneCreatedMs(info) === last.createdMs) || tab.sessions[0];
+    const panes = paneRows(tab).filter(Boolean);
+    return panes.find(info => last && info.address === last.address &&
+        paneCreatedMs(info) === last.createdMs) || panes[0];
 }
 
 function rememberWorkspacePane(state, key, info) {

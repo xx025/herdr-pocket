@@ -340,6 +340,8 @@
     "noLivePanes": "No live terminals in this workspace.",
     "choosePane": "Manage panes",
     "paneCount": "{count} panes",
+    "agentStatusCount": "{count} {status}",
+    "relatedAgentTasks": "Related agent tasks",
     "paneAvailable": "Available",
     "desktopPaneUnavailable": "Desktop-only panel",
     "chooseHost": "Choose a host",

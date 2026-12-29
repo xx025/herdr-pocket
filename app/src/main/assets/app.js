@@ -330,6 +330,7 @@
             post('cancelClose', {id: modal.id, request: modal.request});
         }
         const panes = modal.kind === 'panes';
+        if (modal.kind === 'workspaceTabs') clearDragVisuals();
         modal = null;
         const panel = layer.firstElementChild;
         function clear() {
@@ -1123,6 +1124,23 @@
         return true;
     }
 
+    function updatePickerRows(list, {html, statuses}) {
+        if (modal.rows !== html) {
+            const focused = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+            list.innerHTML = modal.rows = html;
+            if (focused) {
+                const match = Array.from(list.querySelectorAll('button:not(:disabled)')).find(button =>
+                    ['act', 'tab', 'address', 'created'].every(key => button.dataset[key] === focused[key]));
+                match?.focus({preventScroll: true});
+            }
+        }
+        // Update status text independently of the controls and their focus.
+        for (const item of list.querySelectorAll('[data-picker-status]')) {
+            const status = statuses[Number(item.dataset.pickerStatus)];
+            if (item.innerHTML !== status) item.innerHTML = status;
+        }
+    }
+
     function refreshTabPicker(id) {
         if (modal?.id !== id || !['workspaceTabs', 'panes'].includes(modal.kind)) return;
         const place = activePlace(id, modal.space);
@@ -1131,26 +1149,23 @@
         const panel = layer.firstElementChild;
         if (modal.kind === 'panes') {
             const target = group.tabs.get(modal.tabId);
-            if (!target || paneCount(target) < 2) return dismiss();
+            if (!target || !canShowPanePicker(target, modal.fromList)) return dismiss();
             const list = panel.querySelector('.pane-list');
-            const title = ui.choosePane + ' · ' + workspaceTabTitle(target);
+            const count = paneCount(target);
+            const title = (count > 1 ? ui.choosePane : ui.relatedAgentTasks) + ' · ' + workspaceTabTitle(target);
             panel.setAttribute('aria-label', title);
             panel.querySelector('.sheet-title').textContent = title;
-            panel.querySelector('.pane-count').textContent = formatText(ui.paneCount, {count: paneCount(target)});
+            const badge = panel.querySelector('.pane-count');
+            badge.hidden = !count;
+            badge.textContent = formatText(ui.paneCount, {count});
             const info = tabs.get(page.tab).info;
-            const html = views.panes(group, target, {address: info.address, createdMs: paneCreatedMs(info)});
-            if (modal.rows !== html) {
-                const focused = list.contains(document.activeElement) ? document.activeElement.dataset : null;
-                list.innerHTML = modal.rows = html;
-                if (focused) focusPaneRow(focused);
-            }
+            updatePickerRows(list, views.panes(group, target, {address: info.address, createdMs: paneCreatedMs(info)}));
             return;
         }
         panel.dataset.color = group.color;
         panel.setAttribute('aria-label', workspaceTitle(group));
         panel.querySelector('.sheet-title .cut').textContent = workspaceTitle(group);
-        const html = views.workspaceTabList(group, tab);
-        if (dragState && modal.kind === 'workspaceTabs') {
+        if (dragState) {
             // Keep active drag alive for same-space compatible updates; cancel cleanly if dragged tab disappeared.
             if (!group.tabs.get(dragState.tabId)?.sessions.length || !group.writable) {
                 clearDragVisuals();
@@ -1158,16 +1173,7 @@
                 return;
             }
         }
-        if (modal.rows !== html) {
-            const focusedHandle = document.activeElement?.closest('.tab-drag-handle')?.dataset.tab;
-            const list = panel.querySelector('.workspace-tab-list');
-            list.innerHTML = modal.rows = html;
-            const restore = modal.restoreHandle || focusedHandle;
-            if (restore) {
-                modal.restoreHandle = '';
-                list.querySelector(`[data-act="moveTabHandle"][data-tab="${CSS.escape(restore)}"]`)?.focus({preventScroll: true});
-            }
-        }
+        updatePickerRows(panel.querySelector('.workspace-tab-list'), views.workspaceTabList(group, tab));
     }
 
     function announceReorder(message) {
@@ -1186,7 +1192,6 @@
         const req = String(++requestId);
         modal.request = req;
         modal.moveRequest = req;
-        modal.restoreHandle = tabId;
         modal.pendingAnnouncement = formatText(ui.movedTab, {name: item ? workspaceTabTitle(item) : tabId, position: toIndex + 1});
         post('moveTab', {id, space, tabId, toIndex, expectedOrder, request: req});
     }
@@ -1199,15 +1204,21 @@
         const list = layer.querySelector('.pane-list');
         const match = target && Array.from(list.querySelectorAll('button')).find(button =>
             ['act', 'address', 'created'].every(key => button.dataset[key] === target[key]));
-        (match || list.querySelector('[aria-current="true"]') || list.querySelector('.row-main'))?.focus();
+        (match || list.querySelector('[aria-current="true"]') || list.querySelector('.row-main') ||
+            list.closest('.sheet')).focus();
+    }
+
+    function canShowPanePicker(tab, fromList) {
+        return paneCount(tab) > 1 || fromList && inheritedPaneTasks(tab).length > 0;
     }
 
     function showPanePicker(id, space, tabId, fromList, focus) {
         const item = activePlace(id, space)?.group.tabs.get(tabId);
-        if (!item || paneCount(item) < 2) return dismiss();
+        if (!item || !canShowPanePicker(item, fromList)) return dismiss();
         sheet('panes', ui.choosePane, '<p class="pane-count"></p><div class="pane-list"></div>', id);
         Object.assign(modal, {space, tabId, fromList});
         layer.firstElementChild.classList.add('panes-sheet');
+        layer.firstElementChild.tabIndex = -1;
         refreshTabPicker(id);
         focusPaneRow(focus);
     }
@@ -1234,7 +1245,6 @@
         const item = place?.group.tabs.get(tabId);
         if (!item?.sessions.length) return toast(ui.sessionChanged);
         if (showPanes || item === place.tab) {
-            if (paneCount(item) < 2) return dismiss();
             return showPanePicker(id, space, tabId, modal?.kind === 'workspaceTabs');
         }
         const target = workspacePane(model.connection(id), place.group, item);
@@ -1788,16 +1798,24 @@
         if (totalMove >= 6 && targetIndex !== fromIndex) {
             moveTab(id, space, tabId, targetIndex, expectedOrder);
         }
+        refreshTabPicker(id);
     });
 
     layer.addEventListener('pointercancel', event => {
-        if (dragState && event.pointerId === dragState.pointerId) clearDragVisuals();
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        const {id} = dragState;
+        clearDragVisuals();
+        refreshTabPicker(id);
     });
 
     layer.addEventListener('keydown', event => {
         if (modal?.kind === 'panes' && event.key === 'Tab') {
             const buttons = layer.querySelectorAll('.pane-row button:not(:disabled)');
             const first = buttons[0], last = buttons[buttons.length - 1];
+            if (!first) {
+                event.preventDefault();
+                return;
+            }
             if (event.target === (event.shiftKey ? first : last)) {
                 event.preventDefault();
                 (event.shiftKey ? last : first).focus();
@@ -1817,7 +1835,9 @@
 
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !event.isComposing && dragState) {
+            const {id} = dragState;
             clearDragVisuals();
+            refreshTabPicker(id);
             return;
         }
         if (event.key === 'Escape' && !event.isComposing && (modal || page.kind !== 'terminal')) back();
@@ -2171,7 +2191,7 @@
             case 'language':
                 readLanguage();
                 terminal.updateLanguage();
-                if (modal?.kind === 'panes') refreshTabPicker(modal.id);
+                if (modal) refreshTabPicker(modal.id);
                 snack.hidden = true;
                 if (page.kind === 'settings') render(true);
                 else refreshView();

@@ -340,6 +340,8 @@
     "noLivePanes": "这个工作区里没有运行中的终端。",
     "choosePane": "管理分屏",
     "paneCount": "{count} 个窗格",
+    "agentStatusCount": "{count} 项{status}",
+    "relatedAgentTasks": "关联 Agent 任务",
     "paneAvailable": "可用",
     "desktopPaneUnavailable": "仅桌面可用的面板",
     "chooseHost": "选择主机",

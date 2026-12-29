@@ -325,21 +325,42 @@ function createViews(model, terminals) {
                 aria-haspopup="dialog" aria-label="${esc(label)}"><span class="tab-count">${visible.length}</span></button>`;
     }
 
+    function workspaceTabStatus(state, tab) {
+        if (state.phase !== 'online') return '';
+        const counts = new Map(['working', 'blocked', 'error', 'done', 'idle'].map(phase => [phase, 0]));
+        let total = 0;
+        for (const info of tab.sessions) {
+            const phase = visibleStatus(state, info);
+            if (!counts.has(phase)) continue;
+            counts.set(phase, counts.get(phase) + 1);
+            total++;
+        }
+        return Array.from(counts, ([phase, count]) => {
+            if (!count) return '';
+            const label = statusLabel(phase);
+            return status(phase, total === 1 ? label : formatText(ui.agentStatusCount, {count, status: label}));
+        }).filter(Boolean).join(' ');
+    }
+
     function workspaceTabList(group, current) {
         const state = model.connection(group.host.id);
         const visible = workspaceTabs(group);
         const titles = visible.map(tab => workspaceTabTitle(tab));
         const reorderable = group.writable && visible.length > 1;
-        return visible.map((tab, index) => {
+        const statuses = [];
+        const html = visible.map((tab, index) => {
             const title = titles[index];
             const selected = tab === current;
             const pane = workspacePane(state, group, tab);
             const count = paneCount(tab);
             const split = count > 1;
-            const address = pane.address.slice(pane.address.lastIndexOf('/') + 1);
+            const fullAddress = pane?.address || tab.sessions[0].address;
+            const address = fullAddress.slice(fullAddress.lastIndexOf('/') + 1);
             const detail = split ? formatText(ui.tabPanes, {count, address})
                 : titles.indexOf(title) !== titles.lastIndexOf(title) ? address : '';
-            const name = title + ' · ' + pane.address;
+            const name = title + ' · ' + fullAddress;
+            const statusId = 'workspace-tab-status-' + index;
+            statuses.push(workspaceTabStatus(state, tab));
             const handle = reorderable
                 ? `<button ${tabAction('moveTabHandle', group, tab)} class="icon-button tab-drag-handle"
                     aria-label="${esc(formatText(ui.reorderTab, {name: title}))}" aria-keyshortcuts="ArrowUp ArrowDown"></button>`
@@ -349,12 +370,21 @@ function createViews(model, terminals) {
             const manage = split ? `<button ${tabAction('tabPanes', group, tab)} class="icon-button tab-panes"
                 aria-haspopup="dialog" aria-label="${esc(ui.choosePane + ' · ' + name)}">${icon('expand_more', 20)}</button>`
                 : closeTargetButton(group.host.id, pane, group.id, tab.id);
+            const related = !split && inheritedPaneTasks(tab).length
+                ? `<button ${tabAction('tabPanes', group, tab)} class="text-button tab-related"
+                    aria-haspopup="dialog" aria-label="${esc(ui.relatedAgentTasks + ' · ' + name)}">
+                    ${esc(ui.relatedAgentTasks)}</button>`
+                : '';
             return `<div class="workspace-tab-row${selected ? ' is-current' : ''}" data-tab="${esc(tab.id)}">${handle}
                 <button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}"
-                    aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count, address: pane.address}) : name)}">
+                    aria-describedby="${statusId}" ${pane ? '' : 'disabled'}
+                    aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count, address: fullAddress}) : name)}">
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${manage}</div>`;
+                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${manage}
+                <div class="workspace-tab-meta"><span class="workspace-tab-status" id="${statusId}"
+                    data-picker-status="${index}"></span>${related}</div></div>`;
         }).join('');
+        return {html, statuses};
     }
 
     function workspaceGroup(group, page, index) {
@@ -472,7 +502,9 @@ function createViews(model, terminals) {
         const state = model.connection(host);
         const open = openPanes(group.host);
         let index = 0;
-        return paneRows(tab).map(info => {
+        const statuses = [];
+        const slot = html => `<span class="pane-status-slot" data-picker-status="${statuses.push(html) - 1}"></span>`;
+        const panes = paneRows(tab).map(info => {
             if (!info) return `<p class="pane-placeholder">${icon('desktop_windows', 18)}
                 <span>${esc(ui.desktopPaneUnavailable)}</span></p>`;
             const {address} = info;
@@ -488,11 +520,21 @@ function createViews(model, terminals) {
                 <button ${tabAction('terminal', group, tab)} data-address="${esc(address)}" data-created="${createdMs}"
                     class="row-main" ${selected ? 'aria-current="true"' : ''}>
                     <span class="row-info"><strong>${esc(title)}</strong><small>${esc(detail)}</small>
-                    ${status(phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable)}</span>
+                    ${slot(status(phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable))}</span>
                     ${selected ? icon('check', 20) : ''}
                 </button>${closeTargetButton(host, info, group.id, tab.id)}
             </div>`;
         }).join('');
+        const related = inheritedPaneTasks(tab).map(info => {
+            const title = terminalTitle(info);
+            const phase = state.phase === 'online' ? visibleStatus(state, info) : state.phase;
+            return `<li class="pane-related-task"><strong>${esc(title)}</strong>
+                ${title === info.address ? '' : `<span class="sr-only">${esc(info.address)}</span>`}
+                ${slot(status(phase))}</li>`;
+        }).join('');
+        const html = panes + (related ? `<section class="pane-related" aria-labelledby="pane-related-heading">
+            <h3 id="pane-related-heading">${esc(ui.relatedAgentTasks)}</h3><ul role="list">${related}</ul></section>` : '');
+        return {html, statuses};
     }
 
     function allTerminals() {
