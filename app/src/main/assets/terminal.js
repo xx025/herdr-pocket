@@ -160,6 +160,84 @@ function bindTerminalInput(term) {
     }, true);
 }
 
+// xterm 6 observes geometric intersection, which ignores visibility:hidden.
+// Use its existing render pause without hiding the layout box used for fit/reflow.
+// Keep the private xterm hooks here so a vendor upgrade has one compatibility seam.
+function bindTerminalRendering(term) {
+    const core = term._core;
+    const service = core._renderService;
+    const renderer = service._renderer.value;
+    const viewport = core._viewport;
+    const themeService = core._themeService;
+    const mouseService = core.coreMouseService;
+    let suspended = false;
+    let metricsDirty = false;
+    let colorsDirty = false;
+    let pendingMouseEvents;
+
+    function whileVisible(owner, method, onSkip) {
+        const run = owner[method];
+        owner[method] = function (...args) {
+            if (suspended) return onSkip?.(...args);
+            return run.apply(this, args);
+        };
+    }
+
+    const intersectionChanged = service._handleIntersectionChange.bind(service);
+    service._handleIntersectionChange = entry => {
+        if (!suspended) intersectionChanged(entry);
+    };
+    const requestRefresh = () => { service._needsFullRefresh = true; };
+    const refreshRows = service.refreshRows;
+    service.refreshRows = function (start, end, redrawOnly) {
+        // Keep xterm's bounded DEC 2026 timeout running even while rows are parked.
+        if (suspended && core.coreService.decPrivateModes.synchronizedOutput) {
+            service._syncOutputHandler.bufferRows(start, end);
+        }
+        return refreshRows.call(this, start, end, redrawOnly);
+    };
+    // A frame queued before hiding can fire after the switch. Selection,
+    // focus and buffer changes can also call the DOM renderer directly.
+    whileVisible(service, '_renderRows', requestRefresh);
+    whileVisible(renderer, 'renderRows', requestRefresh);
+    whileVisible(renderer, 'clear', requestRefresh);
+    whileVisible(renderer, 'handleSelectionChanged', () => { service._needsSelectionRefresh = true; });
+    whileVisible(renderer, '_setCellUnderline');
+    const deferMetrics = () => { metricsDirty = true; };
+    whileVisible(service, 'handleDevicePixelRatioChange', deferMetrics);
+    whileVisible(renderer, 'handleCharSizeChanged', deferMetrics);
+    whileVisible(viewport, '_sync');
+    whileVisible(core, '_syncTextArea');
+    // Theme and OSC colors update xterm's model normally. Its DOM subscribers
+    // only need the latest palette when the pane is shown.
+    whileVisible(themeService._onChangeColors, 'fire', () => { colorsDirty = true; });
+    // The protocol itself stays current. Defer its DOM event wiring and class.
+    whileVisible(mouseService._onProtocolChange, 'fire', events => { pendingMouseEvents = events; });
+
+    return visible => {
+        suspended = !visible;
+        intersectionChanged({isIntersecting: visible});
+        if (!visible) return;
+        if (pendingMouseEvents !== undefined) {
+            mouseService._onProtocolChange.fire(pendingMouseEvents);
+            pendingMouseEvents = undefined;
+        }
+        if (metricsDirty) {
+            metricsDirty = false;
+            service.handleDevicePixelRatioChange();
+        }
+        if (colorsDirty) {
+            colorsDirty = false;
+            themeService._onChangeColors.fire(themeService.colors);
+        }
+        // During suspension, the buffer can trim or change screens without
+        // updating the DOM scrollbar. Synchronize to the current buffer on show.
+        viewport._latestYDisp = undefined;
+        viewport.queueSync();
+        term.refresh(0, term.rows - 1);
+    };
+}
+
 function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
     const screens = document.querySelector('#screens');
     const keyboard = document.querySelector('#term-keys');
@@ -529,8 +607,9 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
         if (active === tab) return;
         if (active) {
             active.touch.cancel();
-            active.screen.classList.remove('active');
             active.term.blur();
+            active.setRendering(false);
+            active.screen.classList.remove('active');
             if (active.state === 'live') send(active, 'focus', {active: false});
         }
         resetKeys();
@@ -540,6 +619,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
         active.screen.classList.add('active');
         if (!tab.term.element) {
             tab.term.open(tab.screen);
+            tab.setRendering = bindTerminalRendering(tab.term);
             bindTerminalInput(tab.term);
             tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
             tab.term.textarea.addEventListener('blur', updateKeyboardLabel);
@@ -549,6 +629,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
                 if (tab === active) cancelKeyPress();
             });
             tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize});
+        } else {
+            tab.setRendering(true);
         }
         fitTab(tab);
         updatePaging(tab.touch.paging());

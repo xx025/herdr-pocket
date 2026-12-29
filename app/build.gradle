@@ -3,6 +3,8 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.1.21'
 }
 
+def panePerfApk = providers.gradleProperty('pocketPanePerfApk').orNull == 'true'
+
 android {
     namespace 'dev.pocket.console'
     compileSdk 35
@@ -14,6 +16,7 @@ android {
         targetSdk 35
         versionCode 21
         versionName '0.1.20'
+        manifestPlaceholders = [appLabel: 'Herdr Pocket']
     }
     buildFeatures {
         buildConfig true
@@ -26,7 +29,10 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.debug'
+            applicationIdSuffix panePerfApk ? '.debug.pane031' : '.debug'
+            if (panePerfApk) {
+                manifestPlaceholders.appLabel = 'Herdr Pocket Pane 031 QA'
+            }
         }
     }
     compileOptions {
