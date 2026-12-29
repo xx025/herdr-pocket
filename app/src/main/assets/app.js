@@ -275,7 +275,10 @@
         }
     });
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) hideFontHint();
+        if (document.hidden) {
+            hideFontHint();
+            abortTabPress();
+        }
     });
 
     let barsFrame;
@@ -358,6 +361,7 @@
 
     function sheet(kind, title, body, id = '') {
         tabs.get(page.tab)?.touch?.cancelPaneSwipe();
+        if (tabPress?.root) abortTabPress();
         layer.classList.remove('closing');
         modal = {kind, id};
         const menu = kind === 'menu';
@@ -1525,7 +1529,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="closeTerminal"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="moveTabHandle"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
-        '.attention-page [data-act], .notice-menu-list [data-act], ' +
+        '.home-page .row-main, .home-page .workspace-toggle, .attention-page [data-act], .notice-menu-list [data-act], ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
@@ -1534,11 +1538,20 @@
     let lastClose = -Infinity;
     function cancelTabPress() {
         if (tabPress) {
+            tabPress.target.removeEventListener('touchmove', checkTabDrag, true);
             tabPress.target.removeEventListener('touchend', endTabPress, true);
             tabPress.target.removeEventListener('touchcancel', abortTabPress, true);
         }
         tabPress = null;
         if (pendingHeader && !stripTimer) updateHeader();
+    }
+
+    function canSwipeHome(target, x) {
+        if (!roots[page.kind] || !content.contains(target) || modal || !layer.hidden ||
+            !insideSwipeArea(x) || window.visualViewport?.scale > 1) return false;
+        // Lists often fill the screen. Their titles can start a swipe, their tools cannot.
+        const control = target.closest('button, input, textarea, select, a, .home-actions');
+        return !control || control.matches('.row-main, .workspace-toggle');
     }
 
     document.addEventListener('touchstart', event => {
@@ -1547,23 +1560,24 @@
             return cancelTabPress();
         }
         suppressTap = false;
-        const button = event.target.closest(tabActions);
-        if (!button || (modal && !layer.contains(button))) return;
-        const {clientX, clientY} = event.touches[0];
+        const target = event.target;
+        const button = target.closest(tabActions);
+        const {clientX: x, clientY: y} = event.touches[0];
+        const root = canSwipeHome(target, x) ? page : null;
+        if (!root && (!button || (modal && !layer.contains(button)))) return;
         // A remote exit can detach the pressed element. Its touchend still
         // targets that element, but no longer reaches document.
-        const target = event.target;
-        tabPress = {button, target, clientX, clientY, start: event.timeStamp};
+        tabPress = {button, target, root, x, y, startedAt: event.timeStamp, axis: '', crossTravel: 0};
+        target.addEventListener('touchmove', checkTabDrag, {passive: true, capture: true});
         target.addEventListener('touchend', endTabPress, {passive: false, capture: true});
         target.addEventListener('touchcancel', abortTabPress, true);
     }, {passive: true, capture: true});
     function checkTabDrag(event) {
-        if (!tabPress || suppressTap) return;
+        if (!tabPress) return;
         const {clientX, clientY} = event.changedTouches[0];
-        if (Math.hypot(clientX - tabPress.clientX, clientY - tabPress.clientY) <= 9) return;
-        suppressTap = true;
+        if (tabPress.root) trackSwipeAxis(tabPress, clientX, clientY);
+        if (Math.hypot(clientX - tabPress.x, clientY - tabPress.y) > 9) suppressTap = true;
     }
-    document.addEventListener('touchmove', checkTabDrag, {passive: true, capture: true});
     function abortTabPress() {
         if (!tabPress) return;
         suppressTap = true;
@@ -1572,15 +1586,22 @@
     function endTabPress(event) {
         if (!tabPress) return;
         checkTabDrag(event);
-        if (!tabPress.button.isConnected) suppressTap = true;
+        const {root, button, target, startedAt} = tabPress;
+        if (!target.isConnected) suppressTap = true;
+        let destination;
+        if (root === page && foreground && !document.hidden && !modal) {
+            const direction = swipeDirection(tabPress, event, content.clientWidth);
+            const pages = Object.keys(roots);
+            if (direction) destination = pages[pages.indexOf(root.kind) + direction];
+        }
         // Wait for release so a slow drag cannot select text or hit a button in a new sheet.
-        if (tabPress && !suppressTap && event.timeStamp - tabPress.start >= 500) {
+        if (button && !suppressTap && event.timeStamp - startedAt >= 500) {
             suppressTap = true;
-            const {button} = tabPress;
             if (button.hasAttribute('aria-keyshortcuts') && bar.contains(button) && !modal) renameTabDialog(button);
         }
         if (suppressTap && event.cancelable) event.preventDefault();
         cancelTabPress();
+        if (destination) home(destination);
     }
     bar.addEventListener('contextmenu', event => {
         const button = event.target.closest('.workspace-tab-button[aria-keyshortcuts]');
@@ -2211,6 +2232,7 @@
                 return applyTheme();
             case 'pause':
                 tabs.get(page.tab)?.touch?.cancelPaneSwipe();
+                abortTabPress();
                 foreground = false;
                 return;
             case 'resume':
