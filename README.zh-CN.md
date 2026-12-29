@@ -17,7 +17,7 @@
   </a>
 </p>
 
-<p align="center"><sub>远程终端里的演示程序 Pocket Lab 会上报自身状态，并展示主机上的 Codex CLI 此前生成的示例回答。当前配图沿用上一版本，尚未展示 v0.2.0 的新版通知界面。</sub></p>
+<p align="center"><sub>远程终端里的演示程序 Pocket Lab 会上报自身状态，并展示主机上的 Codex CLI 此前生成的示例回答。当前配图沿用早期版本，尚未展示新版通知、终端顶栏与窗格选择界面。</sub></p>
 
 Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上主机，查看 AI 的工作进度、置顶常用会话，在远程工作区内切换标签。
 
