@@ -15,4 +15,6 @@
     <string name="media_browser_failed">Could not open the HTTPS link in a browser.</string>
     <string name="media_zoom">Zoom in</string>
     <string name="media_fit">Fit</string>
+    <string name="media_inline_title">Insert image in terminal</string>
+    <string name="media_inline_insert">Insert image</string>
 </resources>

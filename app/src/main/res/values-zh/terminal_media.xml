@@ -15,4 +15,6 @@
     <string name="media_browser_failed">无法在浏览器中打开此 HTTPS 链接。</string>
     <string name="media_zoom">放大</string>
     <string name="media_fit">适应屏幕</string>
+    <string name="media_inline_title">在终端中插入图片</string>
+    <string name="media_inline_insert">插入图片</string>
 </resources>

@@ -763,6 +763,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
             cancelKeyPress();
             active?.touch?.cancel();
         }
+        active?.graphics.setVisible(!document.hidden);
         if (active && active.state === 'live') send(active, 'focus', {active: !document.hidden});
         if (!document.hidden) fitActive();
     });
@@ -810,6 +811,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         if (active) {
             active.touch.cancel();
             active.term.blur();
+            active.graphics.setVisible(false);
             active.setRendering(false);
             active.screen.classList.remove('active');
             if (active.state === 'live') send(active, 'focus', {active: false});
@@ -821,6 +823,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         active.screen.classList.add('active');
         if (!tab.term.element) {
             tab.term.open(tab.screen);
+            tab.graphics = bindTerminalGraphics(tab.term);
+            tab.kitty = bindKitty(tab.term, tab.graphics);
             tab.setRendering = bindTerminalRendering(tab.term, () => tab.touch?.cancelPaneSwipe());
             bindTerminalInput(tab.term);
             tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
@@ -835,6 +839,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
             tab.touch = bindTerminalTouch(tab.term, tab.screen, {min, max, setFontSize}, () => beginPaneSwipe(tab));
         } else {
             tab.setRendering(true);
+            tab.graphics.setVisible(!document.hidden);
         }
         fitTab(tab);
         updatePaging(tab.touch.paging());
@@ -886,6 +891,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         if (tab.touch) tab.touch.cancel();
         resetCredit(tab);
         tab.term.clearSelection();
+        tab.kitty.reset();
+        tab.graphics.clear();
         tab.term.reset();
         tab.term.options.disableStdin = false;
         tab.state = 'live';
@@ -921,7 +928,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
         // Acknowledge only consumed bytes; the core grants 256 KiB of initial stream credit.
-        tab.term.write(bytes, () => {
+        tab.term.write(tab.kitty.translate(bytes), () => {
             if (tab.state === 'live' && tab.generation === generation) {
                 queueCredit(tab, bytes.length, last);
                 if (last) finishPaint(tab, paint);
@@ -952,6 +959,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         tab.state = 'closed';
         finishPaint(tab);
         tabs.delete(tab.id);
+        tab.kitty?.dispose();
+        tab.graphics?.dispose();
         tab.term.dispose();
         tab.screen.remove();
     }

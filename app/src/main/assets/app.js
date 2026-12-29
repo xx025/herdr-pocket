@@ -827,6 +827,8 @@
         const animate = motion && !reducedMotion.matches;
         const before = animate && !motion.filterDirection ? sessionPositions() : null;
         const headings = new Map();
+        const headerBottom = () => content.querySelector('.attention-page .section-title')?.getBoundingClientRect().bottom;
+        const oldBottom = before && headerBottom();
         if (before) {
             for (const title of content.querySelectorAll('.attention-page .section-title:not(:first-child)')) {
                 headings.set(title.textContent, title.getBoundingClientRect().top);
@@ -837,6 +839,12 @@
         const row = focused && focused.closest('.session-row');
         const index = row ? Array.from(content.querySelectorAll('.attention-page .session-row')).indexOf(row) : -1;
         render(true);
+        // Reserve space for a taller first heading before moving the old stack.
+        const shift = before && headerBottom() - oldBottom;
+        if (shift > 0) {
+            for (const position of before.values()) position.top += shift;
+            for (const [title, top] of headings) headings.set(title, top + shift);
+        }
         if (animate) animateNotices(before, headings, motion);
         if (!focused) return;
         const buttons = content.querySelectorAll('.attention-page button');

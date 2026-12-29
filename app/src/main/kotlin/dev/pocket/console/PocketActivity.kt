@@ -46,6 +46,7 @@ class PocketActivity : Activity() {
     private val control = Executors.newSingleThreadExecutor()
     private val network = Executors.newCachedThreadPool()
     private val mediaFocus = TerminalMediaFocus()
+    @Volatile private var mediaForegroundEpoch = 0L
     private val media by lazy {
         TerminalMediaUi(this, network) { resource ->
             val configuration = Configuration().apply { setLocale(language.current.locale) }
@@ -328,6 +329,7 @@ class PocketActivity : Activity() {
 
     override fun onPause() {
         appForeground = false
+        mediaForegroundEpoch++
         media.cancel()
         if (!background.isEnabled) cancelAllReconnects(notifyOffline = true)
         send(json("type" to "pause"))
@@ -621,6 +623,7 @@ class PocketActivity : Activity() {
     }
 
     private fun openTerminalMedia(id: String, data: JSONObject) {
+        val epoch = mediaForegroundEpoch
         if (!appForeground) return
         val connection = sessions[id]?.connection
         val binding = MediaBinding.from(data)
@@ -629,16 +632,26 @@ class PocketActivity : Activity() {
             main.post { if (appForeground && !stopped) media.feedback(R.string.media_inactive) }
             return
         }
+        val current = {
+            appForeground && !stopped && epoch == mediaForegroundEpoch && sessions[id]?.connection === connection &&
+                mediaFocus.owns(ticket) && connection.mediaBindingIsLive(binding)
+        }
+        val request = data.mediaInteger("request")
+        val inlineResult: ((InlineImagePreview?) -> Unit)? = request?.let { token ->
+            { preview -> if (current()) deliver(hostEvent(id, binding.inlineImageEvent(token, preview))) }
+        }
         val target = TerminalMediaTarget.parse(data.text("kind"), data.opt("target") as? String ?: "")
-        if (target == null) {
-            main.post { if (appForeground && !stopped) media.feedback(R.string.media_invalid_target) }
+        if (target == null || (data.has("request") && (request == null || target !is TerminalMediaTarget.Image))) {
+            main.post {
+                if (current()) {
+                    media.feedback(R.string.media_invalid_target)
+                    inlineResult?.invoke(null)
+                }
+            }
             return
         }
         main.post {
-            if (appForeground && !stopped) media.open(connection, target) {
-                appForeground && !stopped && sessions[id]?.connection === connection &&
-                    mediaFocus.owns(ticket) && connection.mediaBindingIsLive(binding)
-            }
+            if (current()) media.open(connection, target, inlineResult, current)
         }
     }
 

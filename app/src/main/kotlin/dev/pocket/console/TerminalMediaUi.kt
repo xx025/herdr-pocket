@@ -28,7 +28,11 @@ internal class TerminalMediaUi(
     private val main = Handler(Looper.getMainLooper())
     private val loading = AtomicBoolean()
 
-    private class Review(val current: () -> Boolean, val cancellation: MediaCancellation) {
+    private class Review(
+        val current: () -> Boolean,
+        val cancellation: MediaCancellation,
+        var inlineResult: ((InlineImagePreview?) -> Unit)?
+    ) {
         var dialog: Dialog? = null
         var imageView: ImageView? = null
         val stopAnimation = Runnable {
@@ -45,26 +49,35 @@ internal class TerminalMediaUi(
         }
     }
 
-    fun open(connection: Connection, target: TerminalMediaTarget, current: () -> Boolean) {
+    fun open(
+        connection: Connection, target: TerminalMediaTarget,
+        inlineResult: ((InlineImagePreview?) -> Unit)? = null, current: () -> Boolean
+    ) {
         if (!current() || !activity.hasWindowFocus()) {
             feedback(R.string.media_inactive)
+            inlineResult?.invoke(null)
             return
         }
         cancel()
-        val active = Review(current, MediaCancellation { close ->
+        val cancellation = MediaCancellation { close ->
             try { network.execute(close) } catch (_: RejectedExecutionException) {
                 // Activity shutdown closes the owning SSH session.
             }
-        })
+        }
+        val active = Review(current, cancellation, inlineResult)
         review = active
         main.post(checkCurrent)
         val host = connection.host
         val destination = "${host.user}@${host.endpoint}"
         val dialog = AlertDialog.Builder(activity)
-            .setTitle(text(if (target is TerminalMediaTarget.Image) R.string.media_image else R.string.media_link))
+            .setTitle(text(when {
+                inlineResult != null -> R.string.media_inline_title
+                target is TerminalMediaTarget.Image -> R.string.media_image
+                else -> R.string.media_link
+            }))
             .setMessage("$destination\n\n${target.text}")
             .setNegativeButton(text(R.string.media_cancel), null)
-            .setPositiveButton(text(R.string.media_open)) { _, _ ->
+            .setPositiveButton(text(if (inlineResult != null) R.string.media_inline_insert else R.string.media_open)) { _, _ ->
                 if (review !== active || !active.current()) return@setPositiveButton
                 active.dialog?.setOnDismissListener(null)
                 active.dialog = null
@@ -100,6 +113,9 @@ internal class TerminalMediaUi(
         active.dialog?.setOnDismissListener(null)
         active.dialog?.dismiss()
         active.dialog = null
+        val reply = active.inlineResult
+        active.inlineResult = null
+        reply?.invoke(null)
     }
 
     fun feedback(message: Int) {
@@ -126,16 +142,19 @@ internal class TerminalMediaUi(
             .setMessage(text(R.string.media_loading))
             .setNegativeButton(text(R.string.media_cancel), null)
             .create())
+        val inline = active.inlineResult != null
         try {
             network.execute {
                 var drawable: Drawable? = null
+                var inlinePreview: InlineImagePreview? = null
                 var error = R.string.media_read_failed
                 try {
                     if (!active.current()) throw CancellationException()
                     val bytes = connection.readMedia(image, active.cancellation)
                     active.cancellation.check()
                     if (!active.current()) throw CancellationException()
-                    drawable = decodeImage(activity.resources, image, bytes)
+                    if (inline) inlinePreview = decodeInlineImage(image, bytes, active.cancellation::check)
+                    else drawable = decodeImage(activity.resources, image, bytes)
                     active.cancellation.check()
                 } catch (_: CancellationException) {
                     error = R.string.media_inactive
@@ -158,6 +177,11 @@ internal class TerminalMediaUi(
                         if (review !== active || !active.current()) {
                             decoded?.releasePreview()
                             if (review === active) cancel()
+                        } else if (inline && inlinePreview != null) {
+                            val reply = active.inlineResult
+                            active.inlineResult = null
+                            cancel()
+                            reply?.invoke(inlinePreview)
                         } else if (decoded == null) {
                             cancel()
                             feedback(error)

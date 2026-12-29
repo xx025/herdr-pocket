@@ -15,7 +15,7 @@ private const val MAX_GIF_FRAMES = 180
 internal fun mediaImageSizeAllowed(width: Int, height: Int): Boolean =
     width in 1..4096 && height in 1..4096 && width.toLong() * height <= MEDIA_BITMAP_LIMIT / 4
 
-internal fun decodeImage(resources: Resources, image: TerminalMediaTarget.Image, bytes: ByteArray): Drawable {
+internal fun imageBounds(image: TerminalMediaTarget.Image, bytes: ByteArray): BitmapFactory.Options {
     if (bytes.size !in 1..MEDIA_FILE_LIMIT) throw MediaFailure("mediaTooLarge")
     val bounds = BitmapFactory.Options().apply {
         inJustDecodeBounds = true
@@ -24,9 +24,15 @@ internal fun decodeImage(resources: Resources, image: TerminalMediaTarget.Image,
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     val mime = if (image.format == "jpg") "image/jpeg" else "image/${image.format}"
     if (bounds.outMimeType != mime) throw MediaFailure("mediaUnsupportedFile")
+    if (!mediaImageSizeAllowed(bounds.outWidth, bounds.outHeight)) throw MediaFailure("mediaTooLarge")
+    return bounds
+}
+
+internal fun decodeImage(resources: Resources, image: TerminalMediaTarget.Image, bytes: ByteArray): Drawable {
+    val bounds = imageBounds(image, bytes)
     val width = bounds.outWidth
     val height = bounds.outHeight
-    if (!mediaImageSizeAllowed(width, height)) throw MediaFailure("mediaTooLarge")
+    val mime = bounds.outMimeType
 
     // Budget three ARGB canvases for composition. Larger GIFs retain a full-resolution still.
     if (mime == "image/gif" && canAnimateGif(bytes, width, height)) {
