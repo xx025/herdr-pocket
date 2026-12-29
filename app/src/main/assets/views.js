@@ -636,7 +636,7 @@ function createViews(model, terminals) {
             }).join('');
             const heading = single ? '' : `<h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
                 <span class="cut">${esc(title)}</span>${context ? `<small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small>` : ''}</h3>`;
-            return `<section class="attention-tab${single ? ' is-single' : ''}${activeFilter === 'read' ? ' is-history' : ''}" data-color="${place?.group.color || 'slate'}">${heading}${rows}</section>`;
+            return `<section class="attention-tab${single ? ' is-single' : ''}" data-color="${place?.group.color || 'slate'}">${heading}${rows}</section>`;
         };
 
         const currentList = activeFilter === 'later' ? laterGroups : activeFilter === 'read' ? readGroups : unreadGroups;

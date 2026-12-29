@@ -872,10 +872,6 @@ button.terminal-title:active { background: var(--tab-pressed); }
     -webkit-mask: var(--undo) center / contain no-repeat;
     mask: var(--undo) center / contain no-repeat;
 }
-.attention-tab .session-row.is-read,
-.attention-tab.is-history {
-    opacity: .72;
-}
 .host-meta {
     padding: 12px 20px 6px;
 }
