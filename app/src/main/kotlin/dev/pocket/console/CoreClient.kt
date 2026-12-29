@@ -35,8 +35,10 @@ internal class CoreClient(
     private val input = DataInputStream(source.buffered())
     private val output = sink.buffered()
     private val sequence = AtomicInteger(1)
+    private data class AttachTarget(val address: String, val createdMs: Long)
     private data class Pending(
         val method: String, val tab: String, val handler: CoreReply?, val marker: String,
+        val target: AttachTarget?,
         val started: Long = System.nanoTime(), val checking: Boolean = false
     )
     private val calls = ConcurrentHashMap<Int, Pending>()
@@ -144,26 +146,55 @@ internal class CoreClient(
         json("bg" to "#ffffff", "fg" to "#202124", "cursor" to "#0b57d0")
     }
 
-    fun attach(tab: String, address: String, cols: Int, rows: Int, dark: Boolean = true) {
+    fun attach(tab: String, address: String, cols: Int, rows: Int, dark: Boolean = true, createdMs: Long = 0) {
         val params = json(
             "terminal" to address, "cols" to cols, "rows" to rows, "history" to 1500,
             "display" to display(dark)
         )
-        request("terminal.attach", params, tab)
+        request("terminal.attach", params, tab, AttachTarget(address, createdMs))
     }
 
     // A stream can also close when a kept terminal loses its holder. Only
     // discard a missing page once the Core confirms a final state.
-    fun checkTerminal(tab: String, address: String) {
-        if ("terminal.get" !in methods || address.isEmpty()) return
-        request("terminal.get", json("terminal" to address)) { result, error ->
-            val finished = result?.text("address") == address && result.text("state") == "finished" &&
-                (!result.optBoolean("keep") || result.text("reason") in setOf("exited", "killed"))
-            if (finished || error?.terminalGone() == true) {
-                notify(json("type" to "terminalGone", "address" to address, "tab" to tab))
+    fun checkTerminal(tab: String, address: String, check: String, afterExit: Boolean) {
+        if (address.isEmpty() || check.isEmpty()) return
+        fun checked(gone: Boolean, terminal: JSONObject? = null) {
+            notify(json("type" to "terminalChecked", "address" to address, "tab" to tab,
+                "request" to check, "gone" to gone, "createdMs" to (terminal?.optLong("created_ms") ?: 0L)))
+        }
+        if ("terminal.get" in methods) {
+            request("terminal.get", json("terminal" to address)) { result, error ->
+                val terminal = result?.takeIf { it.text("address") == address }
+                checked(terminal?.finalState() == true || error?.terminalGone() == true,
+                    terminal ?: error?.optJSONObject("data"))
             }
+        } else if (afterExit) {
+            // A legacy list can omit terminals from an offline peer. Only use absence
+            // after a final notice, with a current snapshot that covers the address.
+            request("terminal.list") { result, _ ->
+                val items = result?.optJSONArray("terminals")
+                val terminals = items?.objects()
+                val terminal = terminals?.firstOrNull { it.text("address") == address }
+                val covered = items != null && terminals != null && terminals.size == items.length() &&
+                    terminals.all { it.text("address").isNotEmpty() } && result.covers(address)
+                checked(terminal?.finalState() ?: covered, terminal)
+            }
+        } else {
+            checked(false)
         }
     }
+
+    private fun JSONArray.objects() = (0 until length()).mapNotNull(::optJSONObject)
+
+    private fun JSONObject.covers(address: String): Boolean {
+        if ('/' !in address) return true
+        return address.count { it == '/' } == 1 && optJSONArray("machines")?.objects()?.any {
+            it.text("name") == address.substringBefore('/') && it.text("state") == "connected"
+        } == true
+    }
+
+    private fun JSONObject.finalState() = text("state") == "finished" &&
+        (!optBoolean("keep") || text("reason") in setOf("exited", "killed"))
 
     private fun JSONObject.terminalGone() = optJSONObject("data")?.text("kind") in setOf("finished", "not_found")
 
@@ -237,14 +268,17 @@ internal class CoreClient(
 
     private fun credit(channel: Int, bytes: Int) = frame(channel, CREDIT, little(4).putInt(bytes).array())
 
-    private fun request(method: String, params: JSONObject = JSONObject(), tab: String = "", handler: CoreReply? = null) {
+    private fun request(
+        method: String, params: JSONObject = JSONObject(), tab: String = "",
+        target: AttachTarget? = null, handler: CoreReply? = null
+    ) {
         val id = sequence.incrementAndGet()
         val marker = if (method == "terminal.run" && canPin) {
             val labels = params.optJSONObject("labels") ?: JSONObject().also { params.put("labels", it) }
             WorkspaceLayout.freshId("run").also { labels.put("pocket.request", it) }
         } else ""
         val message = json("jsonrpc" to "2.0", "id" to id, "method" to method, "params" to params)
-        calls[id] = Pending(method, tab, handler, marker)
+        calls[id] = Pending(method, tab, handler, marker, target)
         frame(0, DATA, message.toString().toByteArray())
     }
 
@@ -314,6 +348,16 @@ internal class CoreClient(
                 if (channel == 0 || channel == updates || streams.containsKey(channel)) {
                     throw IOException("无效的终端通道")
                 }
+                val actual = result.optJSONObject("terminal")
+                val target = checkNotNull(call.target)
+                if (actual != null && (actual.text("address") != target.address ||
+                    (target.createdMs > 0 && actual.optLong("created_ms") > 0 &&
+                        actual.optLong("created_ms") != target.createdMs))) {
+                    frame(channel, CLOSE, ByteArray(0))
+                    notify(json("type" to "error", "tab" to call.tab, "reason" to "sessionChanged"))
+                    notify(json("type" to "changed"))
+                    return
+                }
                 streams[channel] = call.tab
                 channels[call.tab] = channel
                 notify(json("type" to "attached", "tab" to call.tab))
@@ -358,7 +402,8 @@ internal class CoreClient(
                 "finished", "removed" -> {
                     val address = params.text("terminal")
                     if (address.isNotEmpty() && event.text("method") == "event") {
-                        notify(json("type" to "terminalGone", "address" to address))
+                        val createdMs = params.optJSONObject("data")?.optLong("created_ms") ?: 0L
+                        notify(json("type" to "terminalGone", "address" to address, "createdMs" to createdMs))
                     }
                     refresh = true
                 }

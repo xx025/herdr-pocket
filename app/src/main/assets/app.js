@@ -34,7 +34,7 @@
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
                     spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
-                    finished: new Set(), seen: loadSeen(id), read: loadRead(id), later: loadLater(id)});
+                    identities: new Map(), terminalChecks: new Map(), seen: loadSeen(id), read: loadRead(id), later: loadLater(id)});
             }
             return connections.get(id);
         }
@@ -639,7 +639,7 @@
         const place = state.workspace?.location.get(tab.info.address);
         if (!place) return;
         const key = workspaceTabKey(place.group, place.tab);
-        tab.place = {space: place.group.id, key};
+        tab.place = {space: place.group.id, tab: place.tab.id, key};
         rememberWorkspacePane(state, key, tab.info);
     }
 
@@ -648,14 +648,15 @@
         for (const tab of tabs.values()) {
             if (tab.host !== id) continue;
             const place = state.workspace.location.get(tab.info.address);
-            if (place) tab.place = {space: place.group.id, key: workspaceTabKey(place.group, place.tab)};
+            if (place) tab.place = {space: place.group.id, tab: place.tab.id,
+                key: workspaceTabKey(place.group, place.tab)};
         }
-        rememberPane();
+        if (tabs.get(page.tab)?.host === id) rememberPane();
     }
 
     function openTerminal(id, info, direction = 1) {
         const state = model.connection(id);
-        if (!info || state.phase !== 'online' || state.finished.has(info.address)) return toast(ui.sessionChanged);
+        if (!info || state.phase !== 'online' || state.identities.get(info.address)?.finished) return toast(ui.sessionChanged);
         const tab = terminal.open(id, info);
         navigate({kind: 'terminal', tab: tab.id, direction}, ['tabs', 'terminal'].includes(page.kind));
         terminal.attach(tab);
@@ -676,49 +677,62 @@
         }
     }
 
-    function releaseTab(tab, manual) {
+    function releaseTab(tab) {
         const state = model.connection(tab.host);
-        const place = state.workspace?.location.get(tab.info.address);
-        const key = tab.place?.key;
+        const {address} = tab.info;
         terminal.close(tab);
         if (model.selectedTab === tab.id) model.selectedTab = '';
         if (state.resume === tab.id) state.resume = '';
+        if (state.terminalChecks.get(address)?.tab === tab.id) state.terminalChecks.delete(address);
         for (let i = history.length - 1; i >= 0; i--) {
             if (history[i].tab === tab.id) history.splice(i, 1);
         }
-        forgetPane(state, tab.info.address);
+        forgetPane(state, address);
+        const key = tab.place?.key;
         if (!key) return;
-        // A closed split must never make its neighbours disappear or attach a new pane.
         const siblings = Array.from(tabs.values()).filter(item => item.host === tab.host && item.place?.key === key);
         siblings.sort((a, b) => b.visited - a.visited);
         if (siblings.length) rememberWorkspacePane(state, key, siblings[0].info);
     }
 
-    function replacementFor(tab) {
-        if (!tab.place) return;
-        const state = model.connection(tab.host);
-        const siblings = Array.from(tabs.values()).filter(item =>
-            item.host === tab.host && item.place?.space === tab.place.space &&
-            item.state === 'live' && state.workspace?.location.has(item.info.address) &&
-            !state.closing?.addresses.has(item.info.address));
-        siblings.sort((a, b) => b.visited - a.visited);
-        return siblings.find(item => item.place.key === tab.place.key) || siblings[0];
+    function closingPane(state, info) {
+        return state.closing?.targets.get(info.address) === paneCreatedMs(info);
+    }
+
+    function showAfterClose(tab, remoteExit) {
+        dismiss(false);
+        if (tab.place) {
+            const {space, tab: tabId, key} = tab.place;
+            const state = model.connection(tab.host);
+            const siblings = Array.from(tabs.values()).filter(item =>
+                item.host === tab.host && item.place?.space === space &&
+                item.state === 'live' && state.workspace?.location.has(item.info.address) &&
+                !closingPane(state, item.info));
+            siblings.sort((a, b) => b.visited - a.visited);
+            const sameTab = siblings.find(item => item.place.key === key);
+            if (sameTab) return navigate({kind: 'terminal', tab: sameTab.id}, true);
+            if (remoteExit) {
+                const layout = state.spaces.find(item => item.id === space)?.tabs.find(item => item.id === tabId);
+                const desktopPanes = new Set(layout?.panes.map(pane => pane.address));
+                const opened = new Set(Array.from(tabs.values()).filter(item => item.host === tab.host)
+                    .map(item => item.info.address));
+                const next = state.workspace?.groups.get(space)?.tabs.get(tabId)?.sessions.find(info =>
+                    desktopPanes.has(info.address) && !opened.has(info.address) && !closingPane(state, info));
+                if (next) return openTerminal(tab.host, next);
+            }
+            if (siblings.length) return navigate({kind: 'terminal', tab: siblings[0].id}, true);
+        }
+        while (history[history.length - 1]?.kind === 'terminal') history.pop();
+        back();
     }
 
     function closeTab(tab, manual) {
         if (!tab) return;
         const current = page.tab === tab.id;
         if (modal?.kind === 'closeTerminal' && modal.tab === tab && !modal.busy) dismiss(false);
-        releaseTab(tab, manual);
-        if (current) {
-            dismiss(false);
-            const next = replacementFor(tab);
-            if (next) navigate({kind: 'terminal', tab: next.id}, true);
-            else {
-                while (history[history.length - 1]?.kind === 'terminal') history.pop();
-                back();
-            }
-        } else {
+        releaseTab(tab);
+        if (current) showAfterClose(tab, !manual);
+        else {
             refreshTabPicker(tab.host);
             refreshView();
         }
@@ -793,7 +807,7 @@
             return renderClose(review);
         }
         review.busy = true;
-        state.closing = {request, addresses: new Set(preview.targets.map(item => item.address))};
+        state.closing = {request, targets: new Map(preview.targets.map(item => [item.address, item.createdMs]))};
         renderClose(review);
         post('confirmClose', {id, request, token: preview.token, scope});
     }
@@ -804,7 +818,10 @@
         if (!running && !showing) return;
         const ended = event.ended || [];
         if (running) {
-            for (const address of ended) terminalGone(id, state, address);
+            for (const address of ended) {
+                const createdMs = state.closing.targets.get(address);
+                if (createdMs > 0) terminalGone(id, state, address, createdMs);
+            }
             state.closing = null;
         }
         const message = event.reason && (ui[event.reason] || ui.closeFailed);
@@ -817,21 +834,78 @@
         if (error) toast(error);
     }
 
-    function terminalGone(id, state, address) {
-        if (!address || state.phase !== 'online' || state.finished.has(address)) return;
-        state.finished.add(address);
-        const tab = Array.from(tabs.values()).find(item => item.host === id && item.info.address === address);
-        const place = state.workspace?.location.get(address);
-        state.terminals = state.terminals.filter(info => info.address !== address);
+    function clearPaneHistory(id, state, address) {
         state.pinning.delete(address);
         if (state.seen.delete(address)) saveSeen(id, state);
         if (state.read.delete(address)) saveRead(id, state);
         if (state.later.delete(address)) saveLater(id, state);
         forgetPane(state, address);
+    }
+
+    function terminalGone(id, state, address, createdMs) {
+        const identity = state.identities.get(address);
+        if (!address || state.phase !== 'online' || identity?.finished ||
+            (identity && identity.createdMs !== createdMs)) return;
+        const tab = Array.from(tabs.values()).find(item => item.host === id &&
+            item.info.address === address && paneCreatedMs(item.info) === createdMs);
+        if (!identity && !tab && !createdMs) return;
+        state.identities.set(address, {createdMs, finished: true});
+        state.terminalChecks.delete(address);
+        state.terminals = state.terminals.filter(info => info.address !== address);
+        clearPaneHistory(id, state, address);
         indexWorkspaces(id, state);
         if (tab) return closeTab(tab, false);
         refreshTabPicker(id);
         refreshView();
+    }
+
+    function checkTerminal(id, state, address, tab, afterExit = false) {
+        const identity = state.identities.get(address);
+        if (state.phase !== 'online' || identity?.finished || (!identity && !tab)) return;
+        const createdMs = identity?.createdMs ?? paneCreatedMs(tab.info);
+        const pending = state.terminalChecks.get(address);
+        if (pending?.createdMs === createdMs && (!afterExit || pending.afterExit)) return;
+        const request = String(++requestId);
+        state.terminalChecks.set(address, {request, createdMs, tab: tab?.id, afterExit});
+        post('checkTerminal', {id, tab: tab?.id, address, request, afterExit});
+    }
+
+    function updateTerminals(id, state, incoming, append = false) {
+        const previous = new Map(state.terminals.map(info => [info.address, info]));
+        const current = append ? new Map(previous) : new Map();
+        for (const info of incoming) {
+            const {address} = info;
+            const createdMs = paneCreatedMs(info);
+            const known = state.identities.get(address);
+            if (known && (createdMs < known.createdMs ||
+                (known.finished && (!known.createdMs || createdMs === known.createdMs)))) {
+                // A stale snapshot must neither resurrect the old session nor hide the new one.
+                if (!known.finished && previous.has(address) && !current.has(address)) {
+                    current.set(address, previous.get(address));
+                }
+                continue;
+            }
+            if (known && known.createdMs !== createdMs) {
+                state.terminalChecks.delete(address);
+                clearPaneHistory(id, state, address);
+            }
+            state.identities.set(address, {createdMs, finished: false});
+            current.set(address, info);
+        }
+
+        let replaced;
+        for (const tab of tabs.values()) {
+            if (tab.host !== id) continue;
+            const info = current.get(tab.info.address);
+            if (!info || paneCreatedMs(info) === paneCreatedMs(tab.info)) continue;
+            if (page.tab === tab.id) replaced = tab;
+            if (modal?.kind === 'closeTerminal' && modal.tab === tab && !modal.busy) dismiss(false);
+            releaseTab(tab);
+        }
+        state.terminals = Array.from(current.values());
+        indexWorkspaces(id, state);
+        if (replaced) showAfterClose(replaced, false);
+        return current;
     }
 
     function retry(tab) {
@@ -1307,7 +1381,7 @@
             case 'removeLocal': return closeTab(tabs.get(id), true);
             case 'moveTabHandle': return;
             case 'closeAll': return confirmAction(ui.closeAllTabs, ui.closeAllHint, ui.closeAll, () => {
-                for (const tab of tabs.values()) releaseTab(tab, true);
+                for (const tab of tabs.values()) releaseTab(tab);
                 refreshView();
             });
             case 'retry': return retry(tabs.get(id));
@@ -1746,7 +1820,8 @@
                 state.notice = event.message;
                 break;
             case 'connected':
-                state.finished.clear();
+                state.identities.clear();
+                state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
                     canPin: event.canPin, canClose: event.canClose});
                 post('init');
@@ -1798,8 +1873,7 @@
             }
             case 'list': {
                 state.loading = false;
-                state.terminals = event.terminals.filter(info => !state.finished.has(info.address));
-                const current = new Map(state.terminals.map(info => [info.address, info]));
+                const current = updateTerminals(id, state, event.terminals);
                 let changed = false;
                 let readChanged = false;
                 let laterChanged = false;
@@ -1824,7 +1898,6 @@
                 if (changed) saveSeen(id, state);
                 if (readChanged) saveRead(id, state);
                 if (laterChanged) saveLater(id, state);
-                indexWorkspaces(id, state);
                 for (const item of tabs.values()) {
                     if (item.host !== id) continue;
                     const info = current.get(item.info.address);
@@ -1840,7 +1913,7 @@
                         if (item.id === state.resume || autoMatch) terminal.attach(item);
                     } else if (!item.checking) {
                         item.checking = true;
-                        post('checkTerminal', {id, tab: item.id, address: item.info.address});
+                        checkTerminal(id, state, item.info.address, item);
                     }
                 }
                 state.resume = '';
@@ -1853,13 +1926,12 @@
                 break;
             }
             case 'created': {
-                const info = event.terminal;
-                if (state.finished.has(info.address)) {
+                const {address} = event.terminal;
+                const info = updateTerminals(id, state, [event.terminal], true).get(address);
+                if (!info || paneCreatedMs(info) !== paneCreatedMs(event.terminal)) {
                     if (pending) dismiss();
-                    return toast(formatText(ui.remoteEnded, {address: info.address}));
+                    return toast(formatText(ui.remoteEnded, {address}));
                 }
-                if (!state.terminals.some(item => item.address === info.address)) state.terminals.push(info);
-                indexWorkspaces(id, state);
                 if (pending) {
                     const group = state.workspace.location.get(info.address)?.group;
                     if (group && ['workspacePage', 'host'].includes(page.kind)) {
@@ -1878,15 +1950,30 @@
                 break;
             case 'data':
                 return terminal.data(tab, event.base64);
-            case 'terminalGone':
-                if (tab && tab.info.address !== event.address) return;
-                return terminalGone(id, state, event.address);
+            case 'terminalGone': {
+                const createdMs = paneCreatedMs(event);
+                if (createdMs) return terminalGone(id, state, event.address, createdMs);
+                // Subscription notices without identity can describe an earlier use of the address.
+                const target = Array.from(tabs.values()).find(item =>
+                    item.host === id && item.info.address === event.address);
+                return checkTerminal(id, state, event.address, target, true);
+            }
+            case 'terminalChecked': {
+                const check = state.terminalChecks.get(event.address);
+                if (check?.request !== event.request) return;
+                state.terminalChecks.delete(event.address);
+                const createdMs = paneCreatedMs(event);
+                if (event.gone && (!createdMs || createdMs === check.createdMs)) {
+                    return terminalGone(id, state, event.address, check.createdMs);
+                }
+                return;
+            }
             case 'ended':
-                if (event.finished) return terminalGone(id, state, tab.info.address);
+                if (event.finished) return terminalGone(id, state, tab.info.address, paneCreatedMs(tab.info));
                 if (tab.state === 'ended') return;
                 terminal.end(tab, 'streamClosed');
                 tab.checking = true;
-                post('checkTerminal', {id, tab: tab.id, address: tab.info.address});
+                checkTerminal(id, state, tab.info.address, tab);
                 post('refresh', {id});
                 break;
             case 'error':
@@ -1934,6 +2021,7 @@
                         canPin: false, canClose: false, closing: null, layoutError: false});
                 }
                 state.pinning.clear();
+                state.terminalChecks.clear();
                 for (const item of tabs.values()) {
                     if (item.host === id) {
                         item.checking = false;

@@ -88,14 +88,19 @@ function workspaceTabs(group) {
     return Array.from(group.tabs.values()).filter(tab => tab.sessions.length);
 }
 
+function paneCreatedMs(info) {
+    const value = info.createdMs;
+    return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
 function workspacePane(state, group, tab) {
     const last = state.lastPane.get(workspaceTabKey(group, tab));
     return tab.sessions.find(info => last && info.address === last.address &&
-        info.createdMs === last.createdMs) || tab.sessions[0];
+        paneCreatedMs(info) === last.createdMs) || tab.sessions[0];
 }
 
 function rememberWorkspacePane(state, key, info) {
-    state.lastPane.set(key, {address: info.address, createdMs: info.createdMs});
+    state.lastPane.set(key, {address: info.address, createdMs: paneCreatedMs(info)});
 }
 
 function workspaceTabKey(group, tab) {

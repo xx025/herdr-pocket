@@ -174,9 +174,11 @@ internal class Connection(
             "confirmClose" -> core.confirmClose(data)
             "cancelClose" -> core.cancelClose(data)
             "toggleAgentPin" -> core.pin(data.text("address"), data.optBoolean("pinned"))
-            "checkTerminal" -> core.checkTerminal(tab, data.text("address"))
+            "checkTerminal" -> core.checkTerminal(tab, data.text("address"), data.text("request"),
+                data.optBoolean("afterExit"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {
-                core.attach(tab, data.text("address"), cells("cols"), cells("rows"), data.optBoolean("dark", true))
+                core.attach(tab, data.text("address"), cells("cols"), cells("rows"), data.optBoolean("dark", true),
+                    data.optLong("createdMs"))
             }
             "detach" -> {
                 tabs.remove(tab)

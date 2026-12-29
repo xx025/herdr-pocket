@@ -495,7 +495,8 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
     });
 
     function open(host, info) {
-        let tab = Array.from(tabs.values()).find(item => item.host === host && item.info.address === info.address);
+        let tab = Array.from(tabs.values()).find(item => item.host === host && item.info.address === info.address &&
+            paneCreatedMs(item.info) === paneCreatedMs(info));
         if (tab) {
             tab.info = info;
             return tab;
@@ -564,7 +565,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}) {
         if (tab === active) fitTab(tab);
         const {cols, rows} = tab.term;
         tab.paint = {tail: '', timer: 0};
-        send(tab, 'attach', {address: tab.info.address, cols, rows});
+        send(tab, 'attach', {address: tab.info.address, createdMs: paneCreatedMs(tab.info), cols, rows});
     }
 
     function flushCredit(tab) {

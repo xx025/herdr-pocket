@@ -156,13 +156,15 @@ class CoreClientTest {
         val first = """{"method":"event","params":{"type":"fini"""
         val last = """shed","terminal":"t1","data":{"reason":"exited","exit_code":7}}}
             |{"method":"event","params":{"type":"lost","terminal":"t2"}}
-            |{"method":"event","params":{"type":"removed","terminal":"other/t3"}}
+            |{"method":"event","params":{"type":"removed","terminal":"other/t3","data":{"created_ms":321}}}
             |""".trimMargin()
         val core = client(subscription() + frame(7, first.toByteArray()) + frame(7, last.toByteArray()))
         core.subscribe()
         repeat(3) { core.readFrame() }
         assertEquals(listOf("list", "terminalGone", "terminalGone", "changed"), events.map { it.text("type") })
-        assertEquals(listOf("t1", "other/t3"), events.filter { it.has("address") }.map { it.text("address") })
+        val exits = events.filter { it.text("type") == "terminalGone" }
+        assertEquals(listOf("t1", "other/t3"), exits.map { it.text("address") })
+        assertEquals(listOf(0L, 321L), exits.map { it.optLong("createdMs") })
     }
 
     @Test fun closeIsFinalOnlyForExplicitExitOrKillAndNeverAStaleStream() {
@@ -191,16 +193,61 @@ class CoreClientTest {
         val core = client((hello + "\n").toByteArray() +
             reply(2, """{"address":"t1","state":"finished","keep":true,"reason":"holder_lost"}""") +
             reply(3, """{"address":"t2","state":"live"}""") +
-            reply(4, """{"address":"t3","state":"finished","keep":true,"reason":"exited"}""") +
+            reply(4, """{"address":"t3","state":"finished","keep":true,"reason":"exited","created_ms":103}""") +
             frame(0, """{"id":5,"error":{"data":{"kind":"not_found"}}}""".toByteArray()) +
             frame(0, """{"id":6,"error":{"data":{"kind":"unavailable"}}}""".toByteArray()))
         core.handshake()
         for (index in 1..5) {
-            core.checkTerminal("page$index", "t$index")
+            core.checkTerminal("page$index", "t$index", "check$index", false)
             core.readFrame()
         }
-        assertEquals(listOf("page3", "page4"), events.map { it.text("tab") })
-        assertTrue(events.all { it.text("type") == "terminalGone" })
+        val gone = events.filter { it.optBoolean("gone") }
+        assertEquals(listOf("page3", "page4"), gone.map { it.text("tab") })
+        assertEquals(listOf(103L, 0L), gone.map { it.optLong("createdMs") })
+        assertEquals((1..5).map { "check$it" }, events.map { it.text("request") })
+        assertTrue(events.all { it.text("type") == "terminalChecked" })
+    }
+
+    @Test fun legacyAddressOnlyExitRequiresAFreshListThatCoversTheAddress() {
+        val hello = """{"id":1,"result":{"generation":1,"framed":true,"methods":["terminal.list"]}}"""
+        val empty = """{"terminals":[],"machines":[{"name":"peer","state":"connected"}]}"""
+        val core = client((hello + "\n").toByteArray() +
+            reply(2, """{"terminals":[{"address":"t1","state":"live"}]}""") +
+            reply(3, empty) + reply(4, """{"terminals":[]}""") + reply(5, empty))
+        core.handshake()
+        core.checkTerminal("tab", "t1", "ordinary", false)
+        for ((check, address) in listOf("live" to "t1", "local" to "t1", "offline" to "peer/t1",
+            "online" to "peer/t1")) {
+            core.checkTerminal("tab", address, check, true)
+            core.readFrame()
+        }
+        assertEquals(listOf("ordinary", "live", "local", "offline", "online"), events.map { it.text("request") })
+        assertEquals(listOf(false, false, true, false, true), events.map { it.optBoolean("gone") })
+    }
+
+    @Test fun attachDiscardsAMismatchedKnownGenerationBeforeTheStreamCanReachTheRenderer() {
+        val core = client(
+            reply(2, """{"channel":42,"terminal":{"address":"t1","created_ms":202}}""") +
+                frame(42, "wrong pane".toByteArray()) +
+                reply(3, """{"channel":43,"terminal":{"address":"t1","created_ms":202}}""") +
+                frame(43, "new pane".toByteArray())
+        )
+        core.attach("old", "t1", 80, 30, createdMs = 102)
+        sent.reset()
+        core.readFrame()
+        core.readFrame()
+        core.input("old", "old input".toByteArray())
+        assertArrayEquals(header(42, 2, 0), sent.toByteArray())
+        assertEquals(listOf("error", "changed"), events.map { it.text("type") })
+        assertEquals("sessionChanged", events.first().text("reason"))
+        assertTrue(output.isEmpty())
+
+        core.attach("new", "t1", 80, 30, createdMs = 202)
+        core.readFrame()
+        core.readFrame()
+        assertEquals("attached", events.last().text("type"))
+        assertEquals("new", output.single().first)
+        assertArrayEquals("new pane".toByteArray(), output.single().second)
     }
 
     @Test fun attachFailureUsesStructuredKindAndKeepsRetryForTemporaryErrors() {
