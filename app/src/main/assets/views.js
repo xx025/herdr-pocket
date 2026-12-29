@@ -500,48 +500,91 @@ function createViews(model, terminals) {
         return {label: sameName ? profileAddress(host) : label, sameName};
     }
 
-    function attentionPage(items) {
-        if (!items.length) return empty('check', ui.nothingPending, ui.attentionHint);
-        const unreadItems = items.filter(item => item.unread);
-        const readItems = items.filter(item => !item.unread);
-        const renderGroup = (item, isHistory) => {
+    function attentionPage(items, page) {
+        const activeFilter = page.noticeTab || 'unread';
+        const bucketSessions = bucket => {
+            const grouped = [];
+            for (const item of items) {
+                const matching = item.sessions.filter(s => s.bucket === bucket);
+                if (matching.length) {
+                    const level = Math.max(...matching.map(s => s.level));
+                    grouped.push({...item, level, sessions: matching});
+                }
+            }
+            return grouped.sort((a, b) => b.level - a.level);
+        };
+        const unreadGroups = bucketSessions('unread');
+        const laterGroups = bucketSessions('later');
+        const readGroups = bucketSessions('read');
+        const countIn = list => list.reduce((sum, g) => sum + g.sessions.length, 0);
+        const tabBtn = (id, label, count) => `<button ${action('noticeTab', id)}
+            aria-pressed="${activeFilter === id}" class="${activeFilter === id ? 'active' : ''}">
+            <span>${esc(label)}</span>${count ? `<small class="notice-tab-count">${count > 99 ? '99+' : count}</small>` : ''}</button>`;
+        const tabsBar = `<div class="notice-tabs" role="tablist" aria-label="${esc(ui.attention)}">
+            ${tabBtn('unread', ui.unreadTab, countIn(unreadGroups))}
+            ${tabBtn('later', ui.laterTab, countIn(laterGroups))}
+            ${tabBtn('read', ui.readHistory, 0)}</div>`;
+
+        const renderGroup = (item) => {
             const {host, place, sessions} = item;
             const title = place ? workspaceTabTitle(place.tab) : terminalTitle(sessions[0].info);
             const {label: source, sameName} = hostSource(host);
             const context = [source, place && workspaceTitle(place.group)].filter(Boolean).join(' · ');
-            const rows = sessions.map(({info, read}) => {
+            const rows = sessions.map(({info, bucket}) => {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
                 const label = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
                 const detail = [label, info.message || info.program].filter(Boolean).join(' · ');
-                const markBtn = !read
-                    ? `<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
+                const actions = [];
+                if (bucket === 'unread') {
+                    actions.push(`<button ${action('markNoticeLater', host.id)} data-address="${esc(info.address)}"
+                        class="icon-button notice-later" aria-label="${esc(formatText(ui.laterNamed, {name}))}"
+                        title="${esc(ui.laterTab)}"><span class="notice-bookmark" aria-hidden="true"></span><span class="notice-act-label" aria-hidden="true">${esc(ui.laterTab)}</span></button>`);
+                    actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name}))}"
-                        title="${esc(ui.markRead)}">${icon('check', 18)}</button>`
-                    : '';
-                return `<div class="row session-row${read ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
+                        title="${esc(ui.markRead)}">${icon('check', 18)}<span class="notice-act-label" aria-hidden="true">${esc(ui.readHistory)}</span></button>`);
+                } else if (bucket === 'later') {
+                    actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
+                        class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name}))}"
+                        title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span><span class="notice-act-label" aria-hidden="true">${esc(ui.undoNotice)}</span></button>`);
+                    actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
+                        class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name}))}"
+                        title="${esc(ui.markRead)}">${icon('check', 18)}<span class="notice-act-label" aria-hidden="true">${esc(ui.readHistory)}</span></button>`);
+                } else {
+                    actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
+                        class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name}))}"
+                        title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span><span class="notice-act-label" aria-hidden="true">${esc(ui.undoNotice)}</span></button>`);
+                }
+                const subtitle = `<span class="session-address">${esc(info.address)}</span>` +
+                    (detail ? `<span class="cut"> · ${esc(detail)}</span>` : '');
+                return `<div class="row session-row${bucket === 'read' ? ' is-read' : ''}"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}">
-                    <span class="row-info"><strong class="cut">${esc(name)}</strong><small class="cut">${esc(detail)}</small></span>
-                    <span class="pane-address">${esc(info.address)}</span></button>${markBtn}</div>`;
+                    <span class="row-info"><strong class="cut">${esc(name)}</strong><small class="cut">${subtitle}</small></span>
+                    </button>${actions.join('')}</div>`;
             }).join('');
-            return `<section class="attention-tab${isHistory ? ' is-history' : ''}" data-color="${place?.group.color || 'slate'}">
+            return `<section class="attention-tab${activeFilter === 'read' ? ' is-history' : ''}" data-color="${place?.group.color || 'slate'}">
                 <h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
                 <span class="cut">${esc(title)}</span><small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small></h3>${rows}</section>`;
         };
-        const sections = [];
-        if (unreadItems.length) {
+
+        const currentList = activeFilter === 'later' ? laterGroups : activeFilter === 'read' ? readGroups : unreadGroups;
+        const sections = [tabsBar];
+        if (activeFilter === 'unread' && unreadGroups.length) {
             sections.push(`<div class="attention-toolbar"><button ${action('markAllRead')} class="text-button">${esc(ui.markAllRead)}</button></div>`);
-            let lastLevel;
-            for (const item of unreadItems) {
-                if (lastLevel !== item.level) sections.push(section(item.level === 2 ? ui.needsYou : ui.completed));
-                lastLevel = item.level;
-                sections.push(renderGroup(item, false));
-            }
-        } else {
-            sections.push(`<p class="info-line">${esc(ui.nothingPending)}</p>`);
         }
-        if (readItems.length) {
-            sections.push(section(ui.readHistory));
-            for (const item of readItems) sections.push(renderGroup(item, true));
+        if (!currentList.length) {
+            const msg = activeFilter === 'later' ? ui.noLaterNotices
+                : activeFilter === 'read' ? ui.noReadNotices : ui.nothingPending;
+            const hint = activeFilter === 'unread' ? ui.attentionHint : '';
+            sections.push(empty('check', msg, hint));
+        } else {
+            let lastLevel;
+            for (const item of currentList) {
+                if (activeFilter !== 'read' && lastLevel !== item.level) {
+                    sections.push(section(item.level === 2 ? ui.needsYou : ui.completed));
+                }
+                lastLevel = item.level;
+                sections.push(renderGroup(item));
+            }
         }
         return `<div class="attention-page">${sections.join('')}</div>`;
     }
@@ -571,7 +614,7 @@ function createViews(model, terminals) {
         } else if (online.every(host => model.connection(host.id).loading)) {
             body = `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         } else if (page.kind === 'attention') {
-            body = attentionPage(items);
+            body = attentionPage(items, page);
         } else if (workspaceGroups(model).length || allTerminals().length || online.some(host => model.connection(host.id).layoutError)) {
             body = workspaceList(page);
         } else {

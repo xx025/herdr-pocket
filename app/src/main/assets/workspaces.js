@@ -109,6 +109,17 @@ function isNoticeRead(state, info) {
     return !!state.read?.has(info.address) && state.read.get(info.address) === noticeToken(info);
 }
 
+function isNoticeLater(state, info) {
+    return !isNoticeRead(state, info) &&
+        !!state.later?.has(info.address) && state.later.get(info.address) === noticeToken(info);
+}
+
+function noticeBucket(state, info) {
+    if (isNoticeRead(state, info)) return 'read';
+    if (isNoticeLater(state, info)) return 'later';
+    return 'unread';
+}
+
 function visibleStatus(state, info) {
     if (info.status !== 'done') return info.status;
     const place = state.workspace?.location.get(info.address);
@@ -138,13 +149,16 @@ function attentionTabs(model) {
             const level = attentionLevel(state, info);
             if (!level) continue;
             const read = isNoticeRead(state, info);
+            const later = isNoticeLater(state, info);
+            const bucket = read ? 'read' : later ? 'later' : 'unread';
             const place = state.workspace?.location.get(info.address);
             const key = JSON.stringify([host.id, place?.group.id, place?.tab.id || info.address]);
-            if (!items.has(key)) items.set(key, {host, place, level, unread: false, sessions: []});
+            if (!items.has(key)) items.set(key, {host, place, level, unread: false, later: false, sessions: []});
             const item = items.get(key);
             item.level = Math.max(item.level, level);
-            if (!read) item.unread = true;
-            item.sessions.push({info, level, read});
+            if (!read && !later) item.unread = true;
+            if (later) item.later = true;
+            item.sessions.push({info, level, read, later, bucket});
         }
     }
     const ordered = Array.from(items.values());

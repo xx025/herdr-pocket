@@ -34,7 +34,7 @@
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
                     spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
-                    finished: new Set(), seen: loadSeen(id), read: loadRead(id)});
+                    finished: new Set(), seen: loadSeen(id), read: loadRead(id), later: loadLater(id)});
             }
             return connections.get(id);
         }
@@ -127,10 +127,62 @@
         savePreference('read/' + id, JSON.stringify(Array.from(state.read)));
     }
 
+    function loadLater(id) {
+        try {
+            return new Map(JSON.parse(localStorage.getItem('later/' + id) || '[]'));
+        } catch {
+            return new Map();
+        }
+    }
+
+    function saveLater(id, state) {
+        if (state.later.size > 512) {
+            const live = new Set(state.terminals.filter(info =>
+                ['blocked', 'error', 'done'].includes(info.status)).map(info => info.address));
+            for (const key of Array.from(state.later.keys())) {
+                if (state.later.size <= 512) break;
+                if (!live.has(key)) state.later.delete(key);
+            }
+            while (state.later.size > 512) state.later.delete(state.later.keys().next().value);
+        }
+        savePreference('later/' + id, JSON.stringify(Array.from(state.later)));
+    }
+
+    function markNoticeLater(id, address) {
+        const state = model.connection(id);
+        const info = state.terminals.find(item => item.address === address);
+        if (!info || !attentionLevel(state, info)) return;
+        const token = noticeToken(info);
+        if (state.read.delete(address)) saveRead(id, state);
+        state.later.delete(address);
+        state.later.set(address, token);
+        saveLater(id, state);
+        refreshView();
+    }
+
+    function markNoticeUnread(id, address) {
+        const state = model.connection(id);
+        let changed = false;
+        if (state.later.delete(address)) {
+            saveLater(id, state);
+            changed = true;
+        }
+        if (state.read.delete(address)) {
+            saveRead(id, state);
+            changed = true;
+        }
+        if (state.seen.delete(address)) {
+            saveSeen(id, state);
+            changed = true;
+        }
+        if (changed) refreshView();
+    }
+
     function markNoticeRead(id, address) {
         const state = model.connection(id);
         const info = state.terminals.find(item => item.address === address);
         if (!info || !attentionLevel(state, info)) return;
+        if (state.later.delete(address)) saveLater(id, state);
         state.read.delete(address);
         state.read.set(address, noticeToken(info));
         saveRead(id, state);
@@ -145,11 +197,13 @@
     function markAllRead() {
         const items = attentionTabs(model);
         const changedHosts = new Set();
+        const changedLater = new Set();
         const changedSeen = new Set();
         for (const item of items) {
             const state = model.connection(item.host.id);
-            for (const {info, read} of item.sessions) {
-                if (read) continue;
+            for (const {info, bucket} of item.sessions) {
+                if (bucket !== 'unread') continue;
+                if (state.later.delete(info.address)) changedLater.add(item.host.id);
                 state.read.delete(info.address);
                 state.read.set(info.address, noticeToken(info));
                 changedHosts.add(item.host.id);
@@ -160,6 +214,7 @@
                 }
             }
         }
+        for (const hostId of changedLater) saveLater(hostId, model.connection(hostId));
         for (const hostId of changedHosts) saveRead(hostId, model.connection(hostId));
         for (const hostId of changedSeen) saveSeen(hostId, model.connection(hostId));
         refreshView();
@@ -169,12 +224,14 @@
         const tab = tabs.get(page.tab);
         if (!tab || tab.state !== 'live' || tab.info.status !== 'done' || modal || document.hidden || !foreground) return;
         const state = model.connection(tab.host);
+        if (isNoticeLater(state, tab.info)) return;
         const token = stateToken(tab.info);
         if (state.seen.get(tab.info.address) === token) return;
         requestAnimationFrame(() => {
             if (page.tab !== tab.id || tab.state !== 'live' || tab.info.status !== 'done' ||
                 tab.screen.hidden || !tab.screen.clientHeight || modal || document.hidden || !foreground ||
-                stateToken(tab.info) !== token || state.seen.get(tab.info.address) === token) return;
+                stateToken(tab.info) !== token || state.seen.get(tab.info.address) === token ||
+                isNoticeLater(state, tab.info)) return;
             state.seen.delete(tab.info.address);
             state.seen.set(tab.info.address, token);
             saveSeen(tab.host, state);
@@ -769,6 +826,7 @@
         state.pinning.delete(address);
         if (state.seen.delete(address)) saveSeen(id, state);
         if (state.read.delete(address)) saveRead(id, state);
+        if (state.later.delete(address)) saveLater(id, state);
         forgetPane(state, address);
         indexWorkspaces(id, state);
         if (tab) return closeTab(tab, false);
@@ -1152,6 +1210,11 @@
             case 'workspaceTabs': return showWorkspaceTabs(id, space);
             case 'workspaceTab': return chooseTab(id, space, button.dataset.tab);
             case 'tabPanes': return chooseTab(id, space, button.dataset.tab, true);
+            case 'noticeTab':
+                page.noticeTab = id;
+                return refreshView();
+            case 'markNoticeLater': return markNoticeLater(id, address);
+            case 'markNoticeUnread': return markNoticeUnread(id, address);
             case 'markNoticeRead': return markNoticeRead(id, address);
             case 'markAllRead': return markAllRead();
             case 'toggleAgentPin': {
@@ -1552,6 +1615,7 @@
         connections.delete(id);
         localStorage.removeItem('seen/' + id);
         localStorage.removeItem('read/' + id);
+        localStorage.removeItem('later/' + id);
         for (const target of new Set([...history, page, roots.workspacePage])) {
             if (target.kind !== 'workspacePage' && target.id !== id) continue;
             if (target.filter && JSON.parse(target.filter)[0] === id) delete target.filter;
@@ -1696,18 +1760,28 @@
                 const current = new Map(state.terminals.map(info => [info.address, info]));
                 let changed = false;
                 let readChanged = false;
+                let laterChanged = false;
                 for (const info of state.terminals) {
                     if (info.status !== 'done' && state.seen.delete(info.address)) changed = true;
-                    if (!['blocked', 'error', 'done'].includes(info.status) && state.read.delete(info.address)) {
-                        readChanged = true;
-                    } else if (state.read.has(info.address) && state.read.get(info.address) !== noticeToken(info)) {
-                        // A new status/message/turn re-marks the session unread.
-                        state.read.delete(info.address);
-                        readChanged = true;
+                    if (!['blocked', 'error', 'done'].includes(info.status)) {
+                        if (state.read.delete(info.address)) readChanged = true;
+                        if (state.later.delete(info.address)) laterChanged = true;
+                    } else {
+                        const token = noticeToken(info);
+                        if (state.read.has(info.address) && state.read.get(info.address) !== token) {
+                            // A new status/message/turn re-marks the session unread.
+                            state.read.delete(info.address);
+                            readChanged = true;
+                        }
+                        if (state.later.has(info.address) && state.later.get(info.address) !== token) {
+                            state.later.delete(info.address);
+                            laterChanged = true;
+                        }
                     }
                 }
                 if (changed) saveSeen(id, state);
                 if (readChanged) saveRead(id, state);
+                if (laterChanged) saveLater(id, state);
                 indexWorkspaces(id, state);
                 for (const item of tabs.values()) {
                     if (item.host !== id) continue;

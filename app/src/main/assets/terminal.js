@@ -79,7 +79,30 @@ function bindTerminalInput(term) {
     for (const name of ['compositionstart', 'compositionupdate', 'compositionend']) {
         term.element.addEventListener(name, composition, true);
     }
-    term.onRender(positionPreview);
+    let tailRows = null;
+    function markTailBg(event) {
+        if (!tailRows) tailRows = term.element.querySelector('.xterm-rows');
+        if (!tailRows) return;
+        const buf = term.buffer.active;
+        const lastCol = term.cols - 1;
+        if (lastCol < 0) return;
+        const start = event?.start ?? 0;
+        const end = event?.end ?? (term.rows - 1);
+        for (let y = start; y <= end; y++) {
+            const row = tailRows.children[y];
+            const last = row?.lastElementChild;
+            if (!last) continue;
+            const line = buf.getLine(buf.viewportY + y);
+            let cell = line?.getCell(lastCol);
+            if (cell && cell.getWidth() === 0 && lastCol > 0) cell = line.getCell(lastCol - 1);
+            const colored = !!(cell && (!cell.isBgDefault() || cell.isInverse()));
+            last.classList.toggle('pocket-tail-bg', colored);
+        }
+    }
+    term.onRender(event => {
+        positionPreview();
+        markTailBg(event);
+    });
     editor.addEventListener('blur', () => {
         heldKeys.clear();
         hardwareKey = false;

@@ -59,6 +59,23 @@
     box-sizing: content-box;
     padding-right: 4px;
 }
+/* Extend only a truly colored last-column cell's background into the row's
+   right padding so overhanging white/light italic strokes stay visible. */
+.screen .xterm-rows > div > span.pocket-tail-bg {
+    position: relative;
+    z-index: 0;
+}
+.screen .xterm-rows > div > span.pocket-tail-bg::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: 4px;
+    background: inherit;
+    z-index: -1;
+    pointer-events: none;
+}
 /* Keep both the track and thumb in the right gutter. The transparent
    part of xterm's track would otherwise intercept taps on the last cells. */
 .xterm .scrollbar.vertical {
