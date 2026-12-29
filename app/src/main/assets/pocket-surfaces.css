@@ -94,6 +94,48 @@
     }
 }
 
+#bar.home-root,
+#content.home-root,
+.home-preview {
+    background: var(--pocket-canvas);
+}
+
+.home-hosts { color: var(--pocket-ink); }
+
+/* Paint a grouped surface without moving the host rows or their touch targets. */
+.home-hosts > .row {
+    position: relative;
+    isolation: isolate;
+}
+.home-hosts > .row::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--pocket-gutter);
+    z-index: -1;
+    pointer-events: none;
+    background: var(--pocket-surface);
+}
+.home-hosts > .row + .row::before { border-top: 1px solid var(--pocket-outline); }
+.home-hosts > .section-title + .row::before {
+    border-start-start-radius: var(--pocket-radius-card);
+    border-start-end-radius: var(--pocket-radius-card);
+}
+.home-hosts > .row:last-child::before {
+    border-end-start-radius: var(--pocket-radius-card);
+    border-end-end-radius: var(--pocket-radius-card);
+}
+.home-hosts :is(.section-title h2, .row-info small, .icon-button, .status.offline) {
+    color: var(--pocket-secondary);
+}
+.home-hosts .circle {
+    background: var(--pocket-control);
+    color: var(--pocket-secondary);
+}
+.home-hosts .text-button { color: var(--pocket-accent); }
+.home-hosts :is(.row-main, .icon-button, .text-button):active {
+    background: var(--pocket-control);
+}
+
 .workspace-home {
     display: flow-root;
     min-height: calc(100vh - var(--bar) - 48px);

@@ -352,7 +352,8 @@
                 const mix = (value, tint) => Math.round(value * (1 - opacity) + tint * opacity);
                 return (mix(r, red) << 16) + (mix(g, green) << 8) + mix(b, blue);
             }
-            const surface = screen.hidden ? (page.kind === 'tabs' ? content : document.documentElement) : screen;
+            const pageSurface = roots[page.kind] || page.kind === 'tabs' ? content : document.documentElement;
+            const surface = screen.hidden ? pageSurface : screen;
             const bottom = screen.hidden ? surface : $('#term-keys');
             const sheet = !layer.hidden && !layer.classList.contains('closing') && layer.querySelector('.sheet');
             const flush = sheet && sheet.offsetWidth === window.innerWidth && sheet.offsetHeight + sheet.offsetTop >= window.innerHeight;
@@ -511,6 +512,9 @@
         if (noticeUndo && !validNoticeUndo()) clearNoticeUndo();
         const hasTerminal = page.kind === 'terminal';
         const grid = page.kind === 'tabs';
+        const home = !!roots[page.kind];
+        bar.classList.toggle('home-root', home);
+        content.classList.toggle('home-root', home);
         bar.classList.toggle('tabs-bg', grid);
         bar.classList.toggle('terminal-bar', hasTerminal);
         content.classList.toggle('tabs-bg', grid);
