@@ -93,6 +93,33 @@ internal class WorkspaceLayout(result: JSONObject) {
         return target.renameTo(previous, name)
     }
 
+    fun moveTab(space: String, tabId: String, toIndex: Int, expectedOrder: List<String>): Boolean {
+        require(tabSpaces[tabId] == space)
+        require(expectedOrder.size >= 2 && expectedOrder.distinct().size == expectedOrder.size)
+        require(tabId in expectedOrder && toIndex in expectedOrder.indices)
+        val desiredOrder = expectedOrder.toMutableList().apply {
+            remove(tabId)
+            add(toIndex, tabId)
+        }
+        if (desiredOrder == expectedOrder) return false
+        val targetSpace = requireNotNull(spaces[space])
+        val allTabs = targetSpace.objects("tabs")
+        val memberSet = expectedOrder.toSet()
+        val currentOrder = allTabs.map { it.identifier() }.filter { it in memberSet }
+        if (currentOrder == desiredOrder) return false
+        require(currentOrder == expectedOrder)
+        val byId = allTabs.associateBy { it.identifier() }
+        var slot = 0
+        val nextTabs = JSONArray()
+        for (tab in allTabs) {
+            val id = tab.identifier()
+            if (id in memberSet) nextTabs.put(byId.getValue(desiredOrder[slot++]))
+            else nextTabs.put(tab)
+        }
+        targetSpace.put("tabs", nextTabs)
+        return true
+    }
+
     private fun JSONObject.renameTo(previous: String, name: String): Boolean {
         if (title() == name) return false
         require(title() == previous)

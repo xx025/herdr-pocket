@@ -11,7 +11,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -19,7 +18,10 @@ internal typealias CoreReply = (JSONObject?, JSONObject?) -> Unit
 
 /** Generation 1 uses a line-delimited hello, then multiplexes JSON-RPC and terminal bytes. */
 internal class CoreClient(
-    source: InputStream, sink: OutputStream, private val notify: (JSONObject) -> Unit
+    source: InputStream,
+    sink: OutputStream,
+    private val notify: (JSONObject) -> Unit,
+    private val terminalData: (String, ByteArray) -> Unit
 ) {
     private companion object {
         const val DATA = 0
@@ -106,6 +108,8 @@ internal class CoreClient(
     fun renameWorkspace(data: JSONObject) = workspaces.rename(data)
 
     fun renameTab(data: JSONObject) = workspaces.renameTab(data)
+
+    fun moveTab(data: JSONObject) = workspaces.moveTab(data)
 
     fun prepareClose(data: JSONObject) = closing.prepare(data, canClose)
 
@@ -276,8 +280,7 @@ internal class CoreClient(
                         notify(json("type" to "ended", "tab" to tab, "finished" to finalClose(payload)))
                     }
                 } else if (kind == DATA && channels[tab] == channel) {
-                    val encoded = Base64.getEncoder().encodeToString(payload)
-                    notify(json("type" to "data", "tab" to tab, "base64" to encoded))
+                    terminalData(tab, payload)
                 }
             }
         }

@@ -95,6 +95,80 @@ class WorkspaceClientTest {
         }
     }
 
+    @Test fun moveTabReordersVisibleSlotsAndPreservesHiddenTabsAndConflictCheck() {
+        fun multi(version: Int = 1): JSONObject {
+            val value = JSONObject("""{"spaces":[{"id":"sp1","name":"Lab","meta":{"desktop":"keep"},"tabs":[
+                {"id":"tb1","name":"One","custom":42,"root":{"type":"row","id":"tb1","children":[{"type":"block","id":"p1","content":{"terminal":"t1"}}]}},
+                {"id":"tbH","name":"Hidden","root":{"type":"row","id":"tbH","children":[{"type":"block","id":"pH","content":{"mod":"preview","props":{"private":"hidden"}}}]}},
+                {"id":"tb2","name":"Two","root":{"type":"row","id":"tb2","children":[{"type":"block","id":"p2","content":{"terminal":"t2"}}]}},
+                {"id":"tb3","name":"Three","root":{"type":"row","id":"tb3","children":[{"type":"block","id":"p3","content":{"terminal":"t3"}}]}}
+            ]}],"extras":{"unknown":"preserve"}}""")
+            return json("value" to value, "version" to version)
+        }
+        val order = JSONArray(listOf("tb1", "tb2", "tb3"))
+        client.moveTab(json("request" to "m1", "space" to "sp1", "tabId" to "tb3", "toIndex" to 0, "expectedOrder" to order))
+        take("doc.get").reply(multi(1), null)
+        take("doc.set").reply(null, conflict())
+        take("doc.get").reply(multi(2), null)
+        val write = take("doc.set")
+        val value = write.params.getJSONObject("value")
+        assertEquals("preserve", value.getJSONObject("extras").getString("unknown"))
+        val space = firstSpace(write.params)
+        assertEquals("keep", space.getJSONObject("meta").getString("desktop"))
+        val tabs = space.getJSONArray("tabs")
+        val ids = (0 until tabs.length()).map { tabs.getJSONObject(it).getString("id") }
+        assertEquals(listOf("tb3", "tbH", "tb1", "tb2"), ids)
+        assertEquals("hidden", tabs.getJSONObject(1).getJSONObject("root")
+            .getJSONArray("children").getJSONObject(0)
+            .getJSONObject("content").getJSONObject("props").getString("private"))
+        assertEquals(42, tabs.getJSONObject(2).getInt("custom"))
+        write.reply(json("version" to 3), null)
+        assertEquals("workspaceSaved", events.last().text("type"))
+        take("doc.get").reply(write.params.put("version", 3), null)
+        // Idempotent retry when already moved
+        client.moveTab(json("request" to "m2", "space" to "sp1", "tabId" to "tb3", "toIndex" to 0, "expectedOrder" to order))
+        take("doc.get").reply(write.params.put("version", 3), null)
+        assertEquals("workspaceSaved", events.last().text("type"))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun moveTabRejectsReadOnlyAndConcurrentReorderAndRepeatedConflict() {
+        val ro = WorkspaceClient({ events.add(it) }) { method, params, reply ->
+            calls.addLast(Call(method, params, reply))
+        }.apply {
+            readable = true
+            writable = false
+        }
+        ro.moveTab(json("request" to "m0", "space" to "sp1", "tabId" to "tb2", "toIndex" to 0,
+            "expectedOrder" to JSONArray(listOf("tb1", "tb2"))))
+        assertEquals("workspaceUnavailable", events.last().text("reason"))
+        assertTrue(calls.isEmpty())
+
+        val doc = JSONObject("""{"spaces":[{"id":"sp1","name":"Lab","tabs":[
+            {"id":"tb2","name":"Two","root":{"type":"row","id":"tb2","children":[{"type":"block","id":"p2","content":{"terminal":"t2"}}]}},
+            {"id":"tb1","name":"One","root":{"type":"row","id":"tb1","children":[{"type":"block","id":"p1","content":{"terminal":"t1"}}]}},
+            {"id":"tb3","name":"Three","root":{"type":"row","id":"tb3","children":[{"type":"block","id":"p3","content":{"terminal":"t3"}}]}}
+        ]}]}""")
+        client.moveTab(json("request" to "m3", "space" to "sp1", "tabId" to "tb1", "toIndex" to 2,
+            "expectedOrder" to JSONArray(listOf("tb1", "tb2", "tb3"))))
+        take("doc.get").reply(json("value" to doc, "version" to 5), null)
+        assertEquals("workspaceChanged", events.last().text("reason"))
+        assertTrue(calls.isEmpty())
+
+        val freshRaw = """{"spaces":[{"id":"sp1","name":"Lab","tabs":[
+            {"id":"tb1","name":"One","root":{"type":"row","id":"tb1","children":[{"type":"block","id":"p1","content":{"terminal":"t1"}}]}},
+            {"id":"tb2","name":"Two","root":{"type":"row","id":"tb2","children":[{"type":"block","id":"p2","content":{"terminal":"t2"}}]}}
+        ]}]}"""
+        client.moveTab(json("request" to "m4", "space" to "sp1", "tabId" to "tb2", "toIndex" to 0,
+            "expectedOrder" to JSONArray(listOf("tb1", "tb2"))))
+        repeat(3) {
+            take("doc.get").reply(json("value" to JSONObject(freshRaw), "version" to 10 + it), null)
+            take("doc.set").reply(null, conflict())
+        }
+        assertEquals("workspaceChanged", events.last().text("reason"))
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun absentOrInvalidFieldsAndReadOnlyCoreCannotClearTabNames() {
         for (key in listOf("space", "tabId", "name", "previous")) {
             client.renameTab(tabEdit().put(key, JSONObject.NULL))

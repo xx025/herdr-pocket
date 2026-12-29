@@ -232,8 +232,14 @@ function createViews(model, terminals) {
 
     function closeButton(tab) {
         if (!tab) return '';
-        const label = formatText(ui.closeNamedTab, {name: tab.info.address});
-        return `<button ${action('closeTab', tab.id)} class="icon-button tab-close"
+        return closeTargetButton(tab.host, tab.info, '', '');
+    }
+
+    function closeTargetButton(hostId, info, space, tabId) {
+        if (!info?.address) return '';
+        const label = formatText(ui.closeNamedTab, {name: info.address});
+        return `<button ${action('closeTerminal', hostId)} data-space="${esc(space)}" data-tab="${esc(tabId)}"
+            data-address="${esc(info.address)}" data-created="${esc(info.createdMs || 0)}" class="icon-button tab-close"
             aria-haspopup="dialog" aria-label="${esc(label)}" title="${esc(ui.closeTab)}">${icon('close')}</button>`;
     }
 
@@ -300,7 +306,6 @@ function createViews(model, terminals) {
         const visible = workspaceTabs(group);
         const buttons = visible.map(item => {
             const selected = current === item;
-            if (!selected && state.settled.has(workspaceTabKey(group, item))) return '';
             const split = selected && item.sessions.length > 1;
             const title = workspaceTabTitle(item);
             const pane = split ? `<span class="pane-address">${esc(tab.info.address)}</span>` : '';
@@ -320,40 +325,31 @@ function createViews(model, terminals) {
     function workspaceTabList(group, current) {
         const state = model.connection(group.host.id);
         const visible = workspaceTabs(group);
-        const open = openPanes(group.host);
         const titles = visible.map(tab => workspaceTabTitle(tab));
-        const hiddenCount = visible.filter(tab => tab !== current && state.settled.has(workspaceTabKey(group, tab))).length;
-        const note = hiddenCount
-            ? `<p class="workspace-tab-note">${esc(formatText(ui.hiddenTabsCount, {count: hiddenCount}))}</p>`
-            : '';
-        return note + visible.map((tab, index) => {
+        const reorderable = group.writable && visible.length > 1;
+        return visible.map((tab, index) => {
             const title = titles[index];
             const selected = tab === current;
             const pane = workspacePane(state, group, tab);
             const split = tab.sessions.length > 1;
             const address = pane.address.slice(pane.address.lastIndexOf('/') + 1);
-            const settled = !selected && state.settled.has(workspaceTabKey(group, tab));
-            const baseDetail = split ? formatText(ui.tabPanes, {count: tab.sessions.length, address})
+            const detail = split ? formatText(ui.tabPanes, {count: tab.sessions.length, address})
                 : titles.indexOf(title) !== titles.lastIndexOf(title) ? address : '';
-            const detail = [baseDetail, settled ? ui.removedFromBar : ''].filter(Boolean).join(' · ');
             const name = title + ' · ' + pane.address;
+            const handle = reorderable
+                ? `<button ${tabAction('moveTabHandle', group, tab)} class="icon-button tab-drag-handle"
+                    aria-label="${esc(formatText(ui.reorderTab, {name: title}))}" aria-keyshortcuts="ArrowUp ArrowDown"></button>`
+                : '';
             const edit = tab.writable ? `<button ${tabAction('renameTab', group, tab)} class="icon-button"
                 aria-haspopup="dialog" aria-label="${esc(formatText(ui.renameNamedTab, {name}))}">${icon('edit', 17)}</button>` : '';
-            const openTab = open.get(pane.address);
-            const removeLocalBtn = !split && !openTab
-                ? (!settled
-                    ? `<button ${tabAction('hideWorkspaceTab', group, tab)} class="icon-button tab-remove"
-                        aria-label="${esc(formatText(ui.removeNamedTab, {name}))}" title="${esc(ui.removeLocal)}">${icon('remove', 20)}</button>`
-                    : '<span class="tab-action-slot" aria-hidden="true"></span>')
-                : '';
             const manage = split ? `<button ${tabAction('tabPanes', group, tab)} class="icon-button tab-panes"
                 aria-haspopup="dialog" aria-label="${esc(ui.choosePane + ' · ' + name)}">${icon('expand_more', 20)}</button>`
-                : openTab ? closeButton(openTab) : removeLocalBtn;
-            return `<div class="workspace-tab-row${selected ? ' is-current' : ''}">
+                : closeTargetButton(group.host.id, pane, group.id, tab.id);
+            return `<div class="workspace-tab-row${selected ? ' is-current' : ''}" data-tab="${esc(tab.id)}">${handle}
                 <button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}"
                     aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count: tab.sessions.length, address: pane.address}) : name)}">
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span>${selected ? icon('check') : ''}</button>${edit}${manage}</div>`;
+                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${manage}</div>`;
         }).join('');
     }
 
@@ -468,21 +464,12 @@ function createViews(model, terminals) {
     }
 
     function panes(host, tab, current, group) {
-        const open = openPanes(host);
-        const state = model.connection(host.id);
-        const rows = tab.sessions.map((info, index) => {
+        return tab.sessions.map((info, index) => {
             const title = tab.names.get(info.address) || terminalTitle(info);
             const detail = [info.address, formatText(ui.paneNumber, {number: index + 1}), info.cwd].filter(Boolean).join(' · ');
             return row('terminal', host.id, '', title, detail, current === info.address ? icon('check') : '',
-                closeButton(open.get(info.address)), info.address);
+                closeTargetButton(host.id, info, group?.id || '', tab.id), info.address);
         }).join('');
-        const key = group && workspaceTabKey(group, tab);
-        const removeRow = group && !state.settled.has(key)
-            ? `<div class="divider"></div><button ${tabAction('hideWorkspaceTab', group, tab)} class="setting tab-remove-all">
-                ${icon('remove', 20)}<span class="row-info"><strong>${esc(ui.removeLocal)}</strong>
-                <small>${esc(formatText(ui.removeNamedTab, {name: workspaceTabTitle(tab)}))}</small></span></button>`
-            : '';
-        return rows + removeRow;
     }
 
     function allTerminals() {

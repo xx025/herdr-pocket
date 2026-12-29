@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicReference
 /** Network reads and serialized writes run independently so a stalled host cannot block the UI. */
 internal class Connection(
     val host: Host, private val vault: Vault, login: SshAuth.Interaction,
-    private val emit: (JSONObject) -> Unit
+    private val emit: (JSONObject) -> Unit,
+    private val emitTerminalData: (String, ByteArray) -> Unit
 ) : AutoCloseable {
     private val activeChallenge = AtomicReference<Challenge?>()
     private val interaction = object : SshAuth.Interaction by login {
@@ -83,7 +84,7 @@ internal class Connection(
             timer.schedule({
                 if (!ready) fail("coreHandshakeTimeout")
             }, 20, TimeUnit.SECONDS)
-            core = transport.openCore(::receive)
+            core = transport.openCore(::receive, ::receiveTerminalData)
             val version = core.handshake()
             core.subscribe()
             ready = true
@@ -99,6 +100,10 @@ internal class Connection(
         } catch (_: LinkageError) {
             fail("sshUnavailable")
         }
+    }
+
+    private fun receiveTerminalData(tab: String, bytes: ByteArray) {
+        if (!closed.get() && tab in tabs) emitTerminalData(tab, bytes)
     }
 
     private fun receive(result: JSONObject) {
@@ -151,6 +156,7 @@ internal class Connection(
             "create" -> core.create(data)
             "renameWorkspace" -> core.renameWorkspace(data)
             "renameTab" -> core.renameTab(data)
+            "moveTab" -> core.moveTab(data)
             "prepareClose" -> core.prepareClose(data)
             "confirmClose" -> core.confirmClose(data)
             "cancelClose" -> core.cancelClose(data)

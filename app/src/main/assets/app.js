@@ -34,7 +34,7 @@
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
                     spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
-                    settled: new Map(), finished: new Set(), seen: loadSeen(id)});
+                    finished: new Set(), seen: loadSeen(id)});
             }
             return connections.get(id);
         }
@@ -521,7 +521,6 @@
         if (!place) return;
         const key = workspaceTabKey(place.group, place.tab);
         tab.place = {space: place.group.id, key};
-        state.settled.delete(key);
         state.lastPane.set(key, tab.info.address);
     }
 
@@ -531,14 +530,6 @@
             if (tab.host !== id) continue;
             const place = state.workspace.location.get(tab.info.address);
             if (place) tab.place = {space: place.group.id, key: workspaceTabKey(place.group, place.tab)};
-        }
-        for (const [key, previous] of state.settled) {
-            const [space, tabId] = JSON.parse(key);
-            const item = state.workspace.groups.get(space)?.tabs.get(tabId);
-            if (!item?.sessions.length) continue;
-            const stamp = attentionStamp(state, item);
-            if (stamp !== previous && stamp !== '[]') state.settled.delete(key);
-            else state.settled.set(key, stamp);
         }
         rememberPane();
     }
@@ -582,7 +573,6 @@
         const siblings = Array.from(tabs.values()).filter(item => item.host === tab.host && item.place?.key === key);
         siblings.sort((a, b) => b.visited - a.visited);
         if (siblings.length) state.lastPane.set(key, siblings[0].info.address);
-        else if (manual) state.settled.set(key, place ? attentionStamp(state, place.tab) : '[]');
     }
 
     function replacementFor(tab) {
@@ -616,29 +606,6 @@
         if (manual || current) toast(formatText(manual ? ui.closedHere : ui.remoteEnded, {address: tab.info.address}));
     }
 
-    function hideWorkspaceTab(id, space, tabId) {
-        const state = model.connection(id);
-        const group = state.workspace?.groups.get(space);
-        const item = group?.tabs.get(tabId);
-        if (!item?.sessions.length) return toast(ui.sessionChanged);
-        const key = workspaceTabKey(group, item);
-        const local = Array.from(tabs.values()).filter(tab => tab.host === id && tab.place?.key === key);
-        if (local.length) {
-            const current = local.find(tab => tab.id === page.tab);
-            for (const tab of local) {
-                if (tab !== current) closeTab(tab, true);
-            }
-            if (current) closeTab(current, true);
-            return;
-        }
-        const fromPicker = modal?.kind === 'workspaceTabs' && modal.id === id && modal.space === space;
-        if (modal?.kind === 'panes' && modal.id === id && modal.space === space && modal.tabId === tabId) dismiss();
-        state.settled.set(key, attentionStamp(state, item));
-        refreshTabPicker(id);
-        refreshView();
-        if (!fromPicker) toast(formatText(ui.closedHere, {address: workspaceTabTitle(item)}));
-    }
-
     function renderClose(review) {
         const {title, body} = views.closeDialog(review);
         if (modal !== review) {
@@ -653,22 +620,33 @@
         if (!review.busy) layer.querySelector('[data-act="dismiss"]').focus({preventScroll: true});
     }
 
-    function openCloseDialog(tab, scope = 'pane') {
-        if (!tab || tabs.get(tab.id) !== tab) return toast(ui.sessionChanged);
-        const id = tab.host;
+    function openCloseDialog(target, scope = 'pane') {
+        if (!target) return toast(ui.sessionChanged);
+        const isLocal = !!target.info && tabs.get(target.id) === target;
+        const id = isLocal ? target.host : target.hostId;
+        const address = isLocal ? target.info.address : target.address;
+        const tab = isLocal ? target : Array.from(tabs.values()).find(item => item.host === id && item.info.address === address) || null;
         const state = model.connection(id);
+        const info = state.terminals.find(item => item.address === address) || tab?.info;
+        if (!info) return toast(ui.sessionChanged);
         if (state.closing) return toast(ui.closeBusy);
-        const {address, createdMs} = tab.info;
+        const expectedCreated = isLocal ? target.info.createdMs : (Number(target.createdMs) || 0);
+        if (!isLocal && expectedCreated && info.createdMs !== expectedCreated) {
+            return toast(ui.closeChanged);
+        }
+        const createdMs = expectedCreated || info.createdMs || 0;
         const place = state.workspace?.location.get(address);
         // A child agent can appear under a tab without owning a desktop pane.
         const space = state.spaces.find(item => item.id === place?.group.id);
         const layout = space?.tabs.find(item => item.id === place.tab.id && item.panes.some(pane => pane.address === address));
         const split = layout && layout.panes.filter(pane =>
-            state.terminals.some(info => info.address === pane.address)).length > 1;
+            state.terminals.some(item => item.address === pane.address)).length > 1;
         if (scope === 'tab' && !split) return toast(ui.closeChanged);
         const source = [profileAddress(model.host(id)), place && workspaceTitle(place.group),
             place && workspaceTabTitle(place.tab)].filter(Boolean).join(' · ');
-        const review = {kind: 'closeTerminal', id, tab, generation: tab.generation, scope, split, source,
+        const displayTab = tab || {host: id, info};
+        const review = {kind: 'closeTerminal', id, tab: displayTab, localTab: tab,
+            generation: tab ? tab.generation : -1, scope, split, source,
             names: place?.tab.names || new Map(), address, createdMs, request: String(++requestId)};
         if (state.phase !== 'online') review.error = ui.reconnectHost;
         else if (!state.canClose || state.layoutError) review.error = ui.closeUnavailable;
@@ -685,10 +663,11 @@
     function confirmClose() {
         const review = modal;
         if (review?.kind !== 'closeTerminal' || !review.preview || review.busy || review.error) return;
-        const {id, tab, request, scope, preview} = review;
+        const {id, localTab, request, scope, preview} = review;
         const state = model.connection(id);
-        if (state.phase !== 'online' || state.closing || tabs.get(tab.id) !== tab ||
-            tab.generation !== review.generation || tab.info.createdMs !== review.createdMs ||
+        const localValid = !localTab || (tabs.get(localTab.id) === localTab &&
+            localTab.generation === review.generation && localTab.info.createdMs === review.createdMs);
+        if (state.phase !== 'online' || state.closing || !localValid ||
             preview.scope !== scope || !preview.targets.every(target => state.terminals.some(info =>
                 info.address === target.address && info.createdMs === target.createdMs))) {
             review.error = ui.closeChanged;
@@ -727,7 +706,6 @@
         state.terminals = state.terminals.filter(info => info.address !== address);
         state.pinning.delete(address);
         if (state.seen.delete(address)) saveSeen(id, state);
-        if (place?.tab.sessions.length === 1) state.settled.delete(workspaceTabKey(place.group, place.tab));
         forgetPane(state, address);
         indexWorkspaces(id, state);
         if (tab) return closeTab(tab, false);
@@ -893,7 +871,7 @@
             return true;
         }
         const title = workspaceTitle(place.group);
-        sheet('workspaceTabs', title, '<div class="workspace-tab-list"></div>', id);
+        sheet('workspaceTabs', title, '<div class="workspace-tab-list"></div><div id="tab-reorder-live" class="sr-only" aria-live="polite"></div>', id);
         modal.space = space;
         const panel = layer.firstElementChild;
         panel.classList.add('workspace-tabs-sheet');
@@ -924,7 +902,45 @@
         panel.setAttribute('aria-label', workspaceTitle(group));
         panel.querySelector('.sheet-title .cut').textContent = workspaceTitle(group);
         const html = views.workspaceTabList(group, tab);
-        if (modal.rows !== html) panel.querySelector('.workspace-tab-list').innerHTML = modal.rows = html;
+        if (dragState && modal.kind === 'workspaceTabs') {
+            // Keep active drag alive for same-space compatible updates; cancel cleanly if dragged tab disappeared.
+            if (!group.tabs.get(dragState.tabId)?.sessions.length || !group.writable) {
+                clearDragVisuals();
+            } else {
+                return;
+            }
+        }
+        if (modal.rows !== html) {
+            const focusedHandle = document.activeElement?.closest('.tab-drag-handle')?.dataset.tab;
+            const list = panel.querySelector('.workspace-tab-list');
+            list.innerHTML = modal.rows = html;
+            const restore = modal.restoreHandle || focusedHandle;
+            if (restore) {
+                modal.restoreHandle = '';
+                list.querySelector(`[data-act="moveTabHandle"][data-tab="${CSS.escape(restore)}"]`)?.focus({preventScroll: true});
+            }
+        }
+    }
+
+    function announceReorder(message) {
+        const live = layer.querySelector('#tab-reorder-live');
+        if (live) live.textContent = message;
+    }
+
+    function moveTab(id, space, tabId, toIndex, frozenOrder = null) {
+        const place = activePlace(id, space);
+        if (!place?.group.writable || modal?.kind !== 'workspaceTabs' || modal.moveRequest) return;
+        const visible = workspaceTabs(place.group);
+        const expectedOrder = frozenOrder || visible.map(item => item.id);
+        const fromIndex = expectedOrder.indexOf(tabId);
+        if (fromIndex < 0 || toIndex < 0 || toIndex >= expectedOrder.length || toIndex === fromIndex) return;
+        const item = place.group.tabs.get(tabId);
+        const req = String(++requestId);
+        modal.request = req;
+        modal.moveRequest = req;
+        modal.restoreHandle = tabId;
+        modal.pendingAnnouncement = formatText(ui.movedTab, {name: item ? workspaceTabTitle(item) : tabId, position: toIndex + 1});
+        post('moveTab', {id, space, tabId, toIndex, expectedOrder, request: req});
     }
 
     function chooseTab(id, space, tabId, showPanes = false) {
@@ -1107,12 +1123,17 @@
             }
             case 'switch': return switchTab(id);
             case 'closeTab': return openCloseDialog(tabs.get(id));
+            case 'closeTerminal': return openCloseDialog({
+                hostId: id, address, createdMs: Number(button.dataset.created) || 0
+            });
             case 'closeScope':
-                if (modal?.kind === 'closeTerminal' && !modal.busy && id !== modal.scope) openCloseDialog(modal.tab, id);
+                if (modal?.kind === 'closeTerminal' && !modal.busy && id !== modal.scope) {
+                    openCloseDialog(modal.localTab || {hostId: modal.id, address: modal.address, createdMs: modal.createdMs}, id);
+                }
                 return;
             case 'confirmClose': return confirmClose();
             case 'removeLocal': return closeTab(tabs.get(id), true);
-            case 'hideWorkspaceTab': return hideWorkspaceTab(id, space, button.dataset.tab);
+            case 'moveTabHandle': return;
             case 'closeAll': return confirmAction(ui.closeAllTabs, ui.closeAllHint, ui.closeAll, () => {
                 for (const tab of tabs.values()) releaseTab(tab, true);
                 refreshView();
@@ -1147,8 +1168,8 @@
     }
 
     // A list refresh or a closed pane can replace the control under a finger.
-    const closeActions = '[data-act="closeTab"], [data-act="removeLocal"]';
-    const tabActions = closeActions + ', [data-act="hideWorkspaceTab"], [data-act="workspaceTab"], [data-act="terminal"], ' +
+    const closeActions = '[data-act="closeTab"], [data-act="closeTerminal"], [data-act="removeLocal"]';
+    const tabActions = closeActions + ', [data-act="moveTabHandle"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
@@ -1308,7 +1329,150 @@
         }
     });
 
+    let dragState = null;
+    function clearDragVisuals() {
+        if (!dragState) return;
+        if (dragState.scrollFrame) {
+            cancelAnimationFrame(dragState.scrollFrame);
+            dragState.scrollFrame = 0;
+        }
+        for (const row of dragState.rows) {
+            row.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after');
+            row.style.transform = '';
+        }
+        dragState = null;
+    }
+
+    function updateDragTarget() {
+        if (!dragState) return;
+        const {row, rows, fromIndex, startY, startScrollTop, scroller, lastClientY} = dragState;
+        const scrollDelta = scroller ? scroller.scrollTop - startScrollTop : 0;
+        const prevOffset = dragState.lastOffset || 0;
+        const ownRect = row.getBoundingClientRect();
+        const firstRect = rows[0].getBoundingClientRect();
+        const lastRect = rows[rows.length - 1].getBoundingClientRect();
+        const ownBaseTop = ownRect.top - prevOffset;
+        const listTop = firstRect.top - (fromIndex === 0 ? prevOffset : 0);
+        const listBottom = lastRect.bottom - (fromIndex === rows.length - 1 ? prevOffset : 0);
+        const rawOffset = (lastClientY - startY) + scrollDelta;
+        const dragOffset = Math.max(listTop - ownBaseTop, Math.min(listBottom - ownBaseTop - ownRect.height, rawOffset));
+        dragState.lastOffset = dragOffset;
+        row.style.transform = `translateY(${dragOffset}px)`;
+        let nextIndex = fromIndex;
+        for (let i = 0; i < rows.length; i++) {
+            const rect = rows[i].getBoundingClientRect();
+            const mid = rect.top + rect.height / 2 - (i === fromIndex ? dragOffset : 0);
+            if (lastClientY <= mid) {
+                nextIndex = i;
+                break;
+            }
+            nextIndex = i;
+        }
+        dragState.targetIndex = nextIndex;
+        for (let i = 0; i < rows.length; i++) {
+            rows[i].classList.remove('is-drop-before', 'is-drop-after');
+            if (i === nextIndex && nextIndex !== fromIndex) {
+                rows[i].classList.add(nextIndex < fromIndex ? 'is-drop-before' : 'is-drop-after');
+            }
+        }
+    }
+
+    function stepDragScroll() {
+        if (!dragState) return;
+        dragState.scrollFrame = 0;
+        const {scroller, lastClientY} = dragState;
+        if (!scroller) return;
+        const bounds = scroller.getBoundingClientRect();
+        const edge = Math.min(48, Math.max(24, bounds.height * 0.16));
+        let delta = 0;
+        if (lastClientY < bounds.top + edge) {
+            const ratio = Math.min(1, (bounds.top + edge - lastClientY) / edge);
+            delta = -Math.ceil(4 + ratio * 12);
+        } else if (lastClientY > bounds.bottom - edge) {
+            const ratio = Math.min(1, (lastClientY - (bounds.bottom - edge)) / edge);
+            delta = Math.ceil(4 + ratio * 12);
+        }
+        if (delta) {
+            const before = scroller.scrollTop;
+            scroller.scrollTop += delta;
+            if (scroller.scrollTop !== before) {
+                updateDragTarget();
+                dragState.scrollFrame = requestAnimationFrame(stepDragScroll);
+            }
+        }
+    }
+
+    layer.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button > 0) return;
+        const handle = event.target.closest('.tab-drag-handle');
+        if (!handle || modal?.kind !== 'workspaceTabs' || modal.moveRequest) return;
+        const list = layer.querySelector('.workspace-tab-list');
+        const scroller = layer.querySelector('.sheet');
+        const rows = Array.from(list.querySelectorAll('.workspace-tab-row'));
+        const row = handle.closest('.workspace-tab-row');
+        const fromIndex = rows.indexOf(row);
+        if (fromIndex < 0 || rows.length < 2) return;
+        event.preventDefault();
+        try { handle.setPointerCapture?.(event.pointerId); } catch {}
+        dragState = {
+            pointerId: event.pointerId,
+            handle,
+            row,
+            rows,
+            scroller,
+            expectedOrder: rows.map(item => item.dataset.tab),
+            fromIndex,
+            targetIndex: fromIndex,
+            startY: event.clientY,
+            lastClientY: event.clientY,
+            startScrollTop: scroller ? scroller.scrollTop : 0,
+            scrollFrame: 0,
+            id: handle.dataset.id,
+            space: handle.dataset.space,
+            tabId: handle.dataset.tab
+        };
+        row.classList.add('is-dragging');
+    });
+
+    layer.addEventListener('pointermove', event => {
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        event.preventDefault();
+        dragState.lastClientY = event.clientY;
+        updateDragTarget();
+        if (!dragState.scrollFrame) dragState.scrollFrame = requestAnimationFrame(stepDragScroll);
+    });
+
+    layer.addEventListener('pointerup', event => {
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        const {id, space, tabId, fromIndex, targetIndex, startY, startScrollTop, scroller, expectedOrder} = dragState;
+        const totalMove = Math.abs(event.clientY - startY) + (scroller ? Math.abs(scroller.scrollTop - startScrollTop) : 0);
+        clearDragVisuals();
+        if (totalMove >= 6 && targetIndex !== fromIndex) {
+            moveTab(id, space, tabId, targetIndex, expectedOrder);
+        }
+    });
+
+    layer.addEventListener('pointercancel', event => {
+        if (dragState && event.pointerId === dragState.pointerId) clearDragVisuals();
+    });
+
+    layer.addEventListener('keydown', event => {
+        const handle = event.target.closest('.tab-drag-handle');
+        if (!handle || modal?.kind !== 'workspaceTabs' || modal.moveRequest) return;
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const rows = Array.from(layer.querySelectorAll('.workspace-tab-list .workspace-tab-row'));
+        const fromIndex = rows.indexOf(handle.closest('.workspace-tab-row'));
+        const toIndex = fromIndex + (event.key === 'ArrowUp' ? -1 : 1);
+        if (toIndex < 0 || toIndex >= rows.length) return;
+        moveTab(handle.dataset.id, handle.dataset.space, handle.dataset.tab, toIndex);
+    });
+
     document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !event.isComposing && dragState) {
+            clearDragVisuals();
+            return;
+        }
         if (event.key === 'Escape' && !event.isComposing && (modal || page.kind !== 'terminal')) back();
     });
 
@@ -1424,7 +1588,18 @@
                 indexWorkspaces(id, state);
                 break;
             case 'workspaceSaved':
-                if (pending) dismiss();
+                if (pending) {
+                    if (modal.kind === 'workspaceTabs' && modal.moveRequest === event.request) {
+                        modal.request = '';
+                        modal.moveRequest = '';
+                        if (modal.pendingAnnouncement) {
+                            announceReorder(modal.pendingAnnouncement);
+                            modal.pendingAnnouncement = '';
+                        }
+                    } else {
+                        dismiss();
+                    }
+                }
                 return;
             case 'closePreview':
                 if (pending && modal.kind === 'closeTerminal' && !modal.busy && event.scope === modal.scope) {
@@ -1518,11 +1693,24 @@
                 if (tab) terminal.end(tab, event.reason || 'terminalUnavailable', event.message);
                 if (pending) {
                     modal.request = '';
-                    $('#layer [type="submit"]').disabled = false;
+                    const submit = $('#layer [type="submit"]');
+                    if (submit) submit.disabled = false;
                     if (modal.kind === 'renameTab') {
                         const input = $('#rename-tab-form input');
                         input.readOnly = false;
                         return fieldError(input, event.message || ui[event.reason] || ui.tryAgain);
+                    }
+                    if (modal.kind === 'workspaceTabs' && modal.moveRequest === event.request) {
+                        modal.moveRequest = '';
+                        modal.pendingAnnouncement = '';
+                        const message = event.message || ui[event.reason] || ui.tryAgain;
+                        announceReorder(message);
+                        const restore = modal.restoreHandle;
+                        refreshTabPicker(id);
+                        if (restore) {
+                            modal.restoreHandle = '';
+                            layer.querySelector(`[data-act="moveTabHandle"][data-tab="${CSS.escape(restore)}"]`)?.focus({preventScroll: true});
+                        }
                     }
                 }
                 toast(event.message || ui[event.reason] || ui.tryAgain);

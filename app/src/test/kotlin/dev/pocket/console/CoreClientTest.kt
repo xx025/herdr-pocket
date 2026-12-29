@@ -10,13 +10,13 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Base64
 
 class CoreClientTest {
     private val sent = ByteArrayOutputStream()
     private val events = mutableListOf<JSONObject>()
+    private val output = mutableListOf<Pair<String, ByteArray>>()
 
-    private fun client(bytes: ByteArray) = CoreClient(bytes.inputStream(), sent) { events.add(it) }
+    private fun client(bytes: ByteArray) = CoreClient(bytes.inputStream(), sent, { events.add(it) }) { tab, data -> output.add(tab to data) }
 
     private fun header(channel: Int, kind: Int, length: Int): ByteArray =
         ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
@@ -246,8 +246,8 @@ class CoreClientTest {
         assertEquals("attached", events.last().text("type"))
         sent.reset()
         core.readFrame()
-        assertEquals("tab", events.last().text("tab"))
-        assertArrayEquals(data, Base64.getDecoder().decode(events.last().text("base64")))
+        assertEquals("tab", output.single().first)
+        assertArrayEquals(data, output.single().second)
         assertEquals(0, sent.size())
         core.acknowledge("tab", data.size)
         core.input("tab", data)
@@ -277,7 +277,7 @@ class CoreClientTest {
     @Test fun lateRunIsRecoveredByLabelWithoutReplayingTheCommandOrReportingItTwice() {
         val source = PipedInputStream(8192)
         val wire = PipedOutputStream(source)
-        val core = CoreClient(source, sent) { events.add(it) }
+        val core = CoreClient(source, sent, { events.add(it) }) { tab, data -> output.add(tab to data) }
         wire.write(("""{"id":1,"result":{"generation":1,"framed":true,"methods":["terminal.label"]}}""" + "\n").toByteArray())
         core.handshake()
         sent.reset()

@@ -54,6 +54,29 @@ internal class WorkspaceClient(
         edit(data, false, conflictReason = "tabChanged") { layout -> layout.renameTab(space, tabId, previous, name) }
     }
 
+    fun moveTab(data: JSONObject) {
+        val space = data.opt("space")
+        val tabId = data.opt("tabId")
+        val toIndex = data.optInt("toIndex", -1)
+        val rawOrder = data.optJSONArray("expectedOrder")
+        if (!readable || !writable || space !is String || space.isBlank() || tabId !is String ||
+            tabId.isBlank() || rawOrder == null || rawOrder.length() < 2) {
+            return problem(data, "workspaceUnavailable")
+        }
+        val expectedOrder = mutableListOf<String>()
+        for (i in 0 until rawOrder.length()) {
+            val item = rawOrder.opt(i)
+            if (item !is String || item.isBlank()) return problem(data, "workspaceUnavailable")
+            expectedOrder.add(item)
+        }
+        if (toIndex !in expectedOrder.indices || tabId !in expectedOrder) {
+            return problem(data, "workspaceChanged")
+        }
+        edit(data, false, conflictReason = "workspaceChanged") { layout ->
+            layout.moveTab(space, tabId, toIndex, expectedOrder)
+        }
+    }
+
     private fun validName(name: String) = name.length in 1..96 && name.none { it.isISOControl() }
 
     fun create(data: JSONObject, params: JSONObject) {

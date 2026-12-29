@@ -60,13 +60,13 @@ internal class SshTransport(private val host: Host, auth: SshAuth, private val c
         }
     }
 
-    fun openCore(listener: (JSONObject) -> Unit): CoreClient {
+    fun openCore(listener: (JSONObject) -> Unit, terminalData: (String, ByteArray) -> Unit): CoreClient {
         if (closed.get()) throw CancellationException()
         val exec = session.openChannel("exec") as ChannelExec
         channel = exec
         exec.setCommand(host.command())
         exec.setPty(false)
-        val client = CoreClient(exec.inputStream, exec.outputStream, listener)
+        val client = CoreClient(exec.inputStream, exec.outputStream, listener, terminalData)
         exec.connect(15_000)
         return client
     }

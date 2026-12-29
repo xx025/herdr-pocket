@@ -429,33 +429,74 @@ button.terminal-title:active { background: var(--tab-pressed); }
 
 /* Management actions in the workspace and pane pickers. */
 .workspace-tab-row > .icon-button,
-.workspace-tab-row > .tab-action-slot,
 .pane-list .row > .tab-close { flex: 0 0 44px; }
-.workspace-tab-row > .tab-action-slot { width: 44px; height: 44px; }
-.workspace-tab-note {
-    padding: 0 12px 6px;
-    font-size: var(--caption);
-    line-height: 1.4;
+.workspace-tab-row > .tab-drag-handle {
+    flex: 0 0 44px;
     color: var(--muted);
+    touch-action: none;
+    cursor: grab;
+}
+.workspace-tab-row > .tab-drag-handle:active { cursor: grabbing; }
+.workspace-tab-row > .tab-drag-handle::before {
+    content: "";
+    display: block;
+    width: 18px;
+    height: 18px;
+    background: currentColor;
+    --grip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='9' cy='6' r='1.7' fill='black'/%3E%3Ccircle cx='15' cy='6' r='1.7' fill='black'/%3E%3Ccircle cx='9' cy='12' r='1.7' fill='black'/%3E%3Ccircle cx='15' cy='12' r='1.7' fill='black'/%3E%3Ccircle cx='9' cy='18' r='1.7' fill='black'/%3E%3Ccircle cx='15' cy='18' r='1.7' fill='black'/%3E%3C/svg%3E");
+    -webkit-mask: var(--grip) center / contain no-repeat;
+    mask: var(--grip) center / contain no-repeat;
 }
 .workspace-tab-row [data-act="renameTab"] .ico { font-size: 17px; }
 .workspace-tab-row .tab-close .ico,
-.workspace-tab-row .tab-remove .ico,
 .pane-list .row .tab-close .ico { font-size: 19px; color: inherit; }
-.workspace-tab-row .tab-remove { color: var(--sub); }
 .workspace-tab-row {
     display: flex;
     align-items: center;
     border-radius: 12px;
+    position: relative;
 }
 .workspace-tab-row.is-current {
     background: var(--selected);
     color: var(--selected-ink);
 }
 .workspace-tab-row.is-current > .icon-button { color: inherit; }
+.workspace-tab-row.is-current > .tab-drag-handle { color: inherit; opacity: .8; }
+.workspace-tab-row.is-dragging {
+    opacity: .92;
+    background: var(--panel);
+    box-shadow: var(--drop);
+    z-index: 2;
+}
+.workspace-tab-row.is-current.is-dragging { background: var(--selected); }
+.workspace-tab-row.is-drop-before::before,
+.workspace-tab-row.is-drop-after::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 2px;
+    background: var(--primary);
+    border-radius: 2px;
+    pointer-events: none;
+}
+.workspace-tab-row.is-drop-before::before { top: -1px; }
+.workspace-tab-row.is-drop-after::after { bottom: -1px; }
+.workspace-tab-row > .row-main { touch-action: pan-y; }
 .workspace-tab-row > .row-main:not(:only-child) { padding-right: 0; }
 .workspace-tab-row > .row-main[aria-pressed="true"]:not(:active) { background: transparent; }
 .pane-list .row > .tab-close { color: var(--sub); }
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
 
 /* Keep all three destinations available while a long workspace scrolls. */
 .workspace-brand strong { white-space: normal; line-height: 1.04; }

@@ -228,11 +228,10 @@ class PocketActivity : Activity() {
     }
 
     private fun drainHostQueue() {
-        val batch = ArrayList<HostQueueItem>()
-        synchronized(queueLock) {
-            flushScheduled = false
-            batch.addAll(hostQueue)
-            hostQueue.clear()
+        // Leave a turn for Android input and rendering even if several terminals
+        // are producing output together.
+        val batch = synchronized(queueLock) {
+            List(minOf(8, hostQueue.size)) { hostQueue.removeFirst() }
         }
         for (item in batch) {
             if (stopped) return
@@ -261,29 +260,30 @@ class PocketActivity : Activity() {
                 }
             }
         }
+        synchronized(queueLock) {
+            if (hostQueue.isEmpty() || stopped) {
+                flushScheduled = false
+            } else {
+                main.post(flushRunnable)
+            }
+        }
+    }
+
+    private fun fromTerminal(id: String, owner: String, tab: String, bytes: ByteArray) {
+        synchronized(queueLock) {
+            val tail = hostQueue.lastOrNull()
+            if (tail is DataBatch && tail.id == id && tail.owner == owner && tail.tab == tab &&
+                bytes.size <= 32 * 1024 - tail.bytes.size()
+            ) {
+                tail.bytes.write(bytes)
+            } else {
+                hostQueue.addLast(DataBatch(id, owner, tab, bytes))
+            }
+            scheduleFlush()
+        }
     }
 
     private fun fromHost(id: String, owner: String, event: JSONObject) {
-        if (event.text("type") == "data") {
-            val tab = event.text("tab")
-            val decoded = try {
-                Base64.getDecoder().decode(event.text("base64"))
-            } catch (_: IllegalArgumentException) {
-                return
-            }
-            synchronized(queueLock) {
-                val tail = hostQueue.lastOrNull()
-                if (tail is DataBatch && tail.id == id && tail.owner == owner && tail.tab == tab &&
-                    tail.bytes.size() + decoded.size <= 32 * 1024
-                ) {
-                    tail.bytes.write(decoded)
-                } else {
-                    hostQueue.addLast(DataBatch(id, owner, tab, decoded))
-                }
-                scheduleFlush()
-            }
-            return
-        }
         synchronized(queueLock) {
             hostQueue.addLast(ControlEvent(id, owner, event))
             scheduleFlush()
@@ -446,7 +446,9 @@ class PocketActivity : Activity() {
                     fromHost(id, owner, json("type" to "notice", "message" to message.take(4096)))
                 }
             }
-            Connection(host, vault, interaction) { fromHost(id, owner, it) }
+            Connection(host, vault, interaction, { fromHost(id, owner, it) }) { tab, bytes ->
+                fromTerminal(id, owner, tab, bytes)
+            }
         } catch (_: Exception) {
             send(hostEvent(id, json("type" to "disconnected", "reason" to "loginSettingsUnavailable")))
             return
