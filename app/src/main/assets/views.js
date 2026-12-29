@@ -335,11 +335,13 @@ function createViews(model, terminals) {
             counts.set(phase, counts.get(phase) + 1);
             total++;
         }
-        return Array.from(counts, ([phase, count]) => {
-            if (!count) return '';
-            const label = statusLabel(phase);
-            return status(phase, total === 1 ? label : formatText(ui.agentStatusCount, {count, status: label}));
-        }).filter(Boolean).join(' ');
+        const present = Array.from(counts).filter(([, count]) => count);
+        if (total <= 1) return total ? status(present[0][0]) : '';
+        const description = present.map(([phase, count]) =>
+            formatText(ui.agentStatusCount, {count, status: statusLabel(phase)})).join(', ');
+        const marks = present.map(([phase, count]) =>
+            `<span class="status ${phase}">${count}</span>`).join('');
+        return `<span class="sr-only">${esc(description)}</span><span class="tab-status-counts" aria-hidden="true">${marks}</span>`;
     }
 
     function workspaceTabList(group, current) {
@@ -371,18 +373,17 @@ function createViews(model, terminals) {
                 aria-haspopup="dialog" aria-label="${esc(ui.choosePane + ' · ' + name)}">${icon('expand_more', 20)}</button>`
                 : closeTargetButton(group.host.id, pane, group.id, tab.id);
             const related = !split && inheritedPaneTasks(tab).length
-                ? `<button ${tabAction('tabPanes', group, tab)} class="text-button tab-related"
-                    aria-haspopup="dialog" aria-label="${esc(ui.relatedAgentTasks + ' · ' + name)}">
-                    ${esc(ui.relatedAgentTasks)}</button>`
+                ? `<button ${tabAction('tabPanes', group, tab)} class="icon-button tab-related"
+                    aria-haspopup="dialog" aria-label="${esc(ui.relatedAgentTasks + ' · ' + name)}"
+                    title="${esc(ui.relatedAgentTasks)}">${icon('chevron_right', 18)}</button>`
                 : '';
             return `<div class="workspace-tab-row${selected ? ' is-current' : ''}" data-tab="${esc(tab.id)}">${handle}
                 <button ${tabAction('workspaceTab', group, tab)} class="row-main" aria-pressed="${selected}"
                     aria-describedby="${statusId}" ${pane ? '' : 'disabled'}
                     aria-label="${esc(split ? title + ' · ' + formatText(ui.tabPanes, {count, address: fullAddress}) : name)}">
-                <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${manage}
-                <div class="workspace-tab-meta"><span class="workspace-tab-status" id="${statusId}"
-                    data-picker-status="${index}"></span>${related}</div></div>`;
+                <span class="row-info"><span class="picker-title-line"><strong class="cut">${esc(title)}</strong>
+                    <span class="workspace-tab-status" id="${statusId}" data-picker-status="${index}"></span></span>
+                ${detail ? `<small class="cut">${esc(detail)}</small>` : ''}</span></button>${edit}${related}${manage}</div>`;
         }).join('');
         return {html, statuses};
     }
@@ -520,8 +521,9 @@ function createViews(model, terminals) {
             return `<div class="row pane-row${selected ? ' is-current' : ''}">
                 <button ${tabAction('terminal', group, tab)} data-address="${esc(address)}" data-created="${createdMs}"
                     class="row-main" ${selected ? 'aria-current="true"' : ''}>
-                    <span class="row-info"><strong>${esc(title)}</strong><small>${esc(detail)}</small>
+                    <span class="row-info"><span class="picker-title-line"><strong>${esc(title)}</strong>
                     ${slot(status(phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable))}</span>
+                    <small>${esc(detail)}</small></span>
                     ${selected ? icon('check', 20) : ''}
                 </button>${closeTargetButton(host, info, group.id, tab.id)}
             </div>`;
@@ -529,7 +531,7 @@ function createViews(model, terminals) {
         const related = inheritedPaneTasks(tab).map(info => {
             const title = terminalTitle(info);
             const phase = state.phase === 'online' ? visibleStatus(state, info) : state.phase;
-            return `<li class="pane-related-task"><strong>${esc(title)}</strong>
+            return `<li class="pane-related-task picker-title-line"><strong class="cut">${esc(title)}</strong>
                 ${title === info.address ? '' : `<span class="sr-only">${esc(info.address)}</span>`}
                 ${slot(status(phase))}</li>`;
         }).join('');
