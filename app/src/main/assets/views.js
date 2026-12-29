@@ -465,9 +465,10 @@ function createViews(model, terminals) {
             <span class="row-info"><strong class="cut">${esc(title)}</strong>
             ${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>${active ? icon('check') : ''}</button>`;
         const groups = workspaceGroups(model, page.id);
-        return choice('', '', ui.allWorkspaces, '', !groups.some(group => group.key === page.filter)) +
-            groups.map(group => choice(group.host.id, group.id, workspaceTitle(group),
-                hostTitle(group.host), group.key === page.filter)).join('');
+        const all = choice('', '', ui.allWorkspaces, '', !groups.some(group => group.key === page.filter));
+        const items = groups.map(group => choice(group.host.id, group.id, workspaceTitle(group),
+            hostTitle(group.host), group.key === page.filter));
+        return `<div class="workspace-picker-list">${all}${items.join('')}</div>`;
     }
 
     function workspaceForm(group) {
@@ -726,7 +727,7 @@ function createViews(model, terminals) {
             (emptyList ? '' : button('create', ui.newTerminal, id, 'text-button', 'add'));
         const title = `<div class="connected-host host-online-bar">
             ${addressLine ? `<p class="host-endpoint cut">${esc(addressLine)}</p>` : ''}
-            <div class="connected-host-actions"><small class="cut">${esc(extra)}</small>${tools}</div></div>`;
+            <div class="connected-host-actions"><small>${esc(extra)}</small>${tools}</div></div>`;
         if (state.loading) return title + `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         const rows = workspaceList(page);
         return title + rows +
