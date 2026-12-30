@@ -209,25 +209,20 @@ function attentionTabs(model) {
         const state = model.connection(host.id);
         if (state.phase !== 'online') continue;
         for (const info of state.terminals) {
-            const level = attentionLevel(state, info);
-            if (!level) continue;
-            const bucket = noticeBucket(state, info);
+            const browse = info.status === 'working' || info.status === 'idle';
+            if (!browse && !attentionLevel(state, info)) continue;
+            const bucket = browse ? 'browse' : noticeBucket(state, info);
             if (bucket === 'read') continue;
             const place = state.workspace?.location.get(info.address);
+            // A split tab can appear in multiple sections but contributes at most one badge.
             const key = JSON.stringify([host.id, place?.group.id, place?.tab.id || info.address]);
-            if (!items.has(key)) items.set(key, {host, place, level, unread: false, alerting: false, sessions: []});
+            if (!items.has(key)) items.set(key, {host, place, alerting: false, sessions: []});
             const item = items.get(key);
-            item.level = Math.max(item.level, level);
-            if (bucket === 'unread') {
-                item.unread = true;
-                if (model.noticeAlerts?.[info.status] !== false) item.alerting = true;
-            }
-            item.sessions.push({info, level, bucket});
+            if (bucket === 'unread' && model.noticeAlerts[info.status]) item.alerting = true;
+            item.sessions.push({info, bucket});
         }
     }
-    const ordered = Array.from(items.values());
-    for (const item of ordered) item.sessions.sort((a, b) => b.level - a.level);
-    return ordered.sort((a, b) => (b.unread - a.unread) || (b.level - a.level));
+    return Array.from(items.values());
 }
 
 function workspaceGroups(model, hostId) {

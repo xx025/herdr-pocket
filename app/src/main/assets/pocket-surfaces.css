@@ -72,7 +72,6 @@
 .home-actions {
     --home-selection-inset: 8px;
     isolation: isolate;
-    grid-template-columns: minmax(0, 32fr) minmax(0, 36fr) minmax(0, 32fr);
     padding: 0 var(--pocket-gutter) 2px;
     border: 0;
     background: var(--pocket-canvas);

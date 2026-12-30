@@ -121,7 +121,6 @@ function createViews(model, terminals) {
         const home = iconButton('startPage', 'home', ui.home);
         const menu = iconButton('menu', 'more_vert', ui.more);
         switch (page.kind) {
-            case 'home':
             case 'workspacePage':
             case 'attention': {
                 const total = tabs.size + 1;
@@ -139,10 +138,13 @@ function createViews(model, terminals) {
                         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
                     ${iconButton('clearQuery', 'close', ui.clear)}</form>`;
             case 'terminal': return back + workspaceHeader(tabs.get(page.tab));
+            case 'myHosts':
+                return back + `<h2 class="cut">${esc(ui.myHosts)}</h2>` +
+                    iconButton('search', 'search', ui.searchLabel) + home;
             case 'host': {
                 const host = model.host(page.id);
                 return back + `<h2 class="cut">${esc(hostTitle(host))}</h2>` +
-                    iconButton('search', 'search', ui.searchLabel) +
+                    iconButton('search', 'search', ui.searchLabel) + home +
                     iconButton('menu', 'more_vert', ui.hostOptions);
             }
             case 'tabs':
@@ -615,29 +617,45 @@ function createViews(model, terminals) {
         return {label: sameName ? profileAddress(host) : label, sameName};
     }
 
+    function agentAge(stamp) {
+        const minutes = Math.floor((Date.now() - stamp) / 60000);
+        if (minutes < 0) return '';
+        if (minutes < 60) return formatText(ui.agentMinutes, {count: minutes || '<1'});
+        if (minutes < 1440) return formatText(ui.agentHours, {count: Math.floor(minutes / 60)});
+        return formatText(ui.agentDays, {count: Math.floor(minutes / 1440)});
+    }
+
     function attentionPage(items, page, headingOnly = false) {
         const later = page.noticeTab === 'later';
-        const bucketSessions = bucket => {
-            const grouped = [];
-            for (const item of items) {
-                const matching = item.sessions.filter(s => s.bucket === bucket);
-                if (matching.length) {
-                    const level = Math.max(...matching.map(s => s.level));
-                    grouped.push({...item, level, sessions: matching});
+        const groups = new Map((later ? ['later'] : ['blocked', 'done', 'working', 'idle'])
+            .map(key => [key, {cards: [], count: 0}]));
+        let unreadTotal = 0;
+        let laterTotal = 0;
+        for (const item of items) {
+            const cards = new Map();
+            for (const session of item.sessions) {
+                if (session.bucket === 'later') laterTotal++;
+                if (session.bucket === 'unread') unreadTotal++;
+                if (later !== (session.bucket === 'later')) continue;
+                const state = session.info.status;
+                const key = later ? 'later' : state === 'error' ? 'blocked' : state;
+                const group = groups.get(key);
+                if (!cards.has(key)) {
+                    const card = {...item, groupKey: key, sessions: []};
+                    cards.set(key, card);
+                    group.cards.push(card);
                 }
+                cards.get(key).sessions.push(session);
+                group.count++;
             }
-            return grouped.sort((a, b) => b.level - a.level);
-        };
-        const unreadGroups = bucketSessions('unread');
-        const laterGroups = bucketSessions('later');
-        const countIn = list => list.reduce((sum, g) => sum + g.sessions.length, 0);
-        const unreadTotal = countIn(unreadGroups);
-        const laterTotal = countIn(laterGroups);
+        }
         const destination = later ? 'unread' : 'later';
         const label = later ? formatText(ui.unreadCountLabel, {count: unreadTotal})
             : formatText(ui.laterCountLabel, {count: laterTotal});
         const bookmark = '<span class="notice-bookmark" aria-hidden="true"></span>';
-        const laterLabel = laterTotal ? `<span class="notice-later-label">${esc(ui.laterTab)}</span> ${laterTotal}` : esc(ui.laterTab);
+        const laterLabel = laterTotal && unreadTotal
+            ? `<span class="notice-later-label">${esc(ui.laterTab)}</span> ${laterTotal}`
+            : esc(ui.laterTab) + (laterTotal ? ' ' + laterTotal : '');
         const shortcut = `<button ${action('noticeTab', destination)} class="notice-filter-trigger"
             aria-label="${esc(label)}" title="${esc(label)}">
             ${later ? icon('arrow_back', 18) : bookmark}
@@ -654,17 +672,24 @@ function createViews(model, terminals) {
             const workspaceName = place && workspaceTitle(place.group);
             const context = [multiHost || sameName ? source : '', workspaceName].filter(Boolean).join(' · ');
             const rows = sessions.map(({info, bucket}) => {
+                const browse = bucket === 'browse';
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
                 const statusText = statusLabel(info.status, info);
                 const message = info.message?.trim();
                 const summary = message && ![name, info.program, statusText, title].includes(message) ? message : '';
                 const muted = model.noticeAlerts?.[info.status] === false;
-                const stateText = muted || blockedKind(info) ? `<span class="notice-state">${esc(statusText)}</span>` : '';
+                const showState = muted || blockedKind(info) || (info.status === 'working' && statusText !== ui.working);
+                const stateText = showState ? `<span class="notice-state">${esc(statusText)}</span>` : '';
                 const detail = stateText || summary
-                    ? `<small class="notice-detail cut">${stateText}${stateText && summary ? ' · ' : ''}${esc(summary)}</small>` : '';
-                const origin = sameName ? source : [workspaceName, multiHost && source].filter(Boolean).join(' · ');
-                const sourceTag = single && origin && origin !== name
-                    ? `<span class="notice-source${sameName ? ' has-account' : ' cut'}">${esc(origin)}</span>` : '';
+                    ? `<small class="notice-detail">${stateText}${stateText && summary ? ' · ' : ''}${esc(summary)}</small>` : '';
+                const origin = [single && multiHost && source, single && workspaceName,
+                    !place && info.program, info.address].filter(value => value && value !== name);
+                const sourceTag = origin.length
+                    ? `<span class="notice-source${single && sameName ? ' has-account' : ' cut'}">${esc(origin.join(' · '))}</span>` : '';
+                const stamp = info.statusMs;
+                const age = Number.isSafeInteger(stamp) && stamp >= 1e12 &&
+                    stamp >= (info.createdMs || 0) && stamp <= Date.now()
+                    ? `<span class="agent-age" data-stamp="${stamp}">${esc(agentAge(stamp))}</span>` : '';
                 const accessible = [...new Set([name, statusText, message, info.program, place && title,
                     workspaceName, hostTitle(host), source, info.address].filter(Boolean))].join(' · ');
                 const actionName = [name, multiHost ? source : '', info.address].filter(Boolean).join(' · ');
@@ -673,55 +698,52 @@ function createViews(model, terminals) {
                     actions.push(`<button ${action('markNoticeLater', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-later" aria-label="${esc(formatText(ui.laterNamed, {name: actionName}))}"
                         title="${esc(ui.laterTab)}"><span class="notice-bookmark" aria-hidden="true"></span></button>`);
-                } else {
+                } else if (bucket === 'later') {
                     actions.push(`<button ${action('markNoticeUnread', host.id)} data-address="${esc(info.address)}"
                         class="icon-button notice-restore" aria-label="${esc(formatText(ui.restoreUnreadNamed, {name: actionName}))}"
                         title="${esc(ui.moveToUnread)}"><span class="notice-undo" aria-hidden="true"></span></button>`);
                 }
-                actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
+                if (!browse) actions.push(`<button ${action('markNoticeRead', host.id)} data-address="${esc(info.address)}"
                     class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
                     title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
-                const symbol = {blocked: '!', error: '×', done: '✓'}[info.status];
+                const symbol = {blocked: '!', error: '×'}[info.status] || '';
                 const marker = muted ? '' :
                     `<span class="status ${info.status}" aria-hidden="true" title="${esc(statusText)}">${symbol}</span>`;
                 return `<div class="row session-row"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
                     data-notice="${esc(noticeToken(info))}" data-created="${paneCreatedMs(info)}" aria-label="${esc(accessible)}">
-                    ${marker}<span class="row-info"><strong class="cut">${esc(name)}</strong>
+                    ${marker}<span class="row-info"><span class="agent-title"><strong class="cut">${esc(name)}</strong>${age}</span>
                     ${detail}${sourceTag}</span>
                     </button>${actions.join('')}</div>`;
             }).join('');
             const heading = single ? '' : `<h3 class="attention-heading"><span class="workspace-dot" aria-hidden="true"></span>
                 <span class="cut">${esc(title)}</span>${context ? `<small class="${sameName ? 'has-account' : 'cut'}">${esc(context)}</small>` : ''}</h3>`;
-            return `<section class="attention-tab${single ? ' is-single' : ''}" data-color="${place?.group.color || 'slate'}">${heading}${rows}</section>`;
+            return `<section class="attention-tab${single ? ' is-single' : ''}" data-group="${item.groupKey}" data-color="${place?.group.color || 'slate'}">${heading}${rows}</section>`;
         };
 
-        const currentList = later ? laterGroups : unreadGroups;
+        const labels = {blocked: ui.needsYou, done: ui.completed, working: ui.working, idle: ui.idle, later: ui.laterTab};
         const sections = [];
-        if (later || !currentList.length) sections.push(section(later ? ui.laterTab : ui.unreadTab, shortcut));
-        if (!currentList.length) {
-            sections.push(empty('check', later ? ui.noLaterNotices : ui.nothingPending, later ? '' : ui.attentionHint));
-        }
-        let lastLevel;
-        for (const item of currentList) {
-            if (!later && lastLevel !== item.level) {
-                sections.push(section(item.level === 2 ? ui.needsYou : ui.completed, lastLevel ? '' : shortcut + markAll));
-            }
-            lastLevel = item.level;
+        for (const [key, group] of groups) {
+            if (!group.count) continue;
+            const controls = sections.length ? '' : shortcut + markAll;
+            sections.push(`<div class="section-title" data-group="${key}"><h2>${esc(labels[key])}&nbsp;<span class="agent-count">${group.count}</span></h2>${controls}</div>`);
             if (headingOnly) return sections[0];
-            sections.push(renderGroup(item));
+            for (const card of group.cards) sections.push(renderGroup(card));
+        }
+        if (!sections.length) {
+            sections.push(section(later ? ui.laterTab : ui.attention, shortcut));
+            sections.push(empty('check', later ? ui.noLaterNotices : ui.nothingPending, later ? '' : ui.attentionHint));
         }
         return `<div class="attention-page"><div class="notice-results">${sections.join('')}</div></div>`;
     }
 
     function homeNavButton(page, name, label, unreadCount) {
         const alerts = name === 'attention';
-        const bell = alerts ? '<span class="attention-bell" aria-hidden="true"></span>' : '';
         const count = alerts && unreadCount;
         const badge = count ? `<span class="attention-count" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : '';
         const accessible = count ? formatText(ui.attentionCount, {count}) : label;
         return `<button ${action(name)} ${page.kind === name ? 'aria-current="page"' : ''} aria-label="${esc(accessible)}">
-            ${bell}<span class="cut">${esc(label)}</span>${badge}
+            <span class="cut">${esc(label)}</span>${badge}
             ${page.kind === name ? '<span class="home-line" aria-hidden="true"></span>' : ''}</button>`;
     }
 
@@ -731,14 +753,11 @@ function createViews(model, terminals) {
         const nav = (name, label) => homeNavButton(page, name, label, unreadCount);
         const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
         let body;
-        if (page.kind === 'home') {
-            const summary = formatText(ui.connectedHosts, {online: online.length, total: model.hosts.length});
-            const add = button('addHost', ui.addHost, '', 'text-button', 'add');
-            body = model.hosts.length ? `<section class="home-hosts">${section(summary, add)}
-                ${model.hosts.map(hostRow).join('')}</section>` :
-                empty('computer', ui.firstHost, ui.firstHostHint, button('addHost', ui.addHost, '', 'primary', 'add'));
+        if (!model.hosts.length) {
+            body = firstHost();
         } else if (!online.length) {
-            body = empty('wifi_off', ui.noConnectedHosts, ui.chooseHostHint);
+            body = empty('wifi_off', ui.noConnectedHosts, ui.chooseHostHint,
+                button('myHosts', ui.myHosts, '', 'primary', 'computer'));
         } else if (online.every(host => model.connection(host.id).loading)) {
             body = `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         } else if (page.kind === 'attention') {
@@ -752,8 +771,20 @@ function createViews(model, terminals) {
             body = empty('terminal', ui.noSessions, writable.length ? ui.emptyWorkspaceHint : '', add);
         }
         return `<div class="home-page"><nav class="home-actions" aria-label="${esc(ui.home)}">
-            ${nav('attention', ui.attention)}${nav('workspacePage', ui.workspaces)}${nav('home', ui.myHosts)}
+            ${nav('attention', ui.attention)}${nav('workspacePage', ui.workspaces)}
             </nav><div class="home-window"><div class="home-body">${body}</div></div></div>`;
+    }
+
+    function firstHost() {
+        return empty('computer', ui.firstHost, ui.firstHostHint, button('addHost', ui.addHost, '', 'primary', 'add'));
+    }
+
+    function hostsPage() {
+        if (!model.hosts.length) return firstHost();
+        const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
+        const summary = formatText(ui.connectedHosts, {online: online.length, total: model.hosts.length});
+        const add = button('addHost', ui.addHost, '', 'text-button', 'add');
+        return `<section class="home-hosts">${section(summary, add)}${model.hosts.map(hostRow).join('')}</section>`;
     }
 
     function connectionActions(state, id, compact = false) {
@@ -987,6 +1018,7 @@ function createViews(model, terminals) {
             <h3>${esc(ui.addHost)}</h3><p>${addHost}</p>
             <h3>${esc(ui.twoStep)}</h3><p>${esc(ui.helpAuthentication)}</p>
             <p>${esc(ui.helpDuo)}</p>
+            <h3>${esc(ui.attention)}</h3><p>${esc(ui.helpAgents)}</p>
             <h3>${esc(ui.helpTabsTitle)}</h3><p>${esc(ui.helpTabs)}</p><p>${esc(ui.helpManageTerminal)}</p>
             <h3>${esc(ui.helpStorageTitle)}</h3><p>${esc(ui.helpStorage)}</p>
             </div>`;
@@ -994,9 +1026,9 @@ function createViews(model, terminals) {
 
     function pageBody(page) {
         switch (page.kind) {
-            case 'home':
             case 'workspacePage':
             case 'attention': return homePage(page);
+            case 'myHosts': return hostsPage();
             case 'host': return hostPage(page);
             case 'search': return searchResults(page.query);
             case 'edit': return editPage(page);
@@ -1015,12 +1047,13 @@ function createViews(model, terminals) {
             const openTabs = tabs.size ? setting('tabs', 'tab', ui.tabs) : '';
             return openTabs + hostMenu(model.host(page.id), true) + divider + tools;
         }
+        const hosts = setting('myHosts', 'computer', ui.myHosts);
         if (page.kind === 'tabs') {
             const bulk = tabs.size > 1 ? setting('closeAll', 'close', ui.closeAllTabs) + divider : '';
-            return bulk + setting('myHosts', 'computer', ui.myHosts) + divider + tools;
+            return bulk + hosts + divider + tools;
         }
         const online = model.hosts.some(host => model.connection(host.id).phase === 'online');
-        return (online ? setting('refreshAll', 'refresh', ui.refreshSessions) + divider : '') + tools;
+        return hosts + (online ? setting('refreshAll', 'refresh', ui.refreshSessions) : '') + divider + tools;
     }
 
     function hostMenu(host, detail = false) {
@@ -1038,7 +1071,7 @@ function createViews(model, terminals) {
         return items + (items ? divider : '') + setting('remove', 'delete', ui.deleteHost, '', id);
     }
 
-    return {header, pageBody, attentionPage, homeNavButton, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
+    return {header, pageBody, agentAge, attentionPage, homeNavButton, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
         hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
         workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog, connectionActions, icon};
 }

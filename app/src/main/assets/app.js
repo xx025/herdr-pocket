@@ -42,8 +42,8 @@
             return connections.get(id);
         }
     };
-    const roots = {attention: {kind: 'attention'}, workspacePage: {kind: 'workspacePage'}, home: {kind: 'home'}};
-    let page = roots.home;
+    const roots = {attention: {kind: 'attention'}, workspacePage: {kind: 'workspacePage'}};
+    let page = roots.workspacePage;
     let selectedRoot = null;
     let foreground = true;
     let order = 0;
@@ -236,6 +236,15 @@
         refreshView({filterDirection: id === 'later' ? 1 : -1});
         content.querySelector('.notice-filter-trigger')?.focus({preventScroll: true});
     }
+
+    // Update elapsed labels in place so a minute tick cannot replace a pressed row.
+    setInterval(() => {
+        if (!foreground || document.hidden || page.kind !== 'attention') return;
+        for (const node of content.querySelectorAll('.agent-age')) {
+            const age = views.agentAge(Number(node.dataset.stamp));
+            if (node.textContent !== age) node.textContent = age;
+        }
+    }, 60000);
 
     function markNotices(bucket, label, button) {
         if (page.kind !== 'attention' || !content.contains(button)) return;
@@ -559,7 +568,7 @@
         refreshPending = false;
         if (!committingSlide) sliding?.clear();
         hideFontHint();
-        if (!valid(page)) page = roots.home;
+        if (!valid(page)) page = startPage();
         if (noticeUndo && !validNoticeUndo()) clearNoticeUndo();
         const hasTerminal = page.kind === 'terminal';
         const grid = page.kind === 'tabs';
@@ -764,29 +773,30 @@
         const previous = page;
         page = target;
         if (page.kind === 'terminal') model.selectedTab = page.tab;
-        else if (page.kind === 'home') model.selectedTab = '';
         renderRoute(previous, false, target.direction || 1);
     }
 
     function startPage() {
         if (selectedRoot) return selectedRoot;
-        if (attentionTabs(model).some(item => item.alerting)) return roots.attention;
-        return model.hosts.some(host => model.connection(host.id).phase === 'online') ? roots.workspacePage : roots.home;
+        // The offline landing page is provisional until the first session list.
+        if (model.hosts.some(host => {
+            const state = model.connection(host.id);
+            return state.phase === 'online' && !state.loading;
+        })) {
+            selectedRoot = attentionTabs(model).some(item => item.alerting) ? roots.attention : roots.workspacePage;
+        }
+        return selectedRoot || roots.workspacePage;
     }
 
-    function fromTabMenu() {
-        return roots[page.kind] && history[history.length - 1]?.kind === 'tabs';
-    }
-
-    function home(kind = startPage().kind) {
+    function home(kind) {
         if (roots[page.kind]) page.scroll = content.scrollTop;
-        selectedRoot = roots[kind];
-        if (page === roots[kind]) return;
+        if (kind) selectedRoot = roots[kind];
+        const target = startPage();
+        if (page === target) return;
         const previous = page;
         dismiss(false);
-        // Keep the tab switcher as the return target across home taps and swipes.
-        if (!fromTabMenu()) history.length = 0;
-        page = roots[kind];
+        history.length = 0;
+        page = target;
         model.selectedTab = '';
         renderRoute(previous, true, -1);
     }
@@ -804,24 +814,17 @@
             return true;
         }
         if (page.kind === 'terminal' && terminal.hideExtra()) return true;
-        if (!history.length && page.kind === 'home') return false;
+        if (!history.length && roots[page.kind]) return false;
         const previous = page;
-        if (roots[page.kind]) {
-            page.scroll = content.scrollTop;
-            selectedRoot = roots.home;
-        }
         do {
-            page = history.pop() || roots.home;
+            page = history.pop() || startPage();
         } while (!valid(page));
-        if (page === roots.home) {
-            page = startPage();
-            if (page !== roots.home) selectedRoot = page;
-        }
-        const returningToTabs = page.kind === 'tabs' && roots[previous.kind];
-        if (returningToTabs) selectedRoot = page.returnRoot;
+        if (roots[page.kind] && !selectedRoot) page = startPage();
         model.selectedTab = page.tab || '';
         renderRoute(previous, true, -1);
-        if (returningToTabs) bar.querySelector('[data-act="menu"]')?.focus({preventScroll: true});
+        if (page.kind === 'tabs' && previous.kind === 'myHosts') {
+            bar.querySelector('[data-act="menu"]')?.focus({preventScroll: true});
+        }
         return true;
     }
     window.pocketBack = back;
@@ -886,7 +889,7 @@
         // The first heading owns the persistent Later/Unread shortcut, even when
         // its title, count or actions change. Only move subsequent dividers.
         for (const heading of list.querySelectorAll('.section-title:not(:first-child)')) {
-            const old = headings.get(heading.textContent);
+            const old = headings.get(heading.dataset.group);
             offsets.set(heading, old === undefined ? null : old - heading.getBoundingClientRect().top);
         }
         let lastTop = -Infinity;
@@ -944,8 +947,14 @@
         const card = old?.row.closest('.attention-tab.is-single');
         if (!card || !(card.previousElementSibling?.matches('.attention-tab') ||
                 card.nextElementSibling?.matches('.attention-tab'))) return false;
+        const heading = list.querySelector(`.section-title[data-group="${card.dataset.group}"]`);
         card.remove();
-        list.querySelector('.section-title').outerHTML = views.attentionPage(items, page, true);
+        const first = list.querySelector('.section-title');
+        if (heading && heading !== first) {
+            const count = heading.querySelector('.agent-count');
+            count.textContent = Number(count.textContent) - 1;
+        }
+        first.outerHTML = views.attentionPage(items, page, true);
         return true;
     }
 
@@ -957,7 +966,7 @@
         const oldBottom = before && headerBottom();
         if (before) {
             for (const title of content.querySelectorAll('.attention-page .section-title:not(:first-child)')) {
-                headings.set(title.textContent, title.getBoundingClientRect().top);
+                headings.set(title.dataset.group, title.getBoundingClientRect().top);
             }
         }
         const focused = !modal && content.querySelector(
@@ -1013,7 +1022,7 @@
         } else if (page.kind === 'terminal') {
             updateHeader();
             updateTerminal();
-        } else if (roots[page.kind] || ['host', 'tabs'].includes(page.kind)) {
+        } else if (roots[page.kind] || ['host', 'myHosts', 'tabs'].includes(page.kind)) {
             page.scroll = content.scrollTop;
             if (page.kind === 'attention') refreshNotices(motion);
             else render(true);
@@ -1977,7 +1986,6 @@
                 return post('init');
             case 'back': return back();
             case 'startPage': return home();
-            case 'home':
             case 'workspacePage':
             case 'attention': return home(act);
             case 'dismiss':
@@ -1995,12 +2003,7 @@
                 return;
             }
             case 'myHosts':
-                page.returnRoot = selectedRoot;
-                selectedRoot = roots.home;
-                return navigate(roots.home);
             case 'tabs':
-                if (fromTabMenu()) return back();
-                return navigate({kind: act});
             case 'keys':
             case 'settings':
             case 'help': return navigate({kind: act});
@@ -2194,7 +2197,7 @@
     const closeActions = '[data-act="closeTab"], [data-act="closeTerminal"], [data-act="removeLocal"]';
     const tabActions = closeActions + ', [data-act="moveTabHandle"], [data-act="workspaceTab"], [data-act="terminal"], ' +
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
-        '.home-page .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, ' +
+        '.home-page .row-main, .home-hosts .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
         '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
     let pressedAction = null;
@@ -2612,7 +2615,7 @@
                 return;
             }
             case 'remove':
-                if (!valid(page)) home();
+                if (!valid(page)) back();
                 else refreshView();
                 toast(ui.hostDeleted);
                 return;
@@ -2743,9 +2746,8 @@
                     }
                 }
                 // Resolve the default once. A live update must never redirect a chosen page.
-                if (!selectedRoot && page === roots.home && !modal && state.phase === 'online') {
-                    selectedRoot = startPage();
-                    page = selectedRoot;
+                if (!selectedRoot && roots[page.kind] && !modal && !sliding) {
+                    page = startPage();
                 }
                 break;
             }
