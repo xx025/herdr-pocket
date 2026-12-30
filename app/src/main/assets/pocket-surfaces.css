@@ -119,6 +119,108 @@
     background: var(--pocket-canvas);
 }
 
+.workspace-reconnect-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 8px var(--pocket-gutter) 4px;
+}
+.workspace-reconnect-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px 14px;
+    border-radius: var(--pocket-radius-card);
+    border: 1px solid var(--pocket-outline);
+    background: var(--pocket-surface);
+    color: var(--pocket-ink);
+}
+.workspace-reconnect-card.is-failed {
+    border-color: color-mix(in srgb, var(--red) 40%, var(--pocket-outline));
+}
+.workspace-reconnect-card.is-waiting,
+.workspace-reconnect-card.is-backoff {
+    border-color: color-mix(in srgb, var(--alert) 35%, var(--pocket-outline));
+}
+.workspace-reconnect-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.workspace-reconnect-head > .ico,
+.workspace-reconnect-head > .spin {
+    flex: none;
+    color: var(--pocket-accent);
+}
+.workspace-reconnect-card.is-failed .workspace-reconnect-head > .ico { color: var(--red); }
+.workspace-reconnect-card.is-waiting .workspace-reconnect-head > .ico,
+.workspace-reconnect-card.is-backoff .workspace-reconnect-head > .ico { color: var(--alert); }
+.workspace-reconnect-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    min-width: 0;
+    flex: 1;
+}
+.workspace-reconnect-title strong {
+    font-size: var(--pocket-font-item);
+    line-height: 1.3;
+    min-width: 0;
+}
+.workspace-reconnect-title small {
+    font-size: var(--pocket-font-detail);
+    color: var(--pocket-secondary);
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.workspace-reconnect-label {
+    margin: 0;
+    font-size: var(--pocket-font-item);
+    font-weight: 500;
+    color: var(--pocket-ink);
+    overflow-wrap: anywhere;
+}
+.workspace-reconnect-card.is-failed .workspace-reconnect-label { color: var(--red); }
+.workspace-reconnect-detail {
+    margin: 0;
+    font-size: var(--pocket-font-detail);
+    color: var(--pocket-secondary);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+.workspace-reconnect-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+}
+.workspace-reconnect-actions > button {
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: var(--pocket-radius-control);
+    font-size: var(--pocket-font-detail);
+}
+.workspace-reconnect-actions > button:not(.primary) {
+    background: var(--pocket-control);
+    color: var(--pocket-ink);
+}
+.workspace-reconnect-hosts {
+    display: flex;
+    justify-content: center;
+    padding: 8px var(--pocket-gutter) 16px;
+}
+.workspace-reconnect-hosts > button {
+    min-height: 44px;
+}
+@media (max-width: 359px) {
+    .workspace-reconnect-card { padding: 10px 12px; }
+    .workspace-reconnect-actions > button { padding: 8px 12px; }
+}
+
 .home-hosts { color: var(--pocket-ink); }
 
 /* Paint a grouped surface without moving the host rows or their touch targets. */

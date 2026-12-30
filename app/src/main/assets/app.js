@@ -36,8 +36,10 @@
         connection(id) {
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
-                    spaces: [], writable: false, pinning: new Set(), lastPane: new Map(),
-                    identities: new Map(), terminalChecks: new Map(), notices: loadMarkers('notices/' + id)});
+                    spaces: [], writable: false, autoState: '', resumeEligible: false,
+                    manualRetry: false, canRetry: false, pinning: new Set(),
+                    lastPane: new Map(), identities: new Map(), terminalChecks: new Map(),
+                    notices: loadMarkers('notices/' + id)});
             }
             return connections.get(id);
         }
@@ -1053,11 +1055,14 @@
         navigate({kind: 'edit', draft: draft || {}}, true);
     }
 
-    function connect(id, immediate = false) {
+    function connect(id, immediate = false, fromAuto = false) {
+        if (!model.host(id)) return;
         const state = model.connection(id);
         if (immediate ? !state.canRetry : state.phase !== 'offline') return;
+        const keepGuidance = immediate || fromAuto || state.autoState === 'failed';
         Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '',
-            canRetry: false, loading: true});
+            canRetry: false, resumeEligible: false, loading: true,
+            manualRetry: keepGuidance, autoState: keepGuidance ? 'connecting' : state.autoState});
         post('connect', {id});
         refreshView();
     }
@@ -2022,13 +2027,18 @@
             case 'save': return saveHost(false);
             case 'host':
             case 'connect': return visitHost(id);
-            case 'retryNow': return connect(id, true);
-            case 'disconnect':
-                model.connection(id).canRetry = false;
+            case 'workspaceConnect': return connect(id, false, true);
+            case 'retryNow': return connect(id, true, true);
+            case 'disconnect': {
+                if (!model.host(id)) return;
+                Object.assign(model.connection(id), {canRetry: false,
+                    autoState: '', resumeEligible: false, manualRetry: false});
                 for (const item of tabs.values()) {
                     if (item.host === id) item.resume = 0;
                 }
-                return post('disconnect', {id});
+                post('disconnect', {id});
+                return refreshView();
+            }
             case 'refresh': return post('refresh', {id});
             case 'refreshAll':
                 for (const [key, state] of connections) {
@@ -2199,11 +2209,14 @@
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
         '.home-page .row-main, .home-hosts .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
-        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting';
+        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting, .workspace-reconnect-card [data-act]';
+    const reconnectRetryActions = '.workspace-reconnect-card [data-act="retryNow"], .workspace-reconnect-card [data-act="workspaceConnect"]';
+    const reconnectCancelAction = '.workspace-reconnect-card [data-act="disconnect"]';
     let pressedAction = null;
     let tabPress;
     let suppressTap = false;
     let lastClose = -Infinity;
+    let lastReconnectTap = {id: '', at: -Infinity};
     function cancelTabPress() {
         if (tabPress) {
             tabPress.slide?.cancel();
@@ -2317,11 +2330,15 @@
         const redirected = action !== pressedAction;
         if (event.detail) pressedAction = null;
         const close = action?.matches(closeActions);
-        if (event.detail && (redirected || suppressTap || (close && event.timeStamp - lastClose < 380))) {
+        const cancelAfterRetry = action?.matches(reconnectCancelAction) &&
+            action.dataset.id === lastReconnectTap.id && event.timeStamp - lastReconnectTap.at < 380;
+        if (event.detail && (redirected || suppressTap || cancelAfterRetry || (close && event.timeStamp - lastClose < 380))) {
             event.preventDefault();
             event.stopPropagation();
         } else if (close) {
             lastClose = event.timeStamp;
+        } else if (event.detail && action?.matches(reconnectRetryActions)) {
+            lastReconnectTap = {id: action.dataset.id, at: event.timeStamp};
         }
     }, true);
 
@@ -2665,15 +2682,23 @@
         const before = page.kind !== 'attention' && (event.type === 'pinResult' || event.type === 'list') ?
             sessionPositions() : null;
         switch (event.type) {
-            case 'phase':
-                state.canRetry = event.auto && (event.retryInMs > 0 || event.reason === 'waitingForNetwork');
-                state.reason = event.retryInMs > 0 ? 'retryScheduled' : event.reason;
+            case 'phase': {
+                const retryInMs = Number(event.retryInMs) > 0 ? Number(event.retryInMs) : 0;
+                state.canRetry = Boolean(event.auto && (retryInMs > 0 || event.reason === 'waitingForNetwork'));
+                state.reason = retryInMs > 0 ? 'retryScheduled' : event.reason;
                 if (event.auto) {
                     state.phase = 'connecting';
+                    state.resumeEligible = false;
+                    state.autoState = retryInMs > 0 ? 'backoff' :
+                        event.reason === 'waitingForNetwork' ? 'waiting' : 'connecting';
                     const current = tabs.get(page.tab);
                     if (current?.host === id) current.touch?.cancelPaneSwipe();
+                } else {
+                    state.resumeEligible = false;
+                    state.autoState = state.manualRetry ? 'connecting' : '';
                 }
                 break;
+            }
             case 'notice':
                 state.notice = event.message;
                 break;
@@ -2682,6 +2707,7 @@
                 state.identities.clear();
                 state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
+                    autoState: '', resumeEligible: false, manualRetry: false,
                     canRetry: false, loading: true, canPin: event.canPin, canClose: event.canClose});
                 post('init');
                 break;
@@ -2831,20 +2857,26 @@
                 }
                 toast(event.message || ui[event.reason] || ui.tryAgain);
                 break;
-            case 'disconnected':
+            case 'disconnected': {
                 if (state.closing) toast(ui.closeUnknown);
+                const willReconnect = Boolean(event.willReconnect);
+                const autoFailed = !willReconnect && Boolean(event.auto || (state.manualRetry && event.reason));
+                const resumeEligible = autoFailed && Boolean(event.resumeEligible);
                 // Keep the previous strip read-only while the native retry is pending.
-                Object.assign(state, {phase: event.willReconnect ? 'connecting' : 'offline',
-                    version: '', reason: event.willReconnect ? 'retryScheduled' : event.reason,
+                Object.assign(state, {phase: willReconnect ? 'connecting' : 'offline',
+                    version: '', reason: willReconnect ? 'retryScheduled' : (event.reason || ''),
                     notice: '', loading: false, writable: false, canRetry: false,
+                    autoState: willReconnect ? 'backoff' : (autoFailed ? 'failed' : ''),
+                    resumeEligible,
+                    manualRetry: false,
                     canPin: false, canClose: false, closing: null, layoutError: false});
-                if (!event.willReconnect) Object.assign(state, {terminals: [], spaces: [], workspace: null});
+                if (!willReconnect) Object.assign(state, {terminals: [], spaces: [], workspace: null});
                 state.pinning.clear();
                 state.terminalChecks.clear();
                 for (const item of tabs.values()) {
                     if (item.host === id) {
                         const open = item.state === 'live' || item.state === 'attaching' || item.resume;
-                        item.resume = event.willReconnect && open ? paneCreatedMs(item.info) : 0;
+                        item.resume = (willReconnect || resumeEligible) && open ? paneCreatedMs(item.info) : 0;
                         item.checking = false;
                         terminal.end(item, event.reason || 'disconnected');
                     }
@@ -2856,6 +2888,7 @@
                 if (modal?.kind === 'compose' && tabs.get(modal.id)?.host === id) dismiss(false);
                 post('init');
                 break;
+            }
         }
         if (modal?.kind === 'panes' || ['layout', 'layoutUnavailable', 'list'].includes(event.type)) refreshTabPicker(id);
         if (sameInbox && (!noticeUndo || validNoticeUndo())) return refreshMenu();

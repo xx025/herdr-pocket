@@ -82,4 +82,77 @@ class ReconnectPolicyTest {
         assertEquals("hostKeyChanged", reason(Exception(UserError("hostKeyChanged"))))
         assertFalse(ReconnectPolicy.isTransient(reason(Exception("unknown failure"))))
     }
+
+    @Test fun exhaustedHostKeepsIntentForOneBoundedResumeAndNetworkSwitch() {
+        val policy = ReconnectPolicy(longArrayOf(1000L, 2000L))
+        policy.recordConnected("h1", nonInteractiveKey = true)
+        assertEquals(1000L, policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true))
+        assertEquals(2000L, policy.nextDelayMs("h1", "coreTimeout", allowReconnect = true))
+        assertEquals(ReconnectPolicy.RetryDecision.Stop,
+            policy.nextDecision("h1", "sshUnreachable", allowReconnect = true))
+        assertTrue(policy.isEligible("h1"))
+        assertTrue(policy.isExhausted("h1"))
+        assertEquals(setOf("h1"), policy.exhaustedIds())
+
+        // Busy/active host must not be duplicated on resume
+        assertTrue(policy.prepareResumeRetry(setOf("h1")).isEmpty())
+        assertTrue(policy.isExhausted("h1"))
+
+        // Resume grants exactly one bounded retry opportunity (no loop)
+        assertEquals(listOf("h1"), policy.prepareResumeRetry(emptySet()))
+        assertFalse(policy.isExhausted("h1"))
+        assertEquals(2000L, policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true))
+        assertEquals(ReconnectPolicy.RetryDecision.Stop,
+            policy.nextDecision("h1", "sshDisconnected", allowReconnect = true))
+        assertTrue(policy.isExhausted("h1"))
+
+        // Network switch clears exhaustion and resets retry budget
+        assertEquals(listOf("h1"), policy.prepareNetworkSwitch(emptySet()))
+        assertFalse(policy.isExhausted("h1"))
+        assertEquals(0, policy.attemptsUsed("h1"))
+
+        // Manual disconnect clears exhausted desired host completely
+        policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true)
+        policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true)
+        policy.nextDecision("h1", "sshDisconnected", allowReconnect = true)
+        policy.recordManualDisconnect("h1")
+        assertFalse(policy.isEligible("h1"))
+        assertFalse(policy.isExhausted("h1"))
+        assertTrue(policy.prepareResumeRetry(emptySet()).isEmpty())
+        assertTrue(policy.prepareNetworkSwitch(emptySet()).isEmpty())
+    }
+
+    @Test fun restoreDesiredAndCodecPreserveOnlySavedIdsWithoutOverwriting() {
+        val policy = ReconnectPolicy(longArrayOf(1000L, 2000L))
+        policy.recordConnected("h1", nonInteractiveKey = true)
+        policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true)
+        assertEquals(listOf("h2", "h3"), policy.restoreDesired(listOf("h1", "h2", "", "h3")))
+        assertEquals(1, policy.attemptsUsed("h1"))
+        assertEquals(0, policy.attemptsUsed("h2"))
+        assertEquals(0, policy.attemptsUsed("h3"))
+
+        // Non-transient error revokes restored host
+        assertEquals(ReconnectPolicy.RetryDecision.Stop,
+            policy.nextDecision("h2", "authFailed", allowReconnect = true))
+        assertFalse(policy.isEligible("h2"))
+
+        // Protected JSON codec round-trips sorted unique IDs and fails closed on bad JSON
+        val encoded = ReconnectIntents.encode(setOf("b", "a", "a"))
+        assertEquals(setOf("a", "b"), ReconnectIntents.decodeOrNull(encoded))
+        assertNull(ReconnectIntents.decodeOrNull("not-json"))
+        assertEquals(emptySet<String>(), ReconnectIntents.decodeOrNull("[\"\", \"  \"]"))
+    }
+
+    @Test fun manualRetryIsProtectedFromNetworkSwitchWhileKeepingAutoEligibility() {
+        val policy = ReconnectPolicy(longArrayOf(1000L, 2000L))
+        policy.recordConnected("h1", nonInteractiveKey = true)
+        policy.markWaitingForNetwork("h1")
+        policy.clearTransientState("h1")
+        assertTrue(policy.isEligible("h1"))
+        assertFalse(policy.isWaitingForNetwork("h1"))
+        assertFalse(policy.isExhausted("h1"))
+        assertTrue(policy.prepareNetworkSwitch(listOf("h1"), excludedHostIds = listOf("h1")).isEmpty())
+        // An ordinary transient failure after manual retry still keeps recovery eligibility
+        assertEquals(1000L, policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true))
+    }
 }

@@ -107,14 +107,18 @@ internal class Vault(context: Context) : SshAuth.Pins {
         validate(host.key.isEmpty() || data.getJSONArray("keys").position(host.key) != null, "selectKey")
         val hosts = data.getJSONArray("hosts")
         hosts.put(hosts.position(host.id) ?: hosts.length(), host.profile())
-        save(data)
+        val edit = records.edit()
+        removeReconnectIds(setOf(host.id), edit)
+        save(data, edit)
     }
 
     @Synchronized fun deleteHost(id: String) {
         val data = index()
         val hosts = data.getJSONArray("hosts")
         hosts.remove(hosts.position(id) ?: return)
-        save(data)
+        val edit = records.edit()
+        removeReconnectIds(setOf(id), edit)
+        save(data, edit)
     }
 
     @Synchronized fun addKey(label: String, bytes: ByteArray): String {
@@ -171,6 +175,107 @@ internal class Vault(context: Context) : SshAuth.Pins {
     }
 
     @Synchronized fun forgetPin(host: Host) {
-        if (!records.edit().remove(pinRecord(host.endpoint)).commit()) throw UserError("fingerprintRemoveFailed")
+        val matching = try {
+            val hosts = index().getJSONArray("hosts")
+            (0 until hosts.length()).mapNotNull { i ->
+                val candidate = try { Host(hosts.getJSONObject(i)) } catch (_: Exception) { null }
+                candidate?.takeIf { it.endpoint == host.endpoint }?.id
+            }.toSet()
+        } catch (_: Exception) {
+            setOf(host.id)
+        }
+        val edit = records.edit().remove(pinRecord(host.endpoint))
+        removeReconnectIds(matching, edit)
+        if (!edit.commit()) throw UserError("fingerprintRemoveFailed")
     }
+
+    private fun readReconnectIdsOrNull(): Set<String>? {
+        if (!records.contains(RECONNECT_RECORD)) return emptySet()
+        val bytes = try {
+            read(RECONNECT_RECORD)
+        } catch (_: Exception) {
+            return null
+        } ?: return emptySet()
+        return ReconnectIntents.decodeOrNull(bytes.toString(Charsets.UTF_8))
+    }
+
+    private fun writeReconnectIds(ids: Set<String>, edit: SharedPreferences.Editor) {
+        if (ids.isEmpty()) {
+            edit.remove(RECONNECT_RECORD)
+        } else {
+            edit.putString(RECONNECT_RECORD, encrypt(RECONNECT_RECORD, ReconnectIntents.encode(ids).toByteArray(Charsets.UTF_8)))
+        }
+    }
+
+    private fun removeReconnectIds(ids: Set<String>, edit: SharedPreferences.Editor) {
+        if (ids.isEmpty()) return
+        val current = readReconnectIdsOrNull()
+        if (current == null) {
+            // Fail closed: never skip revocation when the stored intent record cannot be read.
+            edit.remove(RECONNECT_RECORD)
+            return
+        }
+        val updated = current - ids
+        if (updated != current) writeReconnectIds(updated, edit)
+    }
+
+    @Synchronized fun removeReconnectHosts(ids: Collection<String>) {
+        val targets = ids.filter { it.isNotEmpty() }.toSet()
+        if (targets.isEmpty()) return
+        val edit = records.edit()
+        removeReconnectIds(targets, edit)
+        if (!edit.commit()) throw UserError("storageWriteFailed")
+    }
+
+    /** Returns only host IDs previously saved with reconnect intent that still exist as key-mode hosts. */
+    @Synchronized fun reconnectHosts(): Set<String> {
+        val saved = readReconnectIdsOrNull() ?: return emptySet()
+        if (saved.isEmpty()) return emptySet()
+        val hosts = index().getJSONArray("hosts")
+        val eligible = mutableSetOf<String>()
+        for (i in 0 until hosts.length()) {
+            val host = try { Host(hosts.getJSONObject(i)) } catch (_: Exception) { continue }
+            if (host.id in saved && host.mode == "key") eligible.add(host.id)
+        }
+        return eligible
+    }
+
+    @Synchronized fun addReconnectHost(id: String) {
+        if (id.isEmpty()) return
+        val current = readReconnectIdsOrNull()
+        val base = current ?: emptySet()
+        val hosts = index().getJSONArray("hosts")
+        val exists = (0 until hosts.length()).any { i ->
+            val host = try { Host(hosts.getJSONObject(i)) } catch (_: Exception) { return@any false }
+            host.id == id && host.mode == "key"
+        }
+        val updated = if (exists) base + id else base - id
+        if (current != null && updated == current) return
+        val edit = records.edit()
+        writeReconnectIds(updated, edit)
+        if (!edit.commit()) throw UserError("storageWriteFailed")
+    }
+
+    private companion object {
+        const val RECONNECT_RECORD = "reconnect"
+    }
+}
+
+/** Pure JSON codec for the protected reconnect-intent host ID set. */
+internal object ReconnectIntents {
+    fun decodeOrNull(raw: String): Set<String>? = try {
+        val array = JSONArray(raw)
+        buildSet {
+            for (i in 0 until array.length()) {
+                val id = array.optString(i, "").trim()
+                if (id.isNotEmpty()) add(id)
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    fun encode(ids: Set<String>): String = JSONArray().apply {
+        ids.sorted().forEach { put(it) }
+    }.toString()
 }

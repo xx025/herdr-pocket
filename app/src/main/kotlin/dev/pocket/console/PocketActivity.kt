@@ -39,6 +39,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 class PocketActivity : Activity() {
@@ -53,8 +54,9 @@ class PocketActivity : Activity() {
             createConfigurationContext(configuration).getString(resource)
         }
     }
-    private class Active(val owner: String, val connection: Connection) {
+    private class Active(val owner: String, val connection: Connection, val auto: Boolean) {
         var online = false
+        var connected = false
         var networkId: Long? = null
     }
     private val sessions = ConcurrentHashMap<String, Active>()
@@ -68,6 +70,9 @@ class PocketActivity : Activity() {
     private val pending = mutableMapOf<String, Login>()
     private val closing = mutableSetOf<String>()
     private val invalidating = ConcurrentHashMap<String, Any>()
+    private val intentRevisions = ConcurrentHashMap<String, AtomicLong>()
+    private val touchedHosts = mutableSetOf<String>()
+    private var startupRestoreDone = false
     private var stabilizing = false
     private var connectivity: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -85,8 +90,9 @@ class PocketActivity : Activity() {
     @Volatile private var stopped = false
     private var dark = false
     private var keyboardVisible = false
-    // Only the control executor may read or update this flag.
+    // Only the control executor may read or update these flags.
     private var profilesLoaded = false
+    private var startupRestoreLoaded = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -95,7 +101,9 @@ class PocketActivity : Activity() {
         dialogs = LoginDialogs(this, language) { dark }
         background = BackgroundSsh(this, language, ::deliver, ::wakeRetries) {
             // Publish the final count once so a foreground disconnect-all cannot restart the service.
-            (sessions.keys + pending.keys).forEach { disconnect(it, update = false) }
+            val targets = (sessions.keys + pending.keys + reconnectPolicy.exhaustedIds()).distinct()
+            targets.forEach { disconnect(it, update = false, forceEvent = true, persist = false) }
+            persistClearBatch(targets)
             updateConnections()
         }
         frame = InsetsFrame(this, ::keyboardChanged)
@@ -164,7 +172,9 @@ class PocketActivity : Activity() {
         val stale = sessions.filterValues {
             !it.connection.isClosed && (current == null || it.networkId != current)
         }
-        val targets = reconnectPolicy.prepareNetworkSwitch(stale.keys + pending.keys)
+        val manualAuth = sessions.filterValues { !it.auto && !it.connected }.keys +
+            pending.filterValues { !it.auto }.keys
+        val targets = reconnectPolicy.prepareNetworkSwitch(stale.keys + pending.keys - manualAuth, manualAuth)
         for (id in targets) {
             if (invalidating.containsKey(id)) continue
             val old = sessions.remove(id)
@@ -278,6 +288,7 @@ class PocketActivity : Activity() {
         sessions.values.forEach { active -> network.execute(active.connection::checkLogin) }
         send(json("type" to "resume", "night" to isNight()))
         wakeRetries()
+        restoreExhaustedOnResume()
     }
 
     override fun onPause() {
@@ -316,7 +327,7 @@ class PocketActivity : Activity() {
         background.close()
         dialogs.close()
         pasteDialog?.dismiss()
-        control.shutdownNow()
+        control.shutdown()
         sessions.values.forEach { network.execute(it.connection::close) }
         sessions.clear()
         network.shutdown()
@@ -379,7 +390,11 @@ class PocketActivity : Activity() {
                             active.online = true
                             updateConnections()
                             if (event.text("type") == "authenticating") continue
-                            reconnectPolicy.recordConnected(item.id, event.optBoolean("nonInteractiveKey"))
+                            active.connected = true
+                            val nonInteractive = event.optBoolean("nonInteractiveKey")
+                            touchedHosts.add(item.id)
+                            reconnectPolicy.recordConnected(item.id, nonInteractive)
+                            persistIntent(item.id, nonInteractive)
                         }
                         "disconnected" -> {
                             sessions.remove(item.id, active)
@@ -387,6 +402,12 @@ class PocketActivity : Activity() {
                             val decision = reconnectPolicy.nextDecision(
                                 item.id, event.text("reason"), mayRetry, networkPolicy.hasNetwork
                             )
+                            if (decision is ReconnectPolicy.RetryDecision.Stop && !reconnectPolicy.isExhausted(item.id)) {
+                                touchedHosts.add(item.id)
+                                persistIntent(item.id, false)
+                            }
+                            if (active.auto) event.put("auto", true)
+                            if (reconnectPolicy.isExhausted(item.id)) event.put("resumeEligible", true)
                             event.put("willReconnect", decision !is ReconnectPolicy.RetryDecision.Stop)
                             deliver(hostEvent(item.id, event))
                             when (decision) {
@@ -491,7 +512,14 @@ class PocketActivity : Activity() {
         when (operation) {
             "init" -> {
                 snapshot("init")
-                main.post { background.refresh() }
+                val saved = if (!startupRestoreLoaded) {
+                    startupRestoreLoaded = true
+                    try { vault.reconnectHosts() } catch (_: Exception) { emptySet() }
+                } else null
+                main.post {
+                    background.refresh()
+                    if (saved != null) restoreStartupHosts(saved)
+                }
             }
             "language" -> {
                 language.select(id)
@@ -533,7 +561,7 @@ class PocketActivity : Activity() {
                 connection.command(data)
             }
             "connect" -> main.post { connect(id) }
-            "disconnect" -> invalidateLogin(id)
+            "disconnect" -> invalidateLogin(id, clearVault = true)
             "generate" -> saveKey(label, Identities.generate())
             "chooseKey" -> main.post { if (!stopped) chooseKey(label) }
             "pasteKey" -> main.post { if (!stopped) pasteKey(label) }
@@ -619,12 +647,56 @@ class PocketActivity : Activity() {
         }
     }
 
+    private fun bumpIntentRevision(id: String): Long =
+        intentRevisions.computeIfAbsent(id) { AtomicLong() }.incrementAndGet()
+
+    private fun clearReconnectStorage(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        try {
+            vault.removeReconnectHosts(ids)
+        } catch (e: UserError) {
+            problem(e.key)
+        } catch (_: Exception) {
+            problem("storageWriteFailed")
+        }
+    }
+
+    private fun persistIntent(id: String, enabled: Boolean) {
+        if (!enabled) {
+            persistClearBatch(listOf(id))
+            return
+        }
+        val revision = bumpIntentRevision(id)
+        onControl {
+            if (intentRevisions[id]?.get() != revision) return@onControl
+            vault.addReconnectHost(id)
+        }
+    }
+
+    private fun persistClearBatch(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val revisions = ids.distinct().associateWith { bumpIntentRevision(it) }
+        try {
+            control.execute {
+                val active = revisions.filter { (id, rev) -> intentRevisions[id]?.get() == rev }.keys
+                clearReconnectStorage(active)
+            }
+        } catch (_: RejectedExecutionException) {
+            // The activity has already closed.
+        }
+    }
+
     // Invalidate on the control executor before main can launch an already prepared login.
-    private fun invalidateLogin(id: String) {
+    private fun invalidateLogin(id: String, clearVault: Boolean = false) {
         val token = Any()
         invalidating[id] = token
+        val revision = bumpIntentRevision(id)
+        // Clear persistent intent synchronously on control so onDestroy() cannot drop a confirmed disconnect.
+        if (clearVault && intentRevisions[id]?.get() == revision) {
+            clearReconnectStorage(listOf(id))
+        }
         main.post {
-            disconnect(id)
+            disconnect(id, forceEvent = true)
             invalidating.remove(id, token)
         }
     }
@@ -675,12 +747,39 @@ class PocketActivity : Activity() {
         }
     }
 
+    private fun restoreStartupHosts(saved: Set<String>) {
+        if (stopped || startupRestoreDone) return
+        startupRestoreDone = true
+        if (saved.isEmpty()) return
+        val candidates = saved.filter {
+            it !in touchedHosts && !sessions.containsKey(it) && it !in pending && !invalidating.containsKey(it)
+        }
+        val restored = reconnectPolicy.restoreDesired(candidates)
+        for (id in restored) queueRetry(id)
+        if (restored.isNotEmpty()) updateConnections()
+    }
+
+    private fun restoreExhaustedOnResume() {
+        if (stopped || !mayRetry) return
+        val busy = sessions.keys + pending.keys + invalidating.keys
+        val targets = reconnectPolicy.prepareResumeRetry(busy)
+        for (id in targets) queueRetry(id)
+        if (targets.isNotEmpty()) updateConnections()
+    }
+
     private fun connect(id: String) {
         if (stopped || sessions.containsKey(id) || pending[id]?.auto == false) return
         // A tap racing an expired timer joins the same attempt.
         if (pending[id]?.preparing == true) return
+        val keepDesired = reconnectPolicy.isEligible(id)
         cancelPending(id)
-        reconnectPolicy.recordManualConnect(id)
+        touchedHosts.add(id)
+        if (keepDesired) {
+            reconnectPolicy.clearTransientState(id)
+        } else {
+            reconnectPolicy.recordManualConnect(id)
+            persistIntent(id, false)
+        }
         pending[id] = Login(auto = false)
         startPending(id)
         updateConnections()
@@ -712,9 +811,13 @@ class PocketActivity : Activity() {
                 }
                 pending.remove(id)
                 if (active == null) {
+                    touchedHosts.add(id)
                     reconnectPolicy.recordManualDisconnect(id)
-                    deliver(hostEvent(id, json("type" to "disconnected", "reason" to "loginSettingsUnavailable",
-                        "willReconnect" to false)))
+                    persistIntent(id, false)
+                    val failed = json("type" to "disconnected", "reason" to "loginSettingsUnavailable",
+                        "willReconnect" to false)
+                    if (request.auto) failed.put("auto", true)
+                    deliver(hostEvent(id, failed))
                     updateConnections()
                     return@post
                 }
@@ -740,6 +843,16 @@ class PocketActivity : Activity() {
         if (auto && host.mode != "key") throw UserError("selectKey")
         val interaction = object : SshAuth.Interaction {
             override fun request(challenge: Challenge): Array<String>? {
+                if (!auto && challenge.kind != Challenge.Kind.HOST_KEY && sessions[id]?.owner == owner) {
+                    // Revoke prior auto-reconnect eligibility as soon as a real interactive prompt is requested.
+                    persistClearBatch(listOf(id))
+                    main.post {
+                        if (sessions[id]?.owner == owner) {
+                            touchedHosts.add(id)
+                            reconnectPolicy.recordInteractiveOrAuthStop(id)
+                        }
+                    }
+                }
                 val answer = dialogs.ask(owner, host, challenge) { sessions[id]?.owner == owner }
                 if (answer != null) {
                     fromHost(id, owner, json("type" to "phase", "reason" to "waitingForServer"))
@@ -754,15 +867,18 @@ class PocketActivity : Activity() {
         val connection = Connection(host, vault, interaction, autoAttempt = auto, emit = { fromHost(id, owner, it) }) { tab, bytes ->
             fromTerminal(id, owner, tab, bytes)
         }
-        return Active(owner, connection)
+        return Active(owner, connection, auto)
     }
 
-    private fun disconnect(id: String, update: Boolean = true) {
+    private fun disconnect(id: String, update: Boolean = true, forceEvent: Boolean = false, persist: Boolean = true) {
         if (stopped) return
+        touchedHosts.add(id)
+        val wasEligible = reconnectPolicy.isEligible(id)
         reconnectPolicy.recordManualDisconnect(id)
+        if (persist) persistIntent(id, false)
         val request = cancelPending(id)
         val old = sessions.remove(id)
-        if (old == null && request == null) return
+        if (old == null && request == null && !wasEligible && !forceEvent) return
         if (old != null) closeWithBarrier(id, old)
         deliver(hostEvent(id, json("type" to "disconnected", "reason" to "", "willReconnect" to false)))
         if (update) updateConnections()

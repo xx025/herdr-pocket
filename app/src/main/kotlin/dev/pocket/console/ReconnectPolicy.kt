@@ -7,6 +7,7 @@ internal class ReconnectPolicy(
     // All transitions belong to the activity's main thread, including host queue delivery.
     private val attempts = mutableMapOf<String, Int>()
     private val waitingForNetwork = mutableSetOf<String>()
+    private val exhausted = mutableSetOf<String>()
 
     fun recordConnected(hostId: String, nonInteractiveKey: Boolean) {
         recordManualDisconnect(hostId)
@@ -16,16 +17,38 @@ internal class ReconnectPolicy(
     fun recordManualDisconnect(hostId: String) {
         attempts.remove(hostId)
         waitingForNetwork.remove(hostId)
+        exhausted.remove(hostId)
     }
 
     fun recordManualConnect(hostId: String) = recordManualDisconnect(hostId)
     fun recordInteractiveOrAuthStop(hostId: String) = recordManualDisconnect(hostId)
+
+    /** Clears pending network/exhaustion flags for a manual retry while keeping auto eligibility. */
+    fun clearTransientState(hostId: String) {
+        waitingForNetwork.remove(hostId)
+        exhausted.remove(hostId)
+    }
+
+    /** Restores previously verified non-interactive hosts without overwriting newer state. */
+    fun restoreDesired(hostIds: Collection<String>): List<String> {
+        val restored = mutableListOf<String>()
+        for (id in hostIds) {
+            if (id.isEmpty() || id in attempts) continue
+            attempts[id] = 0
+            exhausted.remove(id)
+            waitingForNetwork.remove(id)
+            restored.add(id)
+        }
+        return restored
+    }
 
     fun markWaitingForNetwork(hostId: String) {
         if (isEligible(hostId)) waitingForNetwork.add(hostId)
     }
 
     fun isWaitingForNetwork(hostId: String): Boolean = hostId in waitingForNetwork
+    fun isExhausted(hostId: String): Boolean = hostId in exhausted
+    fun exhaustedIds(): Set<String> = exhausted.toSet()
 
     fun drainWaitingForNetwork(): List<String> {
         val result = waitingForNetwork.filter { isEligible(it) }
@@ -33,9 +56,27 @@ internal class ReconnectPolicy(
         return result
     }
 
-    fun prepareNetworkSwitch(activeHostIds: Collection<String>): List<String> {
-        val targets = (activeHostIds + waitingForNetwork).distinct().filter { isEligible(it) }
-        waitingForNetwork.clear()
+    /** Gives exhausted desired hosts one bounded retry opportunity when returning to foreground. */
+    fun prepareResumeRetry(activeOrPendingHostIds: Collection<String>): List<String> {
+        val targets = exhausted.filter { it !in activeOrPendingHostIds && isEligible(it) }
+        val lastAttempt = (backoffMs.size - 1).coerceAtLeast(0)
+        for (id in targets) {
+            exhausted.remove(id)
+            attempts[id] = lastAttempt
+        }
+        return targets
+    }
+
+    fun prepareNetworkSwitch(
+        activeHostIds: Collection<String>,
+        excludedHostIds: Collection<String> = emptyList()
+    ): List<String> {
+        val excluded = excludedHostIds.toSet()
+        val targets = (activeHostIds + waitingForNetwork + exhausted)
+            .distinct()
+            .filter { it !in excluded && isEligible(it) }
+        waitingForNetwork.removeAll(targets.toSet())
+        exhausted.removeAll(targets.toSet())
         for (id in targets) attempts[id] = 0
         return targets
     }
@@ -65,7 +106,7 @@ internal class ReconnectPolicy(
         waitingForNetwork.remove(hostId)
         val used = attempts.getValue(hostId)
         if (used >= backoffMs.size) {
-            recordManualDisconnect(hostId)
+            exhausted.add(hostId)
             return RetryDecision.Stop
         }
         attempts[hostId] = used + 1
