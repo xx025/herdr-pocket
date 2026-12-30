@@ -134,6 +134,23 @@ class CoreClientTest {
         assertEquals(listOf("list", "changed"), events.map { it.text("type") })
     }
 
+    @Test fun summaryLimitsKindAndProgressToApplicableDisplayValues() {
+        fun report(state: String, kind: String, progress: Any?) =
+            summary(json("status" to json("state" to state, "kind" to kind, "progress" to progress)))
+        for (kind in listOf("permission", "question", "auth")) {
+            val status = report("blocked", kind, 0)
+            assertEquals(kind, status.getString("statusKind"))
+            assertEquals(0, status.getInt("progress"))
+        }
+        assertEquals(100, report("working", "auth", 100L).getInt("progress"))
+        assertFalse(report("working", "auth", 99).has("statusKind"))
+        assertFalse(report("blocked", "custom", 99).has("statusKind"))
+        assertFalse(report("done", "question", 99).has("progress"))
+        for (invalid in listOf(null, -1, 101, 1.5, "23", true, Long.MAX_VALUE)) {
+            assertFalse(report("blocked", "permission", invalid).has("progress"))
+        }
+    }
+
     @Test fun agentTurnsDistinguishExplicitZeroFromOlderCoresWithoutReadMarkers() {
         val report = json("status" to json("state" to "done"), "created_ms" to 101L, "status_ms" to 203L)
         val old = summary(report)
@@ -248,6 +265,22 @@ class CoreClientTest {
         assertEquals("attached", events.last().text("type"))
         assertEquals("new", output.single().first)
         assertArrayEquals("new pane".toByteArray(), output.single().second)
+    }
+
+    @Test fun resumeRequiresPositiveMatchingIdentityBeforeAcceptingData() {
+        val core = client(reply(2, """{"channel":42}""") +
+            frame(42, "missing".toByteArray()) +
+            reply(3, """{"channel":43,"terminal":{"address":"t1","created_ms":0}}""") +
+            frame(43, "unknown".toByteArray()) +
+            reply(4, """{"channel":44,"terminal":{"address":"t1","created_ms":102}}""") +
+            frame(44, "confirmed".toByteArray()))
+        repeat(3) {
+            core.attach("tab", "t1", 80, 30, createdMs = 102, resume = true)
+            core.readFrame()
+            core.readFrame()
+        }
+        assertEquals(listOf("error", "changed", "error", "changed", "attached"), events.map { it.text("type") })
+        assertArrayEquals("confirmed".toByteArray(), output.single().second)
     }
 
     @Test fun mediaBindingUsesTheCurrentAckVerifiedChannelAndRejectsLateAttach() {

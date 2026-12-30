@@ -35,7 +35,7 @@ internal class CoreClient(
     private val input = DataInputStream(source.buffered())
     private val output = sink.buffered()
     private val sequence = AtomicInteger(1)
-    private data class AttachTarget(val address: String, val createdMs: Long, val generation: Long?)
+    private data class AttachTarget(val address: String, val createdMs: Long, val generation: Long?, val resume: Boolean)
     private data class Pending(
         val method: String, val tab: String, val handler: CoreReply?, val marker: String,
         val target: AttachTarget?,
@@ -150,13 +150,13 @@ internal class CoreClient(
 
     fun attach(
         tab: String, address: String, cols: Int, rows: Int, dark: Boolean = true,
-        createdMs: Long = 0, generation: Long? = null
+        createdMs: Long = 0, generation: Long? = null, resume: Boolean = false
     ) {
         val params = json(
             "terminal" to address, "cols" to cols, "rows" to rows, "history" to 1500,
             "display" to display(dark)
         )
-        val target = AttachTarget(address, createdMs, generation)
+        val target = AttachTarget(address, createdMs, generation, resume)
         synchronized(attachTargets) {
             attachTargets[tab] = target
             mediaBindings.remove(tab)
@@ -383,9 +383,13 @@ internal class CoreClient(
                 }
                 val actual = result.optJSONObject("terminal")
                 val target = checkNotNull(call.target)
-                val differentTerminal = actual != null && (actual.text("address") != target.address ||
-                    (target.createdMs > 0 && actual.optLong("created_ms") > 0 &&
-                        actual.optLong("created_ms") != target.createdMs))
+                val created = actual?.optLong("created_ms") ?: 0L
+                val differentTerminal = when {
+                    target.resume && (target.createdMs <= 0 || created <= 0) -> true
+                    actual == null -> false
+                    actual.text("address") != target.address -> true
+                    else -> target.createdMs > 0 && created > 0 && created != target.createdMs
+                }
                 val current = synchronized(attachTargets) {
                     if (attachTargets[call.tab] !== target) false
                     else {
@@ -484,5 +488,18 @@ internal fun summary(terminal: JSONObject): JSONObject {
         "space" to labels.text("herdr.space"), "workspaceTab" to labels.text("herdr.tab"),
         "pinned" to (labels.text("herdr.pinned") == "1"),
         "cwd" to foreground.text("cwd").ifEmpty { terminal.text("cwd") }.take(2048)
-    )
+    ).apply {
+        val state = status.text("state")
+        if (state == "blocked") {
+            when (val kind = status.text("kind")) {
+                "permission", "question", "auth" -> put("statusKind", kind)
+            }
+        }
+        if (state == "working" || state == "blocked") {
+            val progress = status.opt("progress")
+            if ((progress is Int || progress is Long) && (progress as Number).toLong() in 0L..100L) {
+                put("progress", progress.toInt())
+            }
+        }
+    }
 }

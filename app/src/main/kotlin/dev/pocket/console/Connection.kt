@@ -88,10 +88,19 @@ internal class Connection(
 
     fun run() {
         try {
-            transport.login(vault.privateKey(host))
+            if (closed.get()) return
+            // Bound DNS, TCP and the entire handshake together, even if reads keep trickling in.
+            val deadline = if (autoAttempt) timer.schedule({
+                fail("loginTimeout")
+            }, SshTransport.AUTO_LOGIN_MS.toLong(), TimeUnit.MILLISECONDS) else null
+            try {
+                transport.login(vault.privateKey(host))
+            } finally {
+                deadline?.cancel(false)
+            }
             signedIn = true
             if (closed.get()) return
-            emit(json("type" to "phase", "reason" to "connectingCore"))
+            emit(json("type" to "phase", "reason" to "connectingCore", "auto" to autoAttempt))
             timer.schedule({
                 if (!ready) fail("coreHandshakeTimeout")
             }, 20, TimeUnit.SECONDS)
@@ -184,7 +193,7 @@ internal class Connection(
                 data.optBoolean("afterExit"))
             "attach" -> if (tab.isNotEmpty() && tabs.add(tab)) {
                 core.attach(tab, data.text("address"), cells("cols"), cells("rows"), data.optBoolean("dark", true),
-                    data.optLong("createdMs"), data.mediaInteger("generation"))
+                    data.optLong("createdMs"), data.mediaInteger("generation"), data.optBoolean("resume"))
             }
             "detach" -> {
                 tabs.remove(tab)
@@ -197,31 +206,18 @@ internal class Connection(
         }
     }
 
-    private fun explain(e: Exception): String {
-        val cause = e.cause ?: e
-        val message = e.message.orEmpty()
-        return when {
-            e is JSchChangedHostKeyException -> "hostKeyChanged"
-            e is UserError -> e.key
-            cause is UserError -> cause.key
-            cause is SocketTimeoutException -> "loginTimeout"
-            cause is ConnectException || cause is NoRouteToHostException -> "sshUnreachable"
-            cause is UnknownHostException -> "unknownHost"
-            !signedIn && (cause is java.net.SocketException || cause is java.io.EOFException) -> "authInterrupted"
-            ready -> "sshDisconnected"
-            signedIn && transport.exitCode == 127 -> "coreNotFound"
-            signedIn -> "coreUnavailable"
-            "Auth fail" in message || "Too many authentication" in message -> "authFailed"
-            "privatekey" in message || "passphrase" in message -> "invalidPrivateKey"
-            "Algorithm negotiation" in message -> "sshIncompatible"
-            else -> "connectionFailed"
-        }
-    }
+    private fun explain(e: Exception): String =
+        explainConnectionFailure(e, autoAttempt && !interactiveAuthUsed.get(), signedIn, ready, transport.exitCode)
+
+    val isClosed get() = closed.get()
 
     private fun fail(reason: String) {
         if (closed.compareAndSet(false, true)) {
-            emit(json("type" to "disconnected", "reason" to reason))
-            cleanup()
+            try {
+                cleanup()
+            } finally {
+                emit(json("type" to "disconnected", "reason" to reason))
+            }
         }
     }
 
@@ -234,5 +230,31 @@ internal class Connection(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) cleanup()
+    }
+}
+
+internal fun explainConnectionFailure(
+    error: Exception, unattended: Boolean, signedIn: Boolean, ready: Boolean, exitCode: Int
+): String {
+    val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+    val local = causes.filterIsInstance<UserError>().firstOrNull()
+    val messages = causes.map { it.message.orEmpty() }
+    return when {
+        causes.any { it is JSchChangedHostKeyException } -> "hostKeyChanged"
+        local != null -> local.key
+        ready -> "sshDisconnected"
+        signedIn && exitCode == 127 -> "coreNotFound"
+        !signedIn && messages.any { "Auth fail" in it || "Too many authentication" in it } -> "authFailed"
+        !signedIn && messages.any { "privatekey" in it || "passphrase" in it } -> "invalidPrivateKey"
+        !signedIn && messages.any { "Algorithm negotiation" in it } -> "sshIncompatible"
+        causes.any { it is SocketTimeoutException } -> "loginTimeout"
+        causes.any { it is ConnectException || it is NoRouteToHostException } -> "sshUnreachable"
+        causes.any { it is UnknownHostException } -> "unknownHost"
+        signedIn -> "coreUnavailable"
+        causes.any { it is java.net.SocketException || it is java.io.EOFException } ->
+            if (unattended) "sshUnreachable" else "authInterrupted"
+        unattended && messages.any { it == "connection is closed by foreign host" || it == "End of IO Stream Read" } ->
+            "sshUnreachable"
+        else -> "connectionFailed"
     }
 }

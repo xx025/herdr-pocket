@@ -157,7 +157,16 @@ function createViews(model, terminals) {
         }
     }
 
-    function statusLabel(value) {
+    function statusLabel(value, info) {
+        if (value === 'blocked' && info) {
+            const kind = blockedKind(info);
+            if (kind === 'permission') return ui.waitPermission;
+            if (kind === 'question') return ui.waitAnswer;
+            if (kind === 'auth') return ui.waitAuth;
+        }
+        if (value === 'working' && Number.isInteger(info?.progress) && info.progress >= 0 && info.progress <= 100) {
+            return formatText(ui.workingProgress, {progress: info.progress});
+        }
         const labels = new Map([
             ['online', ui.connected], ['offline', ui.offline], ['connecting', ui.connecting],
             ['done', ui.completed], ['working', ui.working], ['blocked', ui.blocked],
@@ -166,8 +175,17 @@ function createViews(model, terminals) {
         return labels.get(value);
     }
 
-    function status(value, label = statusLabel(value)) {
-        return label ? `<span class="status ${value}">${esc(label)}</span>` : '';
+    function status(value, label = statusLabel(value), quiet = false) {
+        return label ? `<span class="status ${value}${quiet ? ' is-quiet' : ''}">${esc(label)}</span>` : '';
+    }
+
+    function quietCompletion(state, info) {
+        return info.status === 'done' && (model.noticeAlerts?.done === false ||
+            !attentionLevel(state, info) || noticeBucket(state, info) !== 'unread');
+    }
+
+    function taskStatus(state, info, phase = info.status) {
+        return status(phase, statusLabel(phase, info), phase === 'done' && quietCompletion(state, info));
     }
 
     function row(actionName, id, graphic, title, subtitle, trailing = '', tools = '', address = '') {
@@ -199,7 +217,7 @@ function createViews(model, terminals) {
         const single = tab?.sessions.length === 1;
         const title = single ? workspaceTabTitle(tab) : pane;
         const detail = info.message || info.where || info.cwd || info.program || info.address;
-        const phase = visibleStatus(state, info);
+        const phaseLabel = statusLabel(info.status, info);
         let description;
         let label = '';
         if (tab) {
@@ -208,7 +226,7 @@ function createViews(model, terminals) {
                 [info.message || info.where].filter(text => text && text !== title && text !== info.address) : details,
                 !homeWorkspace);
             if (info.address.includes('/')) {
-                const name = [title, info.address, ...details, statusLabel(phase)].filter(Boolean).join(' · ');
+                const name = [title, info.address, ...details, phaseLabel].filter(Boolean).join(' · ');
                 label = ` aria-label="${esc(name)}"`;
             }
         } else {
@@ -221,13 +239,13 @@ function createViews(model, terminals) {
             `<button ${action('toggleAgentPin', host.id)} ${attrs} class="icon-button agent-pin"
                 aria-pressed="${!!info.pinned}" aria-label="${esc(pinLabel)}"
                 ${state.pinning.has(info.address) ? 'disabled' : ''}></button>` : '';
-        const quiet = homeWorkspace && single && !statusLabel(phase) && !info.message && !info.where;
+        const quiet = homeWorkspace && single && !phaseLabel && !info.message && !info.where;
         const rowAttrs = single ? `class="row session-row single-tab${quiet ? ' workspace-quiet' : ''}" data-tab="${esc(tab.id)}"`
             : 'class="row session-row"';
         return `<div ${rowAttrs}>
             <button ${action('terminal', host.id)} ${attrs} class="row-main"${label}>
                 <span class="row-info"><strong class="cut">${esc(title)}</strong>
-                <small class="cut">${description}</small></span>${status(phase)}
+                <small class="cut">${description}</small></span>${status(info.status, phaseLabel, quietCompletion(state, info))}
             </button>${pin}</div>`;
     }
 
@@ -334,18 +352,24 @@ function createViews(model, terminals) {
         if (state.phase !== 'online') return '';
         const counts = new Map(['working', 'blocked', 'error', 'done', 'idle'].map(phase => [phase, 0]));
         let total = 0;
+        let single;
+        let activeDone = false;
         for (const info of tab.sessions) {
-            const phase = visibleStatus(state, info);
+            const phase = info.status;
             if (!counts.has(phase)) continue;
+            if (phase === 'done' && !quietCompletion(state, info)) activeDone = true;
+            single = info;
             counts.set(phase, counts.get(phase) + 1);
             total++;
         }
         const present = Array.from(counts).filter(([, count]) => count);
-        if (total <= 1) return total ? status(present[0][0]) : '';
+        if (total <= 1) return total ? taskStatus(state, single) : '';
         const description = present.map(([phase, count]) =>
             formatText(ui.agentStatusCount, {count, status: statusLabel(phase)})).join(', ');
-        const marks = present.map(([phase, count]) =>
-            `<span class="status ${phase}">${count}</span>`).join('');
+        const marks = present.map(([phase, count]) => {
+            if (phase === 'done' && !activeDone) return status(phase, ui.completed + ' ' + count, true);
+            return status(phase, count);
+        }).join('');
         return `<span class="sr-only">${esc(description)}</span><span class="tab-status-counts" aria-hidden="true">${marks}</span>`;
     }
 
@@ -546,13 +570,13 @@ function createViews(model, terminals) {
             const local = open.get(address);
             const phase = state.phase !== 'online' ? state.phase :
                 local?.state === 'attaching' ? 'connecting' :
-                local?.state === 'ended' ? 'offline' : visibleStatus(state, info);
+                local?.state === 'ended' ? 'offline' : info.status;
             return `<div class="row pane-row${selected ? ' is-current' : ''}">
                 <button ${tabAction('terminal', group, tab)} data-address="${esc(address)}" data-created="${createdMs}"
                     class="row-main" ${selected ? 'aria-current="true"' : ''}>
                     <span class="pane-index" data-color="${group.color}" aria-hidden="true">${selected ? icon('check', 20) : index}</span>
                     <span class="row-info"><span class="picker-title-line"><strong>${esc(title)}</strong>
-                    ${slot(status(phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable))}</span>
+                    ${slot(taskStatus(state, info, phase) || status('online', local?.state === 'live' ? ui.connected : ui.paneAvailable))}</span>
                     <small class="picker-context"><span class="sr-only">${esc(number)}</span>
                         <bdi class="cut" dir="rtl">${esc(address)}</bdi>
                         ${info.cwd ? `<span class="cut">· ${esc(info.cwd)}</span>` : ''}</small></span>
@@ -561,10 +585,10 @@ function createViews(model, terminals) {
         }).join('');
         const related = inheritedPaneTasks(tab).map(info => {
             const title = terminalTitle(info);
-            const phase = state.phase === 'online' ? visibleStatus(state, info) : state.phase;
+            const phase = state.phase === 'online' ? info.status : state.phase;
             return `<li class="pane-related-task picker-title-line"><strong class="cut">${esc(title)}</strong>
                 ${title === info.address ? '' : `<span class="sr-only">${esc(info.address)}</span>`}
-                ${slot(status(phase))}</li>`;
+                ${slot(taskStatus(state, info, phase))}</li>`;
         }).join('');
         const html = panes + (related ? `<section class="pane-related" aria-labelledby="pane-related-heading">
             <h3 id="pane-related-heading">${esc(ui.relatedAgentTasks)}</h3><ul role="list">${related}</ul></section>` : '');
@@ -578,7 +602,7 @@ function createViews(model, terminals) {
             const state = model.connection(host.id);
             if (state.phase !== 'online') continue;
             for (const info of state.terminals) {
-                const index = order.indexOf(visibleStatus(state, info));
+                const index = order.indexOf(info.status);
                 items.push({host, info, rank: index === -1 ? order.length : index});
             }
         }
@@ -631,10 +655,13 @@ function createViews(model, terminals) {
             const context = [multiHost || sameName ? source : '', workspaceName].filter(Boolean).join(' · ');
             const rows = sessions.map(({info, bucket}) => {
                 const name = place?.tab.names.get(info.address) || terminalTitle(info);
-                const statusText = {blocked: ui.blocked, error: ui.failed, done: ui.completed}[info.status];
+                const statusText = statusLabel(info.status, info);
                 const message = info.message?.trim();
                 const summary = message && ![name, info.program, statusText, title].includes(message) ? message : '';
-                const detail = summary ? `<small class="notice-detail cut">${esc(summary)}</small>` : '';
+                const muted = model.noticeAlerts?.[info.status] === false;
+                const stateText = muted || blockedKind(info) ? `<span class="notice-state">${esc(statusText)}</span>` : '';
+                const detail = stateText || summary
+                    ? `<small class="notice-detail cut">${stateText}${stateText && summary ? ' · ' : ''}${esc(summary)}</small>` : '';
                 const origin = sameName ? source : [workspaceName, multiHost && source].filter(Boolean).join(' · ');
                 const sourceTag = single && origin && origin !== name
                     ? `<span class="notice-source${sameName ? ' has-account' : ' cut'}">${esc(origin)}</span>` : '';
@@ -655,11 +682,12 @@ function createViews(model, terminals) {
                     class="icon-button notice-read" aria-label="${esc(formatText(ui.markReadNamed, {name: actionName}))}"
                     title="${esc(ui.markRead)}">${icon('check', 20)}</button>`);
                 const symbol = {blocked: '!', error: '×', done: '✓'}[info.status];
+                const marker = muted ? '' :
+                    `<span class="status ${info.status}" aria-hidden="true" title="${esc(statusText)}">${symbol}</span>`;
                 return `<div class="row session-row"><button ${action('terminal', host.id)} class="row-main"
                     data-space="${esc(place?.group.id)}" data-tab="${esc(place?.tab.id)}" data-address="${esc(info.address)}"
                     data-notice="${esc(noticeToken(info))}" data-created="${paneCreatedMs(info)}" aria-label="${esc(accessible)}">
-                    <span class="status ${info.status}" aria-hidden="true" title="${esc(statusText)}">${symbol}</span>
-                    <span class="row-info"><strong class="cut">${esc(name)}</strong>
+                    ${marker}<span class="row-info"><strong class="cut">${esc(name)}</strong>
                     ${detail}${sourceTag}</span>
                     </button>${actions.join('')}</div>`;
             }).join('');
@@ -699,7 +727,7 @@ function createViews(model, terminals) {
 
     function homePage(page) {
         const items = attentionTabs(model);
-        const unreadCount = items.filter(item => item.unread).length;
+        const unreadCount = items.filter(item => item.alerting).length;
         const nav = (name, label) => homeNavButton(page, name, label, unreadCount);
         const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
         let body;
@@ -728,6 +756,13 @@ function createViews(model, terminals) {
             </nav><div class="home-window"><div class="home-body">${body}</div></div></div>`;
     }
 
+    function connectionActions(state, id, compact = false) {
+        const cancel = button('disconnect', compact ? ui.cancel : ui.cancelConnection, id);
+        const retry = state.canRetry ? button('retryNow', ui.retryNow, id) : '';
+        // Keep Cancel anchored at the top of the host stack or the right of the terminal strip.
+        return compact ? retry + cancel : cancel + retry;
+    }
+
     function hostPage(page) {
         const id = page.id;
         const host = model.host(id);
@@ -744,7 +779,7 @@ function createViews(model, terminals) {
             return heading + `<div class="empty"><div class="circle blue"><span class="spin">${icon('sync', 31)}</span></div>
                 <h2>${esc(ui[state.reason] || ui.connectingSsh)}</h2>
                 ${state.notice ? `<p class="wrap">${esc(state.notice)}</p>` : ''}
-                ${button('disconnect', ui.cancelConnection, id)}</div>`;
+                ${connectionActions(state, id)}</div>`;
         }
         if (state.phase === 'offline') {
             return heading + empty('wifi_off', state.reason ? ui.connectionIncomplete : ui.disconnected,
@@ -907,6 +942,11 @@ function createViews(model, terminals) {
     }
 
     function settingsPage() {
+        const alerts = Object.entries(model.noticeAlerts).map(([state, enabled]) =>
+            `<button ${action('noticeAlert', state)} class="setting" role="switch" aria-checked="${enabled}">
+                <span class="row-info"><strong>${esc(statusLabel(state))}</strong></span>
+                <span class="toggle" aria-hidden="true"></span>
+            </button>`).join('');
         const positions = [['bottom', ui.navBottom], ['top', ui.navTop]];
         const themes = [['auto', ui.system], ['light', ui.light], ['dark', ui.dark]];
         const languages = [['system', ui.system], ['en', ui.english], ['zh-CN', ui.simplifiedChinese]];
@@ -921,6 +961,11 @@ function createViews(model, terminals) {
             </div>
             ${fontControls(ui.fontSize)}
             <div class="inset"><pre class="terminal-sample" style="--terminal-font:${model.font}px">$ hc ls\n<span>Herdr Pocket</span></pre></div>
+            ${divider}<h3 class="subheading" id="notice-alerts-label">${esc(ui.noticeAlerts)}</h3>
+            <div class="notice-alerts" role="group" aria-labelledby="notice-alerts-label" aria-describedby="notice-alerts-hint">
+                ${alerts}
+                <p class="info-line" id="notice-alerts-hint">${esc(ui.noticeAlertsHint)}</p>
+            </div>
             ${divider}<h3 class="subheading">${esc(ui.connections)}</h3>
             <button ${action('background')} class="setting" role="switch" aria-checked="${model.background}"
                 aria-labelledby="background-label" aria-describedby="background-hint">
@@ -995,5 +1040,5 @@ function createViews(model, terminals) {
 
     return {header, pageBody, attentionPage, homeNavButton, searchResults, keyInput, newKey, newTerminal, compose, keyInfo, menu,
         hostMenu, button, iconButton, callout, allTerminals, loadError, workspacePicker, workspaceForm, workspaceHosts,
-        workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog, icon};
+        workspaceTabList, renameTabForm, panes, terminalDetails, closeDialog, connectionActions, icon};
 }

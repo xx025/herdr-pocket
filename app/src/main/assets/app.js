@@ -27,6 +27,8 @@
         hosts: [], keys: [], selectedTab: '',
         background: false, backgroundIssue: '',
         homeNavPosition: localStorage.getItem('homeNavPosition') === 'top' ? 'top' : 'bottom',
+        noticeAlerts: Object.fromEntries(['blocked', 'error', 'done'].map(status =>
+            [status, localStorage.getItem('noticeAlert/' + status) !== '0'])),
         theme: localStorage.getItem('theme') || 'auto',
         fontRange, font: fontSize(localStorage.getItem('font')),
         host: id => model.hosts.find(host => host.id === id),
@@ -167,7 +169,11 @@
                 markers.set(info.address, noticeToken(info));
                 changed = true;
             } else if (noticeBucket(state, info) === 'unread') {
-                markers.delete(info.address);
+                // Older bridges omitted the blocked kind. Bind an existing choice once.
+                const prefix = marker.startsWith('+') ? '+' : '';
+                if (blockedKind(info) && marker === prefix + noticeToken(info, '')) {
+                    markers.set(info.address, prefix + noticeToken(info));
+                } else markers.delete(info.address);
                 changed = true;
             }
         }
@@ -322,7 +328,7 @@
             saveMarkers(tab.host, state.notices, state.terminals);
         });
     }
-    document.addEventListener('visibilitychange', markVisible);
+    document.addEventListener('visibilitychange', resumePage);
 
     function hideFontHint() {
         clearTimeout(fontTimer);
@@ -452,7 +458,8 @@
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
         if (panes) focusPaneTitle();
-        markVisible();
+        if (tabs.get(page.tab)?.resume) queueMicrotask(resumePage);
+        else markVisible();
     }
 
     function sheet(kind, title, body, id = '') {
@@ -496,9 +503,22 @@
         modal.callback = callback;
     }
 
+    function resumePage() {
+        if (tabs.get(page.tab)?.resume) updateTerminal();
+        else markVisible();
+    }
+
     function updateTerminal() {
         const tab = tabs.get(page.tab);
         const state = model.connection(tab.host);
+        if (tab.resume && foreground && !document.hidden && !modal && !tab.checking &&
+            state.phase === 'online' && !state.loading) {
+            // A check can confirm survival, but only a fresh list can authorize reattachment.
+            const identity = state.identities.get(tab.info.address);
+            if (!identity?.finished && identity?.createdMs === tab.resume && paneCreatedMs(tab.info) === tab.resume) {
+                terminal.attach(tab);
+            }
+        }
         const live = tab.state === 'live';
         if (modal?.kind === 'terminalDetails') {
             // The same address can reappear with a different process or move into a workspace.
@@ -515,12 +535,17 @@
         terminal.updateKeys();
         if (live) return markVisible();
         const waiting = state.phase === 'connecting';
-        const retry = tab.state === 'ended' && !waiting;
-        const label = waiting ? (state.notice || ui[state.reason]) :
-            tab.message || ui[tab.reason] || ui[state.reason] || ui.terminalOpening;
-        termState.innerHTML = `<span class="spacer wrap">${esc(label)}</span>` +
-            (retry ? views.button('retry', ui.reconnect, tab.id) : '') +
-            (waiting ? views.button('disconnect', ui.cancel, tab.host) : '');
+        const loading = state.phase === 'online' && state.loading;
+        const retry = tab.state === 'ended' && !waiting && !loading;
+        let label = tab.message || ui[tab.reason] || ui[state.reason] || ui.terminalOpening;
+        if (waiting) label = state.notice || ui[state.reason] || ui.connectingSsh;
+        else if (loading) label = ui.loadingSessions;
+        else if (retry && (tab.checking || !paneCreatedMs(tab.info))) label = ui.sessionChanged;
+        let actions = '';
+        if (waiting) actions = views.connectionActions(state, tab.host, true);
+        else if (retry && !paneCreatedMs(tab.info)) actions = views.button('host', ui.hostSessions, tab.host);
+        else if (retry) actions = views.button('retry', ui.reconnect, tab.id);
+        termState.innerHTML = '<span class="spacer wrap">' + esc(label) + '</span>' + actions;
     }
 
     function valid(target) {
@@ -557,12 +582,13 @@
             content.replaceChildren();
             updateTerminal();
         } else {
-            const navFocus = page.kind === 'settings' && document.activeElement?.dataset.act === 'homeNavPosition'
-                ? document.activeElement.dataset.id : null;
+            const focus = page.kind === 'settings' && document.activeElement.dataset;
+            const restoreSetting = focus && ['homeNavPosition', 'noticeAlert'].includes(focus.act);
+            const scroll = restoreSetting ? content.scrollTop : page.scroll;
             content.innerHTML = `<div class="page">${views.pageBody(page)}</div>`;
-            content.scrollTop = restore ? (page.scroll || 0) : 0;
-            if (navFocus) {
-                content.querySelector(`[data-act="homeNavPosition"][data-id="${navFocus}"]`).focus({preventScroll: true});
+            content.scrollTop = restore ? (scroll || 0) : 0;
+            if (restoreSetting) {
+                content.querySelector(`[data-act="${focus.act}"][data-id="${focus.id}"]`)?.focus({preventScroll: true});
             }
         }
         bar.classList.toggle('shadow', !hasTerminal && content.scrollTop > 4);
@@ -744,7 +770,7 @@
 
     function startPage() {
         if (selectedRoot) return selectedRoot;
-        if (attentionTabs(model).some(item => item.unread)) return roots.attention;
+        if (attentionTabs(model).some(item => item.alerting)) return roots.attention;
         return model.hosts.some(host => model.connection(host.id).phase === 'online') ? roots.workspacePage : roots.home;
     }
 
@@ -945,7 +971,7 @@
             const items = attentionTabs(model);
             if (!removeNoticeCard(list, items, before, motion)) list.outerHTML = views.attentionPage(items, page);
             if (!motion.filterDirection) {
-                const count = items.filter(item => item.unread).length;
+                const count = items.filter(item => item.alerting).length;
                 content.querySelector('.home-actions [data-act="attention"]').outerHTML =
                     views.homeNavButton(page, 'attention', ui.attention, count);
             }
@@ -1018,10 +1044,11 @@
         navigate({kind: 'edit', draft: draft || {}}, true);
     }
 
-    function connect(id) {
+    function connect(id, immediate = false) {
         const state = model.connection(id);
-        if (state.phase !== 'offline') return;
-        Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '', loading: true});
+        if (immediate ? !state.canRetry : state.phase !== 'offline') return;
+        Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '',
+            canRetry: false, loading: true});
         post('connect', {id});
         refreshView();
     }
@@ -1064,7 +1091,9 @@
 
     function openTerminal(id, info, direction = 1) {
         const state = model.connection(id);
-        if (!info || state.phase !== 'online' || state.identities.get(info.address)?.finished) return toast(ui.sessionChanged);
+        const identity = info && state.identities.get(info.address);
+        if (state.phase !== 'online' || !identity || identity.finished ||
+            identity.createdMs !== paneCreatedMs(info)) return toast(ui.sessionChanged);
         const tab = terminal.open(id, info);
         navigate({kind: 'terminal', tab: tab.id, direction}, ['tabs', 'terminal'].includes(page.kind));
         terminal.attach(tab);
@@ -1090,7 +1119,6 @@
         const {address} = tab.info;
         terminal.close(tab);
         if (model.selectedTab === tab.id) model.selectedTab = '';
-        if (state.resume === tab.id) state.resume = '';
         if (state.terminalChecks.get(address)?.tab === tab.id) state.terminalChecks.delete(address);
         for (let i = history.length - 1; i >= 0; i--) {
             if (history[i].tab === tab.id) history.splice(i, 1);
@@ -1602,14 +1630,16 @@
     }
 
     function retry(tab) {
+        if (!tab || tab.id !== page.tab || tab.state !== 'ended') return;
         const state = model.connection(tab.host);
-        if (state.phase === 'online') {
-            terminal.attach(tab);
-            updateTerminal();
-        } else {
-            state.resume = tab.id;
-            connect(tab.host);
+        tab.resume = paneCreatedMs(tab.info);
+        if (!tab.resume) return toast(ui.sessionChanged);
+        if (state.phase === 'offline') return connect(tab.host);
+        if (tab.checking || !state.identities.has(tab.info.address)) {
+            state.loading = true;
+            post('refresh', {id: tab.host});
         }
+        updateTerminal();
     }
 
     function hostForm() {
@@ -1989,8 +2019,12 @@
             case 'save': return saveHost(false);
             case 'host':
             case 'connect': return visitHost(id);
+            case 'retryNow': return connect(id, true);
             case 'disconnect':
-                model.connection(id).autoResume = null;
+                model.connection(id).canRetry = false;
+                for (const item of tabs.values()) {
+                    if (item.host === id) item.resume = 0;
+                }
                 return post('disconnect', {id});
             case 'refresh': return post('refresh', {id});
             case 'refreshAll':
@@ -2133,6 +2167,13 @@
             case 'notificationSettings': return post('notificationSettings');
             case 'language':
                 return post('language', {id});
+            case 'noticeAlert': {
+                const enabled = !model.noticeAlerts[id];
+                if (!savePreference('noticeAlert/' + id, enabled ? '1' : '0')) return;
+                model.noticeAlerts[id] = enabled;
+                button.setAttribute('aria-checked', String(enabled));
+                return;
+            }
             case 'homeNavPosition':
                 if (model.homeNavPosition === id) return;
                 model.homeNavPosition = id;
@@ -2622,7 +2663,8 @@
             sessionPositions() : null;
         switch (event.type) {
             case 'phase':
-                state.reason = event.reason;
+                state.canRetry = event.auto && (event.retryInMs > 0 || event.reason === 'waitingForNetwork');
+                state.reason = event.retryInMs > 0 ? 'retryScheduled' : event.reason;
                 if (event.auto) {
                     state.phase = 'connecting';
                     const current = tabs.get(page.tab);
@@ -2637,7 +2679,7 @@
                 state.identities.clear();
                 state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
-                    canPin: event.canPin, canClose: event.canClose});
+                    canRetry: false, loading: true, canPin: event.canPin, canClose: event.canClose});
                 post('init');
                 break;
             case 'layout':
@@ -2686,6 +2728,7 @@
                 break;
             }
             case 'list': {
+                if (state.phase !== 'online') return;
                 state.loading = false;
                 const current = updateTerminals(id, state, event.terminals);
                 for (const item of tabs.values()) {
@@ -2694,20 +2737,11 @@
                     if (info) {
                         item.info = info;
                         item.checking = false;
-                        const autoMatch = state.autoResume &&
-                            page.kind === 'terminal' && page.tab === item.id &&
-                            state.autoResume.tabId === item.id &&
-                            state.autoResume.address === info.address &&
-                            state.autoResume.createdMs > 0 &&
-                            state.autoResume.createdMs === info.createdMs;
-                        if (item.id === state.resume || autoMatch) terminal.attach(item);
                     } else if (!item.checking) {
                         item.checking = true;
                         checkTerminal(id, state, item.info.address, item);
                     }
                 }
-                state.resume = '';
-                state.autoResume = null;
                 // Resolve the default once. A live update must never redirect a chosen page.
                 if (!selectedRoot && page === roots.home && !modal && state.phase === 'online') {
                     selectedRoot = startPage();
@@ -2758,6 +2792,11 @@
                 if (event.gone && (!createdMs || createdMs === check.createdMs)) {
                     return terminalGone(id, state, event.address, check.createdMs);
                 }
+                // One list retry per absence. Repeated omissions keep checking set.
+                if (!event.gone && tab?.resume && tab.checking && page.tab === tab.id &&
+                    foreground && !document.hidden && (!createdMs || createdMs === tab.resume)) {
+                    post('refresh', {id, layout: false});
+                }
                 return;
             }
             case 'ended':
@@ -2792,25 +2831,18 @@
                 break;
             case 'disconnected':
                 if (state.closing) toast(ui.closeUnknown);
-                if (event.willReconnect) {
-                    const activeTab = page.kind === 'terminal' ? tabs.get(page.tab) : null;
-                    state.autoResume = activeTab && activeTab.host === id && activeTab.info.createdMs > 0
-                        ? {tabId: activeTab.id, address: activeTab.info.address, createdMs: activeTab.info.createdMs}
-                        : null;
-                    // Keep last workspace/strip read-only during soft reconnect so the top bar does not collapse.
-                    Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
-                        loading: false, resume: '', writable: false,
-                        canPin: false, canClose: false, closing: null, layoutError: false});
-                } else {
-                    state.autoResume = null;
-                    Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
-                        terminals: [], loading: false, resume: '', spaces: [], workspace: null, writable: false,
-                        canPin: false, canClose: false, closing: null, layoutError: false});
-                }
+                // Keep the previous strip read-only while the native retry is pending.
+                Object.assign(state, {phase: event.willReconnect ? 'connecting' : 'offline',
+                    version: '', reason: event.willReconnect ? 'retryScheduled' : event.reason,
+                    notice: '', loading: false, writable: false, canRetry: false,
+                    canPin: false, canClose: false, closing: null, layoutError: false});
+                if (!event.willReconnect) Object.assign(state, {terminals: [], spaces: [], workspace: null});
                 state.pinning.clear();
                 state.terminalChecks.clear();
                 for (const item of tabs.values()) {
                     if (item.host === id) {
+                        const open = item.state === 'live' || item.state === 'attaching' || item.resume;
+                        item.resume = event.willReconnect && open ? paneCreatedMs(item.info) : 0;
                         item.checking = false;
                         terminal.end(item, event.reason || 'disconnected');
                     }
@@ -2877,7 +2909,7 @@
                 return;
             case 'resume':
                 foreground = true;
-                markVisible();
+                resumePage();
                 if (typeof event.night === 'boolean' && event.night !== night) {
                     night = event.night;
                     applyTheme();
