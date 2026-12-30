@@ -5,11 +5,13 @@
 <p align="center">
   <a href="docs/README.md#screenshots">
     <picture>
-      <source media="(max-width: 640px)" srcset="docs/images/showcase/en/hero-mobile.png">
-      <img src="docs/images/showcase/en/hero-trio.png" width="100%" alt="Herdr Pocket alerts, a build duration chart in the remote terminal, and the workspace list">
+      <source media="(max-width: 640px)" srcset="docs/images/showcase/en/01-workspace.png">
+      <img src="docs/images/showcase/en/hero-workspace.png" width="100%" alt="Herdr Pocket workspace list with task statuses, shown between alerts and a remote terminal on larger screens">
     </picture>
   </a>
 </p>
+
+<p align="center">See which tasks are running or need your input. Tap an alert to open the terminal, check the output, and reply.</p>
 
 <p align="center">
   <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk"><strong>Get&nbsp;APK</strong></a> ·

@@ -5,11 +5,13 @@
 <p align="center">
   <a href="docs/README.zh-CN.md#界面截图">
     <picture>
-      <source media="(max-width: 640px)" srcset="docs/images/showcase/zh-CN/hero-mobile.png">
-      <img src="docs/images/showcase/zh-CN/hero-trio.png" width="100%" alt="Herdr Pocket 的通知、远程终端内的构建耗时图和工作区列表">
+      <source media="(max-width: 640px)" srcset="docs/images/showcase/zh-CN/01-workspace.png">
+      <img src="docs/images/showcase/zh-CN/hero-workspace.png" width="100%" alt="Herdr Pocket 工作区列表和任务状态，宽屏下左侧为通知，右侧为远程终端">
     </picture>
   </a>
 </p>
+
+<p align="center">在工作区里，你能看到哪些任务在运行，哪些在等你确认。轻点通知进入对应终端，查看输出并回复智能体。</p>
 
 <p align="center">
   <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk"><strong>下载&nbsp;APK</strong></a> ·
