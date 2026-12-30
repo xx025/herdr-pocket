@@ -26,6 +26,9 @@
     const model = {
         hosts: [], keys: [], selectedTab: '',
         background: false, backgroundIssue: '',
+        homeNavPosition: localStorage.getItem('homeNavPosition') === 'top' ? 'top' : 'bottom',
+        noticeAlerts: Object.fromEntries(['blocked', 'error', 'done'].map(status =>
+            [status, localStorage.getItem('noticeAlert/' + status) !== '0'])),
         theme: localStorage.getItem('theme') || 'auto',
         fontRange, font: fontSize(localStorage.getItem('font')),
         host: id => model.hosts.find(host => host.id === id),
@@ -166,7 +169,11 @@
                 markers.set(info.address, noticeToken(info));
                 changed = true;
             } else if (noticeBucket(state, info) === 'unread') {
-                markers.delete(info.address);
+                // Older bridges omitted the blocked kind. Bind an existing choice once.
+                const prefix = marker.startsWith('+') ? '+' : '';
+                if (blockedKind(info) && marker === prefix + noticeToken(info, '')) {
+                    markers.set(info.address, prefix + noticeToken(info));
+                } else markers.delete(info.address);
                 changed = true;
             }
         }
@@ -280,17 +287,21 @@
         const changes = noticeUndo;
         saveNoticeChanges(changes, true);
         clearNoticeUndo(true);
-        refreshView('notice');
+        refreshView({restore: changes, scroll});
+        toast(ui.noticeUndone);
+    }
+
+    function restoreNoticeFocus(changes, scroll) {
         content.classList.remove('has-notice-undo');
         content.scrollTop = scroll;
         let target = content.querySelector('.notice-filter-trigger');
-        const top = content.querySelector('.home-actions').getBoundingClientRect().bottom;
+        const {top, bottom} = homeViewport();
         if (target && target.getBoundingClientRect().top < top) {
             let visible;
             for (const title of content.querySelectorAll('.attention-page .row-main')) {
                 const rect = title.getBoundingClientRect();
-                if (rect.top >= innerHeight) break;
-                if (rect.top < top || rect.bottom > innerHeight) continue;
+                if (rect.top >= bottom) break;
+                if (rect.top < top || rect.bottom > bottom) continue;
                 visible ||= title;
                 const {id, address} = title.dataset;
                 if (changes.get(id)?.rows.some(row => row.address === address)) {
@@ -301,7 +312,6 @@
             target = visible || target;
         }
         target?.focus({preventScroll: true});
-        toast(ui.noticeUndone);
     }
 
     function markVisible() {
@@ -318,7 +328,7 @@
             saveMarkers(tab.host, state.notices, state.terminals);
         });
     }
-    document.addEventListener('visibilitychange', markVisible);
+    document.addEventListener('visibilitychange', resumePage);
 
     function hideFontHint() {
         clearTimeout(fontTimer);
@@ -448,7 +458,8 @@
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
         if (panes) focusPaneTitle();
-        markVisible();
+        if (tabs.get(page.tab)?.resume) queueMicrotask(resumePage);
+        else markVisible();
     }
 
     function sheet(kind, title, body, id = '') {
@@ -492,9 +503,22 @@
         modal.callback = callback;
     }
 
+    function resumePage() {
+        if (tabs.get(page.tab)?.resume) updateTerminal();
+        else markVisible();
+    }
+
     function updateTerminal() {
         const tab = tabs.get(page.tab);
         const state = model.connection(tab.host);
+        if (tab.resume && foreground && !document.hidden && !modal && !tab.checking &&
+            state.phase === 'online' && !state.loading) {
+            // A check can confirm survival, but only a fresh list can authorize reattachment.
+            const identity = state.identities.get(tab.info.address);
+            if (!identity?.finished && identity?.createdMs === tab.resume && paneCreatedMs(tab.info) === tab.resume) {
+                terminal.attach(tab);
+            }
+        }
         const live = tab.state === 'live';
         if (modal?.kind === 'terminalDetails') {
             // The same address can reappear with a different process or move into a workspace.
@@ -511,12 +535,17 @@
         terminal.updateKeys();
         if (live) return markVisible();
         const waiting = state.phase === 'connecting';
-        const retry = tab.state === 'ended' && !waiting;
-        const label = waiting ? (state.notice || ui[state.reason]) :
-            tab.message || ui[tab.reason] || ui[state.reason] || ui.terminalOpening;
-        termState.innerHTML = `<span class="spacer wrap">${esc(label)}</span>` +
-            (retry ? views.button('retry', ui.reconnect, tab.id) : '') +
-            (waiting ? views.button('disconnect', ui.cancel, tab.host) : '');
+        const loading = state.phase === 'online' && state.loading;
+        const retry = tab.state === 'ended' && !waiting && !loading;
+        let label = tab.message || ui[tab.reason] || ui[state.reason] || ui.terminalOpening;
+        if (waiting) label = state.notice || ui[state.reason] || ui.connectingSsh;
+        else if (loading) label = ui.loadingSessions;
+        else if (retry && (tab.checking || !paneCreatedMs(tab.info))) label = ui.sessionChanged;
+        let actions = '';
+        if (waiting) actions = views.connectionActions(state, tab.host, true);
+        else if (retry && !paneCreatedMs(tab.info)) actions = views.button('host', ui.hostSessions, tab.host);
+        else if (retry) actions = views.button('retry', ui.reconnect, tab.id);
+        termState.innerHTML = '<span class="spacer wrap">' + esc(label) + '</span>' + actions;
     }
 
     function valid(target) {
@@ -537,6 +566,7 @@
         const home = !!roots[page.kind];
         bar.classList.toggle('home-root', home);
         content.classList.toggle('home-root', home);
+        content.classList.toggle('nav-bottom', home && model.homeNavPosition === 'bottom');
         bar.classList.toggle('tabs-bg', grid);
         bar.classList.toggle('terminal-bar', hasTerminal);
         content.classList.toggle('tabs-bg', grid);
@@ -552,8 +582,14 @@
             content.replaceChildren();
             updateTerminal();
         } else {
+            const focus = page.kind === 'settings' && document.activeElement.dataset;
+            const restoreSetting = focus && ['homeNavPosition', 'noticeAlert'].includes(focus.act);
+            const scroll = restoreSetting ? content.scrollTop : page.scroll;
             content.innerHTML = `<div class="page">${views.pageBody(page)}</div>`;
-            content.scrollTop = restore ? (page.scroll || 0) : 0;
+            content.scrollTop = restore ? (scroll || 0) : 0;
+            if (restoreSetting) {
+                content.querySelector(`[data-act="${focus.act}"][data-id="${focus.id}"]`)?.focus({preventScroll: true});
+            }
         }
         bar.classList.toggle('shadow', !hasTerminal && content.scrollTop > 4);
         syncBars();
@@ -565,14 +601,15 @@
         return rect.left + rect.width / 2 - bounds.left - bounds.width / 2;
     }
 
-    // The two scroll limits coincide with the first and last tab centers.
-    function allowCenteredTabs(strip) {
-        const first = strip.firstElementChild;
+    function tabScrollTarget(strip, item) {
+        return Math.max(0, strip.scrollLeft + centerOffset(strip, item));
+    }
+
+    // Only add space at the end so the last tab can reach the center.
+    function setTabEndSpace(strip) {
         const last = strip.lastElementChild;
-        if (!first) return;
-        const left = first.getBoundingClientRect().width / 2;
+        if (!last) return;
         const right = last.getBoundingClientRect().width / 2;
-        first.style.marginLeft = 'calc(50% - ' + left + 'px)';
         last.style.marginRight = 'calc(50% - ' + right + 'px)';
     }
 
@@ -580,12 +617,11 @@
         const strip = bar.querySelector('.workspace-tabs');
         const item = strip?.querySelector('.workspace-tab-item.is-current');
         if (!item || item.dataset.tab !== id) return;
-        allowCenteredTabs(strip);
-        const target = strip.scrollLeft + centerOffset(strip, item);
+        const center = strip.scrollLeft + centerOffset(strip, item);
         // Selection can change the preceding label width and add a pane number.
         // Start the native scroll at the previous on-screen center of the tap.
-        if (!reducedMotion.matches) strip.scrollLeft = target - offset;
-        strip.scrollTo({left: target, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
+        if (!reducedMotion.matches) strip.scrollLeft = center - offset;
+        strip.scrollTo({left: Math.max(0, center), behavior: reducedMotion.matches ? 'auto' : 'smooth'});
         updateStripFade(strip);
     }
 
@@ -638,9 +674,8 @@
             return;
         }
         const position = sameGroup ? strip.scrollLeft : 0;
-        const gutters = sameGroup && strip.firstElementChild?.style.marginLeft;
-        const centered = gutters && sameTab && Math.abs(centerOffset(strip, selected)) <= 1;
-        const atEnd = !gutters && position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
+        // A tab pinned at the start is also aligned. Re-evaluate it after a rename.
+        const aligned = !sameGroup || (sameTab && Math.abs(tabScrollTarget(strip, selected) - position) <= 1);
         // If a label before the visible range changes width, keep the first visible tab in place.
         const anchor = sameTab && position > 0 && Array.from(strip.children)
             .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
@@ -650,15 +685,14 @@
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
         if (!next) return;
-        if (gutters) allowCenteredTabs(next);
+        setTabEndSpace(next);
         const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
         if (sameGroup && focused) find(focused)?.querySelector('.workspace-tab-button')?.focus({preventScroll: true});
         const item = anchor ? find(anchor.dataset.tab) : null;
-        if (centered) next.scrollLeft += centerOffset(next, next.querySelector('.is-current'));
-        else if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
+        if (aligned) next.scrollLeft = tabScrollTarget(next, next.querySelector('.is-current'));
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
         else next.scrollLeft = position;
-        if (!samePane && !centered) revealTab(!!sameGroup);
+        if (!samePane && !aligned) revealTab(!!sameGroup);
         updateStripFade(next);
     }
     let layoutWidth = window.innerWidth;
@@ -670,11 +704,11 @@
             tabs.get(page.tab)?.touch?.cancelPaneSwipe();
             sliding?.clear();
             const strip = bar.querySelector('.workspace-tabs');
-            if (strip?.firstElementChild?.style.marginLeft) {
-                allowCenteredTabs(strip);
+            if (strip) {
+                setTabEndSpace(strip);
                 const current = strip.querySelector('.is-current');
-                if (current) strip.scrollLeft += centerOffset(strip, current);
-            } else revealTab();
+                if (current) strip.scrollLeft = tabScrollTarget(strip, current);
+            }
         }
         updateStripFade();
     });
@@ -736,7 +770,7 @@
 
     function startPage() {
         if (selectedRoot) return selectedRoot;
-        if (attentionTabs(model).some(item => item.unread)) return roots.attention;
+        if (attentionTabs(model).some(item => item.alerting)) return roots.attention;
         return model.hosts.some(host => model.connection(host.id).phase === 'online') ? roots.workspacePage : roots.home;
     }
 
@@ -937,11 +971,13 @@
             const items = attentionTabs(model);
             if (!removeNoticeCard(list, items, before, motion)) list.outerHTML = views.attentionPage(items, page);
             if (!motion.filterDirection) {
-                const count = items.filter(item => item.unread).length;
+                const count = items.filter(item => item.alerting).length;
                 content.querySelector('.home-actions [data-act="attention"]').outerHTML =
                     views.homeNavButton(page, 'attention', ui.attention, count);
             }
         } else render(true);
+        // Choose a visible row in the final layout before the animation translates it.
+        if (motion?.restore) restoreNoticeFocus(motion.restore, motion.scroll);
         // Reserve space for a taller first heading before moving the old stack.
         const shift = before && headerBottom() - oldBottom;
         if (shift > 0) {
@@ -949,7 +985,7 @@
             for (const [title, top] of headings) headings.set(title, top + shift);
         }
         if (animate) animateNotices(before, headings, motion);
-        if (!focused) return;
+        if (!focused || motion?.restore) return;
         const buttons = content.querySelectorAll('.attention-page button');
         const same = Array.from(buttons).find(button =>
             ['act', 'id', 'address'].every(key => button.dataset[key] === focused.dataset[key]));
@@ -1008,10 +1044,11 @@
         navigate({kind: 'edit', draft: draft || {}}, true);
     }
 
-    function connect(id) {
+    function connect(id, immediate = false) {
         const state = model.connection(id);
-        if (state.phase !== 'offline') return;
-        Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '', loading: true});
+        if (immediate ? !state.canRetry : state.phase !== 'offline') return;
+        Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '',
+            canRetry: false, loading: true});
         post('connect', {id});
         refreshView();
     }
@@ -1054,7 +1091,9 @@
 
     function openTerminal(id, info, direction = 1) {
         const state = model.connection(id);
-        if (!info || state.phase !== 'online' || state.identities.get(info.address)?.finished) return toast(ui.sessionChanged);
+        const identity = info && state.identities.get(info.address);
+        if (state.phase !== 'online' || !identity || identity.finished ||
+            identity.createdMs !== paneCreatedMs(info)) return toast(ui.sessionChanged);
         const tab = terminal.open(id, info);
         navigate({kind: 'terminal', tab: tab.id, direction}, ['tabs', 'terminal'].includes(page.kind));
         terminal.attach(tab);
@@ -1080,7 +1119,6 @@
         const {address} = tab.info;
         terminal.close(tab);
         if (model.selectedTab === tab.id) model.selectedTab = '';
-        if (state.resume === tab.id) state.resume = '';
         if (state.terminalChecks.get(address)?.tab === tab.id) state.terminalChecks.delete(address);
         for (let i = history.length - 1; i >= 0; i--) {
             if (history[i].tab === tab.id) history.splice(i, 1);
@@ -1310,14 +1348,24 @@
         return {node, remove: () => node.remove()};
     }
 
+    function homeViewport() {
+        const nav = content.querySelector('.home-actions').getBoundingClientRect();
+        const bounds = content.getBoundingClientRect();
+        const below = content.classList.contains('nav-bottom');
+        return {
+            left: nav.left, width: nav.width,
+            top: below ? bounds.top : nav.bottom,
+            bottom: below ? nav.top : bounds.bottom
+        };
+    }
+
     function homePreview(body, scroll) {
         const node = document.createElement('div');
         node.className = 'home-page home-preview';
         node.inert = true;
-        const bounds = content.querySelector('.home-actions').getBoundingClientRect();
+        const {left, top, width, bottom} = homeViewport();
         Object.assign(node.style, {
-            left: bounds.left + 'px', top: bounds.bottom + 'px', width: bounds.width + 'px',
-            height: content.getBoundingClientRect().bottom - bounds.bottom + 'px'
+            left: left + 'px', top: top + 'px', width: width + 'px', height: bottom - top + 'px'
         });
         node.append(body);
         document.body.append(node);
@@ -1582,14 +1630,16 @@
     }
 
     function retry(tab) {
+        if (!tab || tab.id !== page.tab || tab.state !== 'ended') return;
         const state = model.connection(tab.host);
-        if (state.phase === 'online') {
-            terminal.attach(tab);
-            updateTerminal();
-        } else {
-            state.resume = tab.id;
-            connect(tab.host);
+        tab.resume = paneCreatedMs(tab.info);
+        if (!tab.resume) return toast(ui.sessionChanged);
+        if (state.phase === 'offline') return connect(tab.host);
+        if (tab.checking || !state.identities.has(tab.info.address)) {
+            state.loading = true;
+            post('refresh', {id: tab.host});
         }
+        updateTerminal();
     }
 
     function hostForm() {
@@ -1969,8 +2019,12 @@
             case 'save': return saveHost(false);
             case 'host':
             case 'connect': return visitHost(id);
+            case 'retryNow': return connect(id, true);
             case 'disconnect':
-                model.connection(id).autoResume = null;
+                model.connection(id).canRetry = false;
+                for (const item of tabs.values()) {
+                    if (item.host === id) item.resume = 0;
+                }
                 return post('disconnect', {id});
             case 'refresh': return post('refresh', {id});
             case 'refreshAll':
@@ -2113,6 +2167,20 @@
             case 'notificationSettings': return post('notificationSettings');
             case 'language':
                 return post('language', {id});
+            case 'noticeAlert': {
+                const enabled = !model.noticeAlerts[id];
+                if (!savePreference('noticeAlert/' + id, enabled ? '1' : '0')) return;
+                model.noticeAlerts[id] = enabled;
+                button.setAttribute('aria-checked', String(enabled));
+                return;
+            }
+            case 'homeNavPosition':
+                if (model.homeNavPosition === id) return;
+                model.homeNavPosition = id;
+                savePreference('homeNavPosition', id);
+                page.scroll = content.scrollTop;
+                render(true);
+                return;
             case 'theme':
                 model.theme = id;
                 savePreference('theme', id);
@@ -2595,7 +2663,8 @@
             sessionPositions() : null;
         switch (event.type) {
             case 'phase':
-                state.reason = event.reason;
+                state.canRetry = event.auto && (event.retryInMs > 0 || event.reason === 'waitingForNetwork');
+                state.reason = event.retryInMs > 0 ? 'retryScheduled' : event.reason;
                 if (event.auto) {
                     state.phase = 'connecting';
                     const current = tabs.get(page.tab);
@@ -2610,7 +2679,7 @@
                 state.identities.clear();
                 state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
-                    canPin: event.canPin, canClose: event.canClose});
+                    canRetry: false, loading: true, canPin: event.canPin, canClose: event.canClose});
                 post('init');
                 break;
             case 'layout':
@@ -2659,6 +2728,7 @@
                 break;
             }
             case 'list': {
+                if (state.phase !== 'online') return;
                 state.loading = false;
                 const current = updateTerminals(id, state, event.terminals);
                 for (const item of tabs.values()) {
@@ -2667,20 +2737,11 @@
                     if (info) {
                         item.info = info;
                         item.checking = false;
-                        const autoMatch = state.autoResume &&
-                            page.kind === 'terminal' && page.tab === item.id &&
-                            state.autoResume.tabId === item.id &&
-                            state.autoResume.address === info.address &&
-                            state.autoResume.createdMs > 0 &&
-                            state.autoResume.createdMs === info.createdMs;
-                        if (item.id === state.resume || autoMatch) terminal.attach(item);
                     } else if (!item.checking) {
                         item.checking = true;
                         checkTerminal(id, state, item.info.address, item);
                     }
                 }
-                state.resume = '';
-                state.autoResume = null;
                 // Resolve the default once. A live update must never redirect a chosen page.
                 if (!selectedRoot && page === roots.home && !modal && state.phase === 'online') {
                     selectedRoot = startPage();
@@ -2731,6 +2792,11 @@
                 if (event.gone && (!createdMs || createdMs === check.createdMs)) {
                     return terminalGone(id, state, event.address, check.createdMs);
                 }
+                // One list retry per absence. Repeated omissions keep checking set.
+                if (!event.gone && tab?.resume && tab.checking && page.tab === tab.id &&
+                    foreground && !document.hidden && (!createdMs || createdMs === tab.resume)) {
+                    post('refresh', {id, layout: false});
+                }
                 return;
             }
             case 'ended':
@@ -2765,25 +2831,18 @@
                 break;
             case 'disconnected':
                 if (state.closing) toast(ui.closeUnknown);
-                if (event.willReconnect) {
-                    const activeTab = page.kind === 'terminal' ? tabs.get(page.tab) : null;
-                    state.autoResume = activeTab && activeTab.host === id && activeTab.info.createdMs > 0
-                        ? {tabId: activeTab.id, address: activeTab.info.address, createdMs: activeTab.info.createdMs}
-                        : null;
-                    // Keep last workspace/strip read-only during soft reconnect so the top bar does not collapse.
-                    Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
-                        loading: false, resume: '', writable: false,
-                        canPin: false, canClose: false, closing: null, layoutError: false});
-                } else {
-                    state.autoResume = null;
-                    Object.assign(state, {phase: 'offline', version: '', reason: event.reason, notice: '',
-                        terminals: [], loading: false, resume: '', spaces: [], workspace: null, writable: false,
-                        canPin: false, canClose: false, closing: null, layoutError: false});
-                }
+                // Keep the previous strip read-only while the native retry is pending.
+                Object.assign(state, {phase: event.willReconnect ? 'connecting' : 'offline',
+                    version: '', reason: event.willReconnect ? 'retryScheduled' : event.reason,
+                    notice: '', loading: false, writable: false, canRetry: false,
+                    canPin: false, canClose: false, closing: null, layoutError: false});
+                if (!event.willReconnect) Object.assign(state, {terminals: [], spaces: [], workspace: null});
                 state.pinning.clear();
                 state.terminalChecks.clear();
                 for (const item of tabs.values()) {
                     if (item.host === id) {
+                        const open = item.state === 'live' || item.state === 'attaching' || item.resume;
+                        item.resume = event.willReconnect && open ? paneCreatedMs(item.info) : 0;
                         item.checking = false;
                         terminal.end(item, event.reason || 'disconnected');
                     }
@@ -2850,7 +2909,7 @@
                 return;
             case 'resume':
                 foreground = true;
-                markVisible();
+                resumePage();
                 if (typeof event.night === 'boolean' && event.night !== night) {
                     night = event.night;
                     applyTheme();

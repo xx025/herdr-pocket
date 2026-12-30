@@ -8,6 +8,15 @@ internal class NetworkMonitorPolicy {
     @Volatile var hasNetwork: Boolean = true
         private set
 
+    @Synchronized fun snapshot(networkId: Long?): Event {
+        if (networkId != null) return onAvailable(networkId)
+        currentNetworkId?.let { return onLost(it) }
+        if (!hasNetwork) return Event.UNCHANGED
+        hasNetwork = false
+        sawInitial = true
+        return Event.INITIAL
+    }
+
     @Synchronized fun onAvailable(networkId: Long): Event {
         val previous = currentNetworkId
         if (previous == networkId && hasNetwork) return Event.UNCHANGED

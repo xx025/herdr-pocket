@@ -119,7 +119,8 @@ class SshSessionService : Service() {
                 context, 0, Intent(context, SshSessionService::class.java).setAction(action),
                 PendingIntent.FLAG_IMMUTABLE
             )
-            val title = if (count == 1) strings["activeConnection"]
+            val title = if (count == 0) strings["connectingSsh"]
+                else if (count == 1) strings["activeConnection"]
                 else strings["activeConnections"].replace("{count}", count.toString())
             val builder = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_mark_monochrome)

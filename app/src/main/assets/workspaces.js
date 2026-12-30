@@ -173,8 +173,15 @@ function noticeFingerprint(value) {
     return [first, second].map(n => (n >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
-function noticeToken(info) {
-    return noticeFingerprint([info.status || '', stateToken(info), info.message || ''].join('/'));
+function blockedKind(info) {
+    return info.status === 'blocked' && ['permission', 'question', 'auth'].includes(info.statusKind)
+        ? info.statusKind : '';
+}
+
+function noticeToken(info, kind = blockedKind(info)) {
+    // A different request needs attention even if the message is identical. Progress does not.
+    const status = kind ? 'blocked:' + kind : info.status || '';
+    return noticeFingerprint([status, stateToken(info), info.message || ''].join('/'));
 }
 
 function noticeBucket(state, info) {
@@ -183,14 +190,6 @@ function noticeBucket(state, info) {
     const token = noticeToken(info);
     if (marker === token) return 'read';
     return marker === '+' + token ? 'later' : 'unread';
-}
-
-function visibleStatus(state, info) {
-    if (info.status !== 'done') return info.status;
-    const place = state.workspace?.location.get(info.address);
-    if (place?.inherited || (!place && info.parent) || (info.turn >= 0 && info.seen >= info.turn) ||
-        noticeBucket(state, info) === 'read') return 'idle';
-    return 'done';
 }
 
 function attentionLevel(state, info) {
@@ -216,10 +215,13 @@ function attentionTabs(model) {
             if (bucket === 'read') continue;
             const place = state.workspace?.location.get(info.address);
             const key = JSON.stringify([host.id, place?.group.id, place?.tab.id || info.address]);
-            if (!items.has(key)) items.set(key, {host, place, level, unread: false, sessions: []});
+            if (!items.has(key)) items.set(key, {host, place, level, unread: false, alerting: false, sessions: []});
             const item = items.get(key);
             item.level = Math.max(item.level, level);
-            if (bucket === 'unread') item.unread = true;
+            if (bucket === 'unread') {
+                item.unread = true;
+                if (model.noticeAlerts?.[info.status] !== false) item.alerting = true;
+            }
             item.sessions.push({info, level, bucket});
         }
     }

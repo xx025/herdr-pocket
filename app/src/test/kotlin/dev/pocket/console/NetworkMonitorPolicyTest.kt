@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NetworkMonitorPolicyTest {
+    @Test fun resumeSnapshotCoversOfflineStartupAndMissedSwitches() {
+        val monitor = NetworkMonitorPolicy()
+        assertEquals(NetworkMonitorPolicy.Event.INITIAL, monitor.snapshot(null))
+        assertFalse(monitor.hasNetwork)
+        assertEquals(NetworkMonitorPolicy.Event.CHANGED, monitor.onAvailable(10))
+        assertEquals(NetworkMonitorPolicy.Event.CHANGED, monitor.snapshot(20))
+        assertEquals(NetworkMonitorPolicy.Event.UNCHANGED, monitor.onLost(10))
+        assertEquals(NetworkMonitorPolicy.Event.LOST, monitor.snapshot(null))
+    }
+
     @Test fun deduplicatesInitialAndDuplicateCallbacksAndIgnoresStaleLost() {
         val monitor = NetworkMonitorPolicy()
         assertEquals(NetworkMonitorPolicy.Event.INITIAL, monitor.onAvailable(100L))

@@ -610,6 +610,10 @@ button.terminal-title:active { background: var(--tab-pressed); }
     text-overflow: ellipsis;
     font-size: var(--caption);
 }
+.picker-title-line [data-picker-status] > :is(.status.blocked, .status.working) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .picker-title-line .status::before {
     display: inline-block;
     width: 5px;
@@ -626,6 +630,8 @@ button.terminal-title:active { background: var(--tab-pressed); }
 }
 .tab-status-counts > .status { flex: 0 1 auto; font-size: calc(var(--caption) * .9); }
 .tab-status-counts > .status::before { width: 4px; height: 4px; margin-inline-end: 2px; }
+.status.done.is-quiet { color: var(--pocket-secondary, var(--sub)); }
+.status.done.is-quiet::before { display: none; }
 .workspace-tab-row .tab-related .ico { font-size: 18px; }
 .pane-list .row > .tab-close { color: var(--sub); }
 .sr-only {
@@ -739,6 +745,8 @@ button.terminal-title:active { background: var(--tab-pressed); }
 /* Keep the list transparent above the outgoing row in the page stacking context. */
 :is(#content, .home-preview):has(.attention-page) { background: var(--pocket-canvas, #f0f4fa); }
 .dark :is(#content, .home-preview):has(.attention-page) { background: var(--pocket-canvas, #141922); }
+.notice-alerts .setting[role="switch"] { min-height: 44px; align-items: center; }
+.notice-alerts .info-line { padding-block: 4px 6px; line-height: 1.4; color: var(--sub); }
 .attention-page { padding-block: 4px 12px; }
 .notice-results > .section-title {
     margin: 2px 12px 2px 20px;

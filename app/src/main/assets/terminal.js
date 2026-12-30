@@ -1,6 +1,8 @@
 'use strict';
 
-function bindTerminalInput(term) {
+function bindTerminalInput(tab) {
+    const {term} = tab;
+    let compositionGeneration;
     const editor = term.textarea;
     const grid = term.element.querySelector('.xterm-screen');
     editor.setAttribute('autocapitalize', 'off');
@@ -54,8 +56,14 @@ function bindTerminalInput(term) {
         event.stopPropagation();
         if (event.type === 'compositionend') {
             clearPreview();
-            commitText(event.data);
+            // Android can finish a composition after the stream has been replaced.
+            const current = compositionGeneration === undefined || compositionGeneration === tab.generation;
+            compositionGeneration = undefined;
+            if (current) commitText(event.data);
             return;
+        }
+        if (event.type === 'compositionstart' || compositionGeneration === undefined) {
+            compositionGeneration = tab.generation;
         }
         preview.hidden = false;
         preview.textContent = event.data;
@@ -838,7 +846,7 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
             tab.graphics = bindTerminalGraphics(tab.term);
             tab.kitty = bindKitty(tab.term, tab.graphics);
             tab.setRendering = bindTerminalRendering(tab.term, () => tab.touch?.cancelPaneSwipe());
-            bindTerminalInput(tab.term);
+            bindTerminalInput(tab);
             tab.term.textarea.addEventListener('focus', updateKeyboardLabel);
             tab.term.textarea.addEventListener('blur', updateKeyboardLabel);
             // A different nonempty selection reuses the same buttons. Invalidate
@@ -862,6 +870,9 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
 
     function attach(tab) {
         if (tab.state === 'live' || tab.state === 'attaching') return;
+        const resume = tab.state === 'ended';
+        if (resume && !paneCreatedMs(tab.info)) return;
+        tab.resume = 0;
         tab.generation++;
         tab.state = 'attaching';
         tab.reason = '';
@@ -869,7 +880,9 @@ function terminalTabs(post, onCompose, {min = 9, max = 22} = {}, beginPaneSwipe,
         if (tab === active) fitTab(tab);
         const {cols, rows} = tab.term;
         tab.paint = {tail: '', timer: 0};
-        send(tab, 'attach', {address: tab.info.address, createdMs: paneCreatedMs(tab.info), cols, rows});
+        const target = {address: tab.info.address, createdMs: paneCreatedMs(tab.info), cols, rows};
+        if (resume) target.resume = true;
+        send(tab, 'attach', target);
     }
 
     function flushCredit(tab) {

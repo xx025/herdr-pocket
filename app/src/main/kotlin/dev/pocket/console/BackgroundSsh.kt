@@ -19,12 +19,14 @@ internal class BackgroundSsh(
     private val activity: Activity,
     private val language: AppLanguage,
     private val publish: (JSONObject) -> Unit,
+    private val serviceReady: () -> Unit,
     private val disconnectAll: () -> Unit
 ) {
     private val preferences = activity.getSharedPreferences("display", Context.MODE_PRIVATE)
     private val manager = activity.getSystemService(NotificationManager::class.java)
     private var enabled = preferences.getBoolean("backgroundSsh", true)
-    val isEnabled get() = enabled
+    val canReconnect get() = enabled && service?.started == true
+    private var recovering = false
     private var issue = if (preferences.getBoolean("backgroundBlocked", false)) "backgroundBlocked" else ""
     private var visible = false
     private var closed = false
@@ -71,7 +73,8 @@ internal class BackgroundSsh(
         jobs.forEach { it() }
     }
 
-    fun connections(count: Int) {
+    fun connections(count: Int, recovering: Boolean) {
+        this.recovering = recovering
         online = count
         refresh()
     }
@@ -132,7 +135,7 @@ internal class BackgroundSsh(
             }
             val current = service
             when {
-                !enabled || firstRequest || online == 0 -> stop()
+                !enabled || firstRequest || (online == 0 && (!recovering || current == null)) -> stop()
                 current == null && visible -> {
                     val client = Client(online, language.current)
                     val notice = SshSessionService.notification(activity, online, client.strings)
@@ -171,7 +174,10 @@ internal class BackgroundSsh(
             if (service !== this) return
             if (resultCode == SshSessionService.STARTED) {
                 started = true
-                if (closed) stop() else refresh()
+                if (closed) stop() else {
+                    refresh()
+                    if (canReconnect) serviceReady()
+                }
                 return
             }
             service = null

@@ -1,50 +1,25 @@
 package dev.pocket.console
 
-import java.util.concurrent.ConcurrentHashMap
-
 /** Pure retry policy: only hosts that completed non-interactive key login may auto-reconnect. */
 internal class ReconnectPolicy(
     private val backoffMs: LongArray = longArrayOf(2_000L, 5_000L, 10_000L)
 ) {
-    private val eligible = ConcurrentHashMap.newKeySet<String>()
-    private val attempts = ConcurrentHashMap<String, Int>()
-    private val suppressed = ConcurrentHashMap.newKeySet<String>()
-    private val waitingForNetwork = ConcurrentHashMap.newKeySet<String>()
-
-    fun recordManualConnect(hostId: String) {
-        eligible.remove(hostId)
-        suppressed.remove(hostId)
-        attempts.remove(hostId)
-        waitingForNetwork.remove(hostId)
-    }
+    // All transitions belong to the activity's main thread, including host queue delivery.
+    private val attempts = mutableMapOf<String, Int>()
+    private val waitingForNetwork = mutableSetOf<String>()
 
     fun recordConnected(hostId: String, nonInteractiveKey: Boolean) {
-        attempts.remove(hostId)
-        suppressed.remove(hostId)
-        waitingForNetwork.remove(hostId)
-        if (nonInteractiveKey) eligible.add(hostId)
-        else eligible.remove(hostId)
+        recordManualDisconnect(hostId)
+        if (nonInteractiveKey) attempts[hostId] = 0
     }
 
     fun recordManualDisconnect(hostId: String) {
-        suppressed.add(hostId)
         attempts.remove(hostId)
         waitingForNetwork.remove(hostId)
     }
 
-    fun recordHostRemoved(hostId: String) {
-        eligible.remove(hostId)
-        suppressed.remove(hostId)
-        attempts.remove(hostId)
-        waitingForNetwork.remove(hostId)
-    }
-
-    fun recordInteractiveOrAuthStop(hostId: String) {
-        eligible.remove(hostId)
-        suppressed.add(hostId)
-        attempts.remove(hostId)
-        waitingForNetwork.remove(hostId)
-    }
+    fun recordManualConnect(hostId: String) = recordManualDisconnect(hostId)
+    fun recordInteractiveOrAuthStop(hostId: String) = recordManualDisconnect(hostId)
 
     fun markWaitingForNetwork(hostId: String) {
         if (isEligible(hostId)) waitingForNetwork.add(hostId)
@@ -61,12 +36,13 @@ internal class ReconnectPolicy(
     fun prepareNetworkSwitch(activeHostIds: Collection<String>): List<String> {
         val targets = (activeHostIds + waitingForNetwork).distinct().filter { isEligible(it) }
         waitingForNetwork.clear()
-        for (id in targets) attempts.remove(id)
+        for (id in targets) attempts[id] = 0
         return targets
     }
 
     sealed class RetryDecision {
         object Stop : RetryDecision()
+        object WaitForForeground : RetryDecision()
         object WaitForNetwork : RetryDecision()
         data class RetryAfter(val delayMs: Long) : RetryDecision()
     }
@@ -77,18 +53,23 @@ internal class ReconnectPolicy(
         allowReconnect: Boolean,
         networkAvailable: Boolean = true
     ): RetryDecision {
-        if (!allowReconnect || hostId in suppressed || hostId !in eligible) return RetryDecision.Stop
+        if (!isEligible(hostId)) return RetryDecision.Stop
         if (!isTransient(reason)) {
-            if (reason in STOP_REASONS) recordInteractiveOrAuthStop(hostId)
+            recordInteractiveOrAuthStop(hostId)
             return RetryDecision.Stop
         }
         if (!networkAvailable) {
             waitingForNetwork.add(hostId)
             return RetryDecision.WaitForNetwork
         }
-        val used = attempts.getOrDefault(hostId, 0)
-        if (used >= backoffMs.size) return RetryDecision.Stop
+        waitingForNetwork.remove(hostId)
+        val used = attempts.getValue(hostId)
+        if (used >= backoffMs.size) {
+            recordManualDisconnect(hostId)
+            return RetryDecision.Stop
+        }
         attempts[hostId] = used + 1
+        if (!allowReconnect) return RetryDecision.WaitForForeground
         return RetryDecision.RetryAfter(backoffMs[used])
     }
 
@@ -100,15 +81,12 @@ internal class ReconnectPolicy(
     ): Long? = (nextDecision(hostId, reason, allowReconnect, networkAvailable) as? RetryDecision.RetryAfter)?.delayMs
 
     fun attemptsUsed(hostId: String): Int = attempts.getOrDefault(hostId, 0)
-    fun isEligible(hostId: String): Boolean = hostId in eligible && hostId !in suppressed
+    fun isEligible(hostId: String): Boolean = hostId in attempts
 
     companion object {
         private val TRANSIENT_REASONS = setOf(
-            "sshDisconnected", "coreTimeout", "sshWriteFailed", "loginTimeout", "sshUnreachable"
-        )
-        private val STOP_REASONS = setOf(
-            "hostKeyChanged", "authFailed", "invalidPrivateKey", "authInterrupted",
-            "tooManyChallenges", "invalidChallenge", "sshIncompatible", "selectKey"
+            "sshDisconnected", "coreTimeout", "sshWriteFailed", "loginTimeout", "sshUnreachable",
+            "unknownHost", "coreHandshakeTimeout"
         )
 
         fun isTransient(reason: String): Boolean = reason in TRANSIENT_REASONS

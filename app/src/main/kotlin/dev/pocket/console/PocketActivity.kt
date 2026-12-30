@@ -55,24 +55,25 @@ class PocketActivity : Activity() {
     }
     private class Active(val owner: String, val connection: Connection) {
         var online = false
+        var networkId: Long? = null
     }
     private val sessions = ConcurrentHashMap<String, Active>()
     private val reconnectPolicy = ReconnectPolicy()
     private val networkPolicy = NetworkMonitorPolicy()
-    private val pendingReconnects = ConcurrentHashMap<String, Runnable>()
-    private val reconnectGenerations = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
-    private val closingCount = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
-    private val pendingNetworkRetry = ConcurrentHashMap.newKeySet<String>()
+    // Main owns all login transitions. Only the control executor reads profiles.
+    private class Login(val auto: Boolean) {
+        var timer: Runnable? = null
+        var preparing = false
+    }
+    private val pending = mutableMapOf<String, Login>()
+    private val closing = mutableSetOf<String>()
+    private val invalidating = ConcurrentHashMap<String, Any>()
+    private var stabilizing = false
     private var connectivity: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private val networkGeneration = java.util.concurrent.atomic.AtomicLong(0L)
-    @Volatile private var lastHandledNetworkGen = 0L
     private val networkSwitchTask = Runnable { handleNetworkSwitch() }
-    private val networkLostTask = Runnable { handleNetworkLost() }
     @Volatile private var appForeground = false
 
-    private fun bumpReconnectGen(id: String): Long =
-        reconnectGenerations.getOrPut(id) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
     private lateinit var background: BackgroundSsh
     private lateinit var dialogs: LoginDialogs
     private lateinit var language: AppLanguage
@@ -92,8 +93,10 @@ class PocketActivity : Activity() {
         vault = Vault(applicationContext)
         language = AppLanguage(this)
         dialogs = LoginDialogs(this, language) { dark }
-        background = BackgroundSsh(this, language, ::deliver) {
-            onControl { sessions.keys.toList().forEach { disconnect(it) } }
+        background = BackgroundSsh(this, language, ::deliver, ::wakeRetries) {
+            // Publish the final count once so a foreground disconnect-all cannot restart the service.
+            (sessions.keys + pending.keys).forEach { disconnect(it, update = false) }
+            updateConnections()
         }
         frame = InsetsFrame(this, ::keyboardChanged)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -130,26 +133,15 @@ class PocketActivity : Activity() {
         val manager = getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                val event = networkPolicy.onAvailable(network.networkHandle)
-                if (event == NetworkMonitorPolicy.Event.CHANGED && !stopped) {
-                    main.removeCallbacks(networkLostTask)
-                    networkGeneration.incrementAndGet()
-                    main.removeCallbacks(networkSwitchTask)
-                    main.postDelayed(networkSwitchTask, NetworkMonitorPolicy.STABILIZE_MS)
-                }
+                if (!stopped) networkChanged(networkPolicy.onAvailable(network.networkHandle))
             }
 
             override fun onLost(network: Network) {
-                val event = networkPolicy.onLost(network.networkHandle)
-                if (event == NetworkMonitorPolicy.Event.LOST && !stopped) {
-                    main.removeCallbacks(networkSwitchTask)
-                    main.removeCallbacks(networkLostTask)
-                    main.postDelayed(networkLostTask, NetworkMonitorPolicy.STABILIZE_MS)
-                }
+                if (!stopped) networkChanged(networkPolicy.onLost(network.networkHandle))
             }
         }
         try {
-            manager.registerDefaultNetworkCallback(callback)
+            manager.registerDefaultNetworkCallback(callback, main)
             connectivity = manager
             networkCallback = callback
         } catch (_: RuntimeException) {
@@ -157,89 +149,46 @@ class PocketActivity : Activity() {
         }
     }
 
-    private fun closeWithBarrier(
-        id: String, old: Active, notifyDisconnect: Boolean, willReconnect: Boolean, nextPhaseReason: String? = null
-    ) {
-        val counter = closingCount.getOrPut(id) { java.util.concurrent.atomic.AtomicInteger(0) }
-        counter.incrementAndGet()
-        val retryGen = bumpReconnectGen(id)
-        main.post {
-            dialogs.cancel(old.owner)
-            updateConnections()
-            val stillCurrent = !stopped && reconnectGenerations[id]?.get() == retryGen && sessions[id] == null
-            if (notifyDisconnect && stillCurrent) {
-                deliver(hostEvent(id, json("type" to "disconnected", "reason" to "sshDisconnected", "willReconnect" to willReconnect)))
-                if (nextPhaseReason != null) {
-                    deliver(hostEvent(id, json("type" to "phase", "reason" to nextPhaseReason, "auto" to true)))
-                }
-            }
-            // Start closing only after main has delivered disconnected(+phase) so successor can never overtake it.
-            network.execute {
-                try {
-                    old.connection.close()
-                } finally {
-                    val remaining = counter.decrementAndGet()
-                    if (remaining == 0 && pendingNetworkRetry.contains(id) && !stopped) {
-                        main.post {
-                            if (!stopped && reconnectGenerations[id]?.get() == retryGen && pendingNetworkRetry.contains(id)) {
-                                onControl { attemptDeferredNetworkRetry(id) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun attemptDeferredNetworkRetry(id: String) {
-        if (stopped || sessions.containsKey(id)) {
-            pendingNetworkRetry.remove(id)
-            return
-        }
-        if ((closingCount[id]?.get() ?: 0) > 0) return
-        if (!networkPolicy.hasNetwork || (!appForeground && !background.isEnabled)) return
-        if (!reconnectPolicy.isEligible(id)) {
-            pendingNetworkRetry.remove(id)
-            return
-        }
-        if (pendingNetworkRetry.remove(id)) {
-            connect(id, auto = true)
-        }
-    }
-
-    private fun handleNetworkLost() {
-        if (stopped || networkPolicy.hasNetwork) return
-        val targets = (pendingReconnects.keys.toList() + sessions.keys.toList()).distinct()
-            .filter { reconnectPolicy.isEligible(it) }
-        for (id in targets) {
-            reconnectPolicy.markWaitingForNetwork(id)
-            pendingNetworkRetry.add(id)
-            cancelReconnect(id, notifyOffline = false)
-            val old = sessions.remove(id)
-            if (old != null) {
-                closeWithBarrier(id, old, notifyDisconnect = true, willReconnect = true, nextPhaseReason = "waitingForNetwork")
-            } else {
-                send(hostEvent(id, json("type" to "phase", "reason" to "waitingForNetwork", "auto" to true)))
-            }
-        }
+    private fun networkChanged(event: NetworkMonitorPolicy.Event) {
+        if (event == NetworkMonitorPolicy.Event.UNCHANGED) return
+        if (event == NetworkMonitorPolicy.Event.INITIAL && pending.isEmpty()) return
+        stabilizing = true
+        main.removeCallbacks(networkSwitchTask)
+        main.postDelayed(networkSwitchTask, NetworkMonitorPolicy.STABILIZE_MS)
     }
 
     private fun handleNetworkSwitch() {
-        if (stopped || !networkPolicy.hasNetwork) return
-        if (!appForeground && !background.isEnabled) return
-        val expectedNetGen = networkGeneration.get()
-        lastHandledNetworkGen = expectedNetGen
-        onControl {
-            if (stopped || !networkPolicy.hasNetwork || (!appForeground && !background.isEnabled)) return@onControl
-            if (networkGeneration.get() != expectedNetGen) return@onControl
-            val targets = reconnectPolicy.prepareNetworkSwitch(sessions.keys.toList())
-            for (id in targets) {
-                pendingNetworkRetry.add(id)
-                val old = sessions.remove(id)
-                if (old != null) {
-                    closeWithBarrier(id, old, notifyDisconnect = true, willReconnect = true, nextPhaseReason = "connectingSsh")
-                } else if ((closingCount[id]?.get() ?: 0) == 0) {
-                    attemptDeferredNetworkRetry(id)
+        stabilizing = false
+        if (stopped) return
+        val current = networkPolicy.snapshotNetworkId()
+        val stale = sessions.filterValues {
+            !it.connection.isClosed && (current == null || it.networkId != current)
+        }
+        val targets = reconnectPolicy.prepareNetworkSwitch(stale.keys + pending.keys)
+        for (id in targets) {
+            if (invalidating.containsKey(id)) continue
+            val old = sessions.remove(id)
+            if (old != null) {
+                closeWithBarrier(id, old)
+                deliver(hostEvent(id, json("type" to "disconnected", "reason" to "sshDisconnected",
+                    "willReconnect" to true)))
+            }
+            queueRetry(id)
+        }
+        updateConnections()
+    }
+
+    private fun closeWithBarrier(id: String, old: Active) {
+        dialogs.cancel(old.owner)
+        closing.add(id)
+        network.execute {
+            try {
+                old.connection.close()
+            } finally {
+                main.post {
+                    // A second switch or a user action may have replaced the request during close.
+                    closing.remove(id)
+                    startPending(id)
                 }
             }
         }
@@ -318,20 +267,23 @@ class PocketActivity : Activity() {
     override fun onResume() {
         super.onResume()
         appForeground = true
+        connectivity?.let { manager ->
+            try {
+                networkChanged(networkPolicy.snapshot(manager.activeNetwork?.networkHandle))
+            } catch (_: SecurityException) {
+                // Keep using callback state if the snapshot is unavailable.
+            }
+        }
         background.resume()
         sessions.values.forEach { active -> network.execute(active.connection::checkLogin) }
         send(json("type" to "resume", "night" to isNight()))
-        if (networkGeneration.get() > lastHandledNetworkGen && networkPolicy.hasNetwork) {
-            main.removeCallbacks(networkSwitchTask)
-            main.postDelayed(networkSwitchTask, NetworkMonitorPolicy.STABILIZE_MS)
-        }
+        wakeRetries()
     }
 
     override fun onPause() {
         appForeground = false
         mediaForegroundEpoch++
         media.cancel()
-        if (!background.isEnabled) cancelAllReconnects(notifyOffline = true)
         send(json("type" to "pause"))
         background.pause()
         super.onPause()
@@ -355,13 +307,12 @@ class PocketActivity : Activity() {
         stopped = true
         media.cancel()
         main.removeCallbacks(networkSwitchTask)
-        main.removeCallbacks(networkLostTask)
         networkCallback?.let { cb ->
             try { connectivity?.unregisterNetworkCallback(cb) } catch (_: RuntimeException) {}
         }
         networkCallback = null
         connectivity = null
-        cancelAllReconnects()
+        pending.keys.toList().forEach { cancelPending(it) }
         background.close()
         dialogs.close()
         pasteDialog?.dismiss()
@@ -415,7 +366,7 @@ class PocketActivity : Activity() {
         for (item in batch) {
             if (stopped) return
             val active = sessions[item.id]
-            if (active == null || active.owner != item.owner) continue
+            if (active == null || active.owner != item.owner || invalidating.containsKey(item.id)) continue
             when (item) {
                 is DataBatch -> {
                     val encoded = Base64.getEncoder().encodeToString(item.bytes.toByteArray())
@@ -429,28 +380,22 @@ class PocketActivity : Activity() {
                             updateConnections()
                             if (event.text("type") == "authenticating") continue
                             reconnectPolicy.recordConnected(item.id, event.optBoolean("nonInteractiveKey"))
-                            cancelReconnect(item.id)
                         }
                         "disconnected" -> {
                             sessions.remove(item.id, active)
                             dialogs.cancel(item.owner)
-                            updateConnections()
-                            val reason = event.text("reason")
                             val decision = reconnectPolicy.nextDecision(
-                                item.id, reason, appForeground || background.isEnabled,
-                                networkAvailable = networkPolicy.hasNetwork
+                                item.id, event.text("reason"), mayRetry, networkPolicy.hasNetwork
                             )
-                            val willReconnect = decision !is ReconnectPolicy.RetryDecision.Stop && !stopped
-                            event.put("willReconnect", willReconnect)
+                            event.put("willReconnect", decision !is ReconnectPolicy.RetryDecision.Stop)
                             deliver(hostEvent(item.id, event))
-                            if (!stopped) {
-                                when (decision) {
-                                    is ReconnectPolicy.RetryDecision.RetryAfter -> scheduleReconnect(item.id, decision.delayMs)
-                                    is ReconnectPolicy.RetryDecision.WaitForNetwork ->
-                                        send(hostEvent(item.id, json("type" to "phase", "reason" to "waitingForNetwork", "auto" to true)))
-                                    is ReconnectPolicy.RetryDecision.Stop -> Unit
-                                }
+                            when (decision) {
+                                is ReconnectPolicy.RetryDecision.RetryAfter -> queueRetry(item.id, decision.delayMs)
+                                ReconnectPolicy.RetryDecision.WaitForNetwork,
+                                ReconnectPolicy.RetryDecision.WaitForForeground -> queueRetry(item.id)
+                                ReconnectPolicy.RetryDecision.Stop -> Unit
                             }
+                            updateConnections()
                             continue
                         }
                     }
@@ -489,7 +434,9 @@ class PocketActivity : Activity() {
     }
 
     private fun updateConnections() {
-        background.connections(sessions.values.count { it.online })
+        val recovering = pending.values.any { it.auto } ||
+            sessions.any { (id, active) -> !active.online && reconnectPolicy.isEligible(id) }
+        background.connections(sessions.values.count { it.online }, recovering)
     }
 
     private fun snapshot(action: String, id: String = "") {
@@ -557,14 +504,12 @@ class PocketActivity : Activity() {
             "save" -> {
                 val host = Host(data.getJSONObject("host"))
                 vault.saveHost(host)
-                reconnectPolicy.recordHostRemoved(host.id)
-                disconnect(host.id, manual = true)
+                invalidateLogin(host.id)
                 snapshot(if (data.optBoolean("connect")) "saveConnect" else "save", host.id)
             }
             "remove" -> {
                 vault.deleteHost(id)
-                reconnectPolicy.recordHostRemoved(id)
-                disconnect(id, manual = true)
+                invalidateLogin(id)
                 snapshot("remove", id)
             }
             "forget" -> {
@@ -574,13 +519,10 @@ class PocketActivity : Activity() {
                         val hostId = list.optJSONObject(i)?.text("id") ?: continue
                         val candidate = try { vault.host(hostId) } catch (_: Exception) { continue }
                         if (candidate.endpoint == target.endpoint) {
-                            reconnectPolicy.recordHostRemoved(hostId)
-                            disconnect(hostId, manual = true)
+                            invalidateLogin(hostId)
                         }
                     }
                 }
-                sessions.values.filter { it.connection.host.endpoint == target.endpoint }
-                    .forEach { disconnect(it.connection.host.id, manual = true) }
                 vault.forgetPin(target)
                 snapshot("forget", id)
             }
@@ -590,8 +532,8 @@ class PocketActivity : Activity() {
                     operation == "focus" && data.optBoolean("active"))
                 connection.command(data)
             }
-            "connect" -> connect(id, auto = false)
-            "disconnect" -> disconnect(id, manual = true)
+            "connect" -> main.post { connect(id) }
+            "disconnect" -> invalidateLogin(id)
             "generate" -> saveKey(label, Identities.generate())
             "chooseKey" -> main.post { if (!stopped) chooseKey(label) }
             "pasteKey" -> main.post { if (!stopped) pasteKey(label) }
@@ -677,121 +619,153 @@ class PocketActivity : Activity() {
         }
     }
 
-    private fun cancelReconnect(id: String, notifyOffline: Boolean = false): Boolean {
-        bumpReconnectGen(id)
-        val removed = pendingReconnects.remove(id)
-        if (removed != null) {
-            main.removeCallbacks(removed)
-            if (notifyOffline && !stopped && !sessions.containsKey(id)) {
-                send(hostEvent(id, json("type" to "disconnected", "reason" to "", "willReconnect" to false)))
-            }
-            return true
+    // Invalidate on the control executor before main can launch an already prepared login.
+    private fun invalidateLogin(id: String) {
+        val token = Any()
+        invalidating[id] = token
+        main.post {
+            disconnect(id)
+            invalidating.remove(id, token)
         }
-        return false
     }
 
-    private fun cancelAllReconnects(notifyOffline: Boolean = false) {
-        for (id in pendingReconnects.keys.toList()) cancelReconnect(id, notifyOffline)
+    private val mayRetry get() = appForeground || background.canReconnect
+
+    private fun cancelPending(id: String): Login? {
+        val request = pending.remove(id)
+        request?.timer?.let(main::removeCallbacks)
+        return request
     }
 
-    private fun scheduleReconnect(id: String, delayMs: Long) {
-        pendingReconnects.remove(id)?.let { main.removeCallbacks(it) }
-        val gen = bumpReconnectGen(id)
-        send(hostEvent(id, json("type" to "phase", "reason" to "connectingSsh", "auto" to true)))
-        val task = Runnable {
-            pendingReconnects.remove(id)
-            if (stopped || sessions.containsKey(id)) return@Runnable
-            if (reconnectGenerations[id]?.get() != gen) {
-                return@Runnable
+    private fun retryPhase(id: String, delay: Long = 0) {
+        val reason = if (networkPolicy.hasNetwork) "connectingSsh" else "waitingForNetwork"
+        val phase = json("type" to "phase", "reason" to reason, "auto" to true)
+        if (delay > 0) phase.put("retryInMs", delay)
+        deliver(hostEvent(id, phase))
+    }
+
+    private fun queueRetry(id: String, delay: Long = 0) {
+        cancelPending(id)
+        val request = Login(auto = true)
+        pending[id] = request
+        if (!networkPolicy.hasNetwork) {
+            retryPhase(id)
+        } else if (delay > 0) {
+            retryPhase(id, delay)
+            val timer = Runnable {
+                if (pending[id] !== request) return@Runnable
+                request.timer = null
+                startPending(id)
             }
-            if (!appForeground && !background.isEnabled) {
-                send(hostEvent(id, json("type" to "disconnected", "reason" to "", "willReconnect" to false)))
-                return@Runnable
+            request.timer = timer
+            main.postDelayed(timer, delay)
+        } else {
+            if (!mayRetry || id in closing) retryPhase(id)
+            startPending(id)
+        }
+    }
+
+    private fun wakeRetries() {
+        if (stopped || !mayRetry) return
+        for ((id, request) in pending.toMap()) {
+            if (!request.auto) continue
+            request.timer?.let(main::removeCallbacks)
+            request.timer = null
+            startPending(id)
+        }
+    }
+
+    private fun connect(id: String) {
+        if (stopped || sessions.containsKey(id) || pending[id]?.auto == false) return
+        // A tap racing an expired timer joins the same attempt.
+        if (pending[id]?.preparing == true) return
+        cancelPending(id)
+        reconnectPolicy.recordManualConnect(id)
+        pending[id] = Login(auto = false)
+        startPending(id)
+        updateConnections()
+    }
+
+    private fun startPending(id: String) {
+        val request = pending[id] ?: return
+        if (stopped || invalidating.containsKey(id) || id in closing || request.timer != null || request.preparing) return
+        if (request.auto) {
+            if (!mayRetry || stabilizing || !networkPolicy.hasNetwork || !reconnectPolicy.isEligible(id)) return
+            retryPhase(id)
+        }
+        request.preparing = true
+        onControl {
+            val active = try {
+                createConnection(id, request.auto)
+            } catch (_: Exception) {
+                null
             }
-            onControl {
-                if (stopped || sessions.containsKey(id)) return@onControl
-                if (reconnectGenerations[id]?.get() != gen || (!appForeground && !background.isEnabled) || !reconnectPolicy.isEligible(id)) {
-                    if (!stopped && !sessions.containsKey(id)) {
-                        send(hostEvent(id, json("type" to "disconnected", "reason" to "", "willReconnect" to false)))
-                    }
-                    return@onControl
+            main.post {
+                if (stopped || invalidating.containsKey(id) || pending[id] !== request) {
+                    active?.connection?.close()
+                    return@post
                 }
-                connect(id, auto = true)
+                request.preparing = false
+                if (request.auto && (!mayRetry || stabilizing || !networkPolicy.hasNetwork)) {
+                    active?.connection?.close()
+                    return@post
+                }
+                pending.remove(id)
+                if (active == null) {
+                    reconnectPolicy.recordManualDisconnect(id)
+                    deliver(hostEvent(id, json("type" to "disconnected", "reason" to "loginSettingsUnavailable",
+                        "willReconnect" to false)))
+                    updateConnections()
+                    return@post
+                }
+                sessions[id] = active
+                val start = {
+                    if (!stopped && sessions[id] === active) {
+                        active.networkId = networkPolicy.snapshotNetworkId()
+                        network.execute {
+                            if (!stopped && !invalidating.containsKey(id) && sessions[id] === active) {
+                                active.connection.run()
+                            }
+                        }
+                    }
+                }
+                if (request.auto) start() else background.beforeLogin(start)
             }
         }
-        pendingReconnects[id] = task
-        main.postDelayed(task, delayMs)
     }
 
-    private fun connect(id: String, auto: Boolean = false) {
-        cancelReconnect(id)
-        if (!auto) reconnectPolicy.recordManualConnect(id)
-        disconnect(id, notify = false, manual = false)
+    private fun createConnection(id: String, auto: Boolean): Active {
         val owner = UUID.randomUUID().toString()
-        val connection = try {
-            val host = vault.host(id)
-            val interaction = object : SshAuth.Interaction {
-                override fun request(challenge: Challenge): Array<String>? {
-                    if (challenge.kind != Challenge.Kind.HOST_KEY) {
-                        reconnectPolicy.recordInteractiveOrAuthStop(id)
-                    }
-                    val answer = dialogs.ask(owner, host, challenge) { sessions[id]?.owner == owner }
-                    if (answer != null) {
-                        fromHost(id, owner, json("type" to "phase", "reason" to "waitingForServer"))
-                    }
-                    return answer
+        val host = vault.host(id)
+        if (auto && host.mode != "key") throw UserError("selectKey")
+        val interaction = object : SshAuth.Interaction {
+            override fun request(challenge: Challenge): Array<String>? {
+                val answer = dialogs.ask(owner, host, challenge) { sessions[id]?.owner == owner }
+                if (answer != null) {
+                    fromHost(id, owner, json("type" to "phase", "reason" to "waitingForServer"))
                 }
+                return answer
+            }
 
-                override fun notice(message: String) {
-                    fromHost(id, owner, json("type" to "notice", "message" to message.take(4096)))
-                }
-            }
-            Connection(host, vault, interaction, autoAttempt = auto, emit = { fromHost(id, owner, it) }) { tab, bytes ->
-                fromTerminal(id, owner, tab, bytes)
-            }
-        } catch (_: Exception) {
-            send(hostEvent(id, json("type" to "disconnected", "reason" to "loginSettingsUnavailable")))
-            return
-        }
-        val active = Active(owner, connection)
-        sessions[id] = active
-        if (auto) {
-            send(hostEvent(id, json("type" to "phase", "reason" to "connectingSsh", "auto" to true)))
-        }
-        main.post {
-            background.beforeLogin {
-                if (!stopped && sessions[id] === active) network.execute(connection::run)
+            override fun notice(message: String) {
+                fromHost(id, owner, json("type" to "notice", "message" to message.take(4096)))
             }
         }
+        val connection = Connection(host, vault, interaction, autoAttempt = auto, emit = { fromHost(id, owner, it) }) { tab, bytes ->
+            fromTerminal(id, owner, tab, bytes)
+        }
+        return Active(owner, connection)
     }
 
-    private fun disconnect(id: String, notify: Boolean = true, manual: Boolean = true) {
-        val wasWaiting = if (manual) {
-            reconnectPolicy.isWaitingForNetwork(id) || pendingNetworkRetry.remove(id)
-        } else false
-        val cancelledPending = if (manual) {
-            reconnectPolicy.recordManualDisconnect(id)
-            cancelReconnect(id, notifyOffline = false)
-        } else false
+    private fun disconnect(id: String, update: Boolean = true) {
+        if (stopped) return
+        reconnectPolicy.recordManualDisconnect(id)
+        val request = cancelPending(id)
         val old = sessions.remove(id)
-        if (old == null) {
-            if ((cancelledPending || wasWaiting) && notify) {
-                main.post {
-                    if (!stopped && sessions[id] == null) {
-                        deliver(hostEvent(id, json("type" to "disconnected", "message" to "", "willReconnect" to false)))
-                    }
-                }
-            }
-            return
-        }
-        main.post {
-            dialogs.cancel(old.owner)
-            updateConnections()
-            if (notify && sessions[id] == null) {
-                deliver(hostEvent(id, json("type" to "disconnected", "message" to "", "willReconnect" to false)))
-            }
-        }
-        network.execute(old.connection::close)
+        if (old == null && request == null) return
+        if (old != null) closeWithBarrier(id, old)
+        deliver(hostEvent(id, json("type" to "disconnected", "reason" to "", "willReconnect" to false)))
+        if (update) updateConnections()
     }
 
     private fun saveKey(label: String, data: ByteArray) {

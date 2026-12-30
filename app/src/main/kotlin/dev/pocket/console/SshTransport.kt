@@ -26,6 +26,7 @@ internal class SshTransport(
     private val connected: () -> Unit
 ) : Closeable, SocketFactory {
     companion object {
+        const val AUTO_LOGIN_MS = 15_000
         const val KEEP_ALIVE_MS = 20_000
     }
 
@@ -58,7 +59,7 @@ internal class SshTransport(
             }
             if (closed.get()) throw CancellationException()
             // Never preset a password. The interactive callback must see each server prompt.
-            session.connect(180_000)
+            session.connect(if (autoAttempt) AUTO_LOGIN_MS else 180_000)
         } finally {
             privateKey?.fill(0)
             jsch.removeAllIdentity()
