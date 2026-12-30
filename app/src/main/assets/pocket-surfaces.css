@@ -15,6 +15,7 @@
     --pocket-font-item: 14px;
     --pocket-font-detail: 12px;
     --pocket-gutter: 12px;
+    --home-nav-height: 48px;
 }
 :root.dark {
     --pocket-canvas: #141922;
@@ -49,6 +50,25 @@
 .pocket-home-toolbar .workspace-brand strong span { color: var(--pocket-accent); }
 .pocket-home-toolbar > .icon-button { color: var(--pocket-secondary); }
 
+/* Keep the same scroll owner and reserve the end of the list above the sticky bar. */
+#content.nav-bottom {
+    padding-bottom: 0;
+    scroll-padding-bottom: var(--home-nav-height);
+}
+#content.nav-bottom > .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 100%;
+}
+.nav-bottom .home-page { display: flex; flex-direction: column; }
+.nav-bottom .home-window { order: -1; flex: 1 0 auto; padding-bottom: 30px; }
+.nav-bottom .home-window button { scroll-margin-top: 0; }
+.nav-bottom .home-actions { top: auto; bottom: 0; flex: none; }
+#content.nav-bottom.has-notice-undo { scroll-padding-bottom: calc(var(--home-nav-height) + 84px); }
+.nav-bottom.has-notice-undo .home-window { padding-bottom: 84px; }
+.nav-bottom ~ #notice-undo { bottom: calc(var(--home-nav-height) + 12px); }
+.nav-bottom ~ #snack { bottom: calc(var(--home-nav-height) + 16px); }
+
 .home-actions {
     --home-selection-inset: 8px;
     isolation: isolate;
@@ -58,7 +78,7 @@
     background: var(--pocket-canvas);
 }
 .home-actions > button {
-    min-height: 46px;
+    min-height: calc(var(--home-nav-height) - 2px);
     padding: 4px;
     gap: 4px;
     color: var(--pocket-secondary);

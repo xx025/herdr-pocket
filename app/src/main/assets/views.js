@@ -907,6 +907,7 @@ function createViews(model, terminals) {
     }
 
     function settingsPage() {
+        const positions = [['bottom', ui.navBottom], ['top', ui.navTop]];
         const themes = [['auto', ui.system], ['light', ui.light], ['dark', ui.dark]];
         const languages = [['system', ui.system], ['en', ui.english], ['zh-CN', ui.simplifiedChinese]];
         const hint = model.backgroundIssue ? ui[model.backgroundIssue] : ui.backgroundHint;
@@ -914,6 +915,10 @@ function createViews(model, terminals) {
             <div class="inset">${choices('language', languages, locale.preference)}</div>
             ${divider}<h3 class="subheading">${esc(ui.appearance)}</h3>
             <div class="inset">${choices('theme', themes, model.theme)}</div>
+            <h3 class="subheading" id="home-nav-label">${esc(ui.homeNavPosition)}</h3>
+            <div class="inset" role="group" aria-labelledby="home-nav-label">
+                ${choices('homeNavPosition', positions, model.homeNavPosition)}
+            </div>
             ${fontControls(ui.fontSize)}
             <div class="inset"><pre class="terminal-sample" style="--terminal-font:${model.font}px">$ hc ls\n<span>Herdr Pocket</span></pre></div>
             ${divider}<h3 class="subheading">${esc(ui.connections)}</h3>

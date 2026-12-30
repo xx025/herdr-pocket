@@ -26,6 +26,7 @@
     const model = {
         hosts: [], keys: [], selectedTab: '',
         background: false, backgroundIssue: '',
+        homeNavPosition: localStorage.getItem('homeNavPosition') === 'top' ? 'top' : 'bottom',
         theme: localStorage.getItem('theme') || 'auto',
         fontRange, font: fontSize(localStorage.getItem('font')),
         host: id => model.hosts.find(host => host.id === id),
@@ -280,17 +281,21 @@
         const changes = noticeUndo;
         saveNoticeChanges(changes, true);
         clearNoticeUndo(true);
-        refreshView('notice');
+        refreshView({restore: changes, scroll});
+        toast(ui.noticeUndone);
+    }
+
+    function restoreNoticeFocus(changes, scroll) {
         content.classList.remove('has-notice-undo');
         content.scrollTop = scroll;
         let target = content.querySelector('.notice-filter-trigger');
-        const top = content.querySelector('.home-actions').getBoundingClientRect().bottom;
+        const {top, bottom} = homeViewport();
         if (target && target.getBoundingClientRect().top < top) {
             let visible;
             for (const title of content.querySelectorAll('.attention-page .row-main')) {
                 const rect = title.getBoundingClientRect();
-                if (rect.top >= innerHeight) break;
-                if (rect.top < top || rect.bottom > innerHeight) continue;
+                if (rect.top >= bottom) break;
+                if (rect.top < top || rect.bottom > bottom) continue;
                 visible ||= title;
                 const {id, address} = title.dataset;
                 if (changes.get(id)?.rows.some(row => row.address === address)) {
@@ -301,7 +306,6 @@
             target = visible || target;
         }
         target?.focus({preventScroll: true});
-        toast(ui.noticeUndone);
     }
 
     function markVisible() {
@@ -537,6 +541,7 @@
         const home = !!roots[page.kind];
         bar.classList.toggle('home-root', home);
         content.classList.toggle('home-root', home);
+        content.classList.toggle('nav-bottom', home && model.homeNavPosition === 'bottom');
         bar.classList.toggle('tabs-bg', grid);
         bar.classList.toggle('terminal-bar', hasTerminal);
         content.classList.toggle('tabs-bg', grid);
@@ -552,8 +557,13 @@
             content.replaceChildren();
             updateTerminal();
         } else {
+            const navFocus = page.kind === 'settings' && document.activeElement?.dataset.act === 'homeNavPosition'
+                ? document.activeElement.dataset.id : null;
             content.innerHTML = `<div class="page">${views.pageBody(page)}</div>`;
             content.scrollTop = restore ? (page.scroll || 0) : 0;
+            if (navFocus) {
+                content.querySelector(`[data-act="homeNavPosition"][data-id="${navFocus}"]`).focus({preventScroll: true});
+            }
         }
         bar.classList.toggle('shadow', !hasTerminal && content.scrollTop > 4);
         syncBars();
@@ -942,6 +952,8 @@
                     views.homeNavButton(page, 'attention', ui.attention, count);
             }
         } else render(true);
+        // Choose a visible row in the final layout before the animation translates it.
+        if (motion?.restore) restoreNoticeFocus(motion.restore, motion.scroll);
         // Reserve space for a taller first heading before moving the old stack.
         const shift = before && headerBottom() - oldBottom;
         if (shift > 0) {
@@ -949,7 +961,7 @@
             for (const [title, top] of headings) headings.set(title, top + shift);
         }
         if (animate) animateNotices(before, headings, motion);
-        if (!focused) return;
+        if (!focused || motion?.restore) return;
         const buttons = content.querySelectorAll('.attention-page button');
         const same = Array.from(buttons).find(button =>
             ['act', 'id', 'address'].every(key => button.dataset[key] === focused.dataset[key]));
@@ -1310,14 +1322,24 @@
         return {node, remove: () => node.remove()};
     }
 
+    function homeViewport() {
+        const nav = content.querySelector('.home-actions').getBoundingClientRect();
+        const bounds = content.getBoundingClientRect();
+        const below = content.classList.contains('nav-bottom');
+        return {
+            left: nav.left, width: nav.width,
+            top: below ? bounds.top : nav.bottom,
+            bottom: below ? nav.top : bounds.bottom
+        };
+    }
+
     function homePreview(body, scroll) {
         const node = document.createElement('div');
         node.className = 'home-page home-preview';
         node.inert = true;
-        const bounds = content.querySelector('.home-actions').getBoundingClientRect();
+        const {left, top, width, bottom} = homeViewport();
         Object.assign(node.style, {
-            left: bounds.left + 'px', top: bounds.bottom + 'px', width: bounds.width + 'px',
-            height: content.getBoundingClientRect().bottom - bounds.bottom + 'px'
+            left: left + 'px', top: top + 'px', width: width + 'px', height: bottom - top + 'px'
         });
         node.append(body);
         document.body.append(node);
@@ -2113,6 +2135,13 @@
             case 'notificationSettings': return post('notificationSettings');
             case 'language':
                 return post('language', {id});
+            case 'homeNavPosition':
+                if (model.homeNavPosition === id) return;
+                model.homeNavPosition = id;
+                savePreference('homeNavPosition', id);
+                page.scroll = content.scrollTop;
+                render(true);
+                return;
             case 'theme':
                 model.theme = id;
                 savePreference('theme', id);
