@@ -10,16 +10,19 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.2.4 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.4/herdr-pocket-0.2.4.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.2.5 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.5/herdr-pocket-0.2.5.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.5/herdr-pocket-0.2.5.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.2.4.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.4.apk
+sha256sum -c herdr-pocket-0.2.5.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.5.apk
 ```
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.4). Open the APK on your phone to install it. Install over v0.2.3 or earlier 0.2.4 previews to keep your saved hosts and keys.
+The v0.2.5 APK (build 39) is 8,823,114 bytes. Its SHA-256 is `50dfa198949f4e4f3631afdecbae55c2d97c0400e63c0f028df34cd3ca424e97`.
 
-**Already using Preview 11?** You have the exact same APK as the stable 0.2.4 release (build 36). You can keep using it without reinstalling.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.5). Open the APK on your phone to install it.
+
+- **Upgrading from v0.2.4 or v0.2.5 Preview 1 or 2?** Install the APK over your existing app to keep your saved hosts and keys.
+- **Already using v0.2.5 Preview 3 (build 39)?** The stable release uses the same APK. You can skip installation.
 
 ## Choose a language
 
@@ -38,9 +41,13 @@ On Linux or macOS, the optional [Herdr Pocket plugin](../plugins/pocket/) shows 
 
 ## Check alerts
 
-Swipe left or right on a list row or an empty area of the home screen to move between **Alerts**, **Workspaces** and **My hosts**. Before you choose a section, the first connection opens **Alerts** if there are updates, or **Workspaces** otherwise.
+The home navigation bar defaults to the bottom on a fresh install or an upgrade with no saved preference. To move it above the list, open **⋮ → Settings** on the home screen and select **Top** under **Home navigation position** in the **Appearance** section. Tap **Alerts**, **Workspaces** or **My hosts**, or swipe left or right across the list to switch sections.
 
-The bell counts tabs with updates. Two panes in the same tab count once. **Needs you** lists input requests and errors before new completions under **Done**. If saved hosts share a name, check the SSH account and address shown on the alert.
+On the home screen, open **⋮ → Settings → Alert indicators** to choose which Herdr Core states should get your attention. **Needs input**, **Error** and **Done** are all on by default. Turning a state off hides its icon in Alerts. The entries and their status text stay visible.
+
+The bell counts each tab with an unread alert for an enabled state once, even if several panes qualify. **Later** items do not count. If you haven’t picked a section yet, the first connection opens **Alerts** when this count is positive and **Workspaces** otherwise.
+
+**Needs you** groups input requests and errors above new completions under **Done**. If saved hosts share a name, check the SSH account and address on the alert.
 
 **Alerts** has two views, **Unread** and **Later**. Each compact row shows the task name above its status and message preview, if available. Multiple alerts from the same tab share a heading. Tap the name or preview to open that pane. TalkBack reads the full host and terminal details.
 
@@ -68,6 +75,8 @@ Use **All workspaces** to find a project. After you select a workspace, the pick
 
 Expand a workspace to see its terminals. A single-pane tab shares one row with its terminal. Split tabs have a heading and one row per session. The terminal ID, such as `t3`, comes before long paths so it stays visible on narrow screens. Tap the count at the right of the terminal’s top bar to see each tab’s title and agent status side by side, including tabs you haven’t opened. Tabs with multiple agents show counts by status.
 
+When Herdr Core provides details, **Needs input** can show **Needs approval**, **Needs an answer** or **Needs verification**. **Working** can include a percentage. After you mark a completion alert as read, the task still shows **Done** in the workspace.
+
 **Swipe across the terminal** with one finger. Swipe left to go forward or right to go back, even in full-screen programs. A swipe moves one pane at a time in desktop order. After the last pane it opens the next tab, including tabs you haven’t opened on your phone. Swiping stops at either end of the workspace. Start near the middle of the screen to avoid Android’s Back gesture.
 
 On the home screen and in the terminal, drag sideways to bring the next view into sight. Lift your finger to switch. A short drag or a swipe past either end springs back. If the next pane hasn’t loaded yet, you may see its name at the edge as you drag.
@@ -76,7 +85,7 @@ Tapping a home section or another terminal tab also slides the view sideways. Ta
 
 When Android requests reduced motion, the view stays still while you drag. A successful swipe switches views immediately on release. Taps, alert updates and menus also skip their transitions.
 
-**Swipe along the top bar** to browse terminal tabs in their original order. Tap a tab to bring it into view. The tab bar centers it when space allows. With reduced motion enabled in Android, the tab moves into place immediately.
+**Swipe along the top bar** to browse terminal tabs in order. The first tab sits flush left. Tap another tab to bring it into view. The bar centers it when space allows, even for the last tab. With reduced motion enabled in Android, the tab moves into place immediately.
 
 The active tab uses a compact single line. Split tabs show the current pane ID beside the title. The bar follows the host’s order and includes running tabs removed from this device. Faded edges indicate more tabs. Tap the active split tab to open the pane list under its name. Herdr Pocket shows one pane at a time, preserves the desktop layout and independent output streams, and pauses rendering for hidden panes. If you end the active pane, another available pane in the same tab takes its place.
 
@@ -157,9 +166,19 @@ One notification shows the SSH connection count. Tap **Return** to reopen Herdr 
 
 If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **Notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
 
-After sign-in, Herdr Pocket allows time for brief network interruptions to clear. A previously successful non-interactive key login waits with **Waiting for network…** when offline and retries a limited number of times once the network changes or returns, provided the same host is reachable on the new network. You can cancel during retry, and disconnecting manually keeps the host offline. If a verification code is required, authentication fails, or SSH disconnects manually, use **Reconnect** on the disconnection prompt and enter a fresh code if prompted. You can resume a terminal that’s still running on the host.
+### Resume after a network interruption
 
-On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a neutral static privacy card with the app icon (the dark-mode card is now lightened to `#343A43`) and screenshot protection; tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
+Herdr Pocket can reconnect automatically after a temporary disconnect if you signed in successfully with an SSH key without an interactive prompt for a password, key passphrase or verification code. Background retries require an already running **Background SSH** service. Otherwise, return to the app to resume.
+
+- **Waiting for network…** means the phone has no active network. When the network returns or changes, the app tries to reach the same host. On the same network, the app waits 2, 5 and then 10 seconds before up to three retries.
+- During **Waiting for network…** or **Waiting to retry…**, tap **Retry now** on the host page or in the terminal to try immediately. Tap **Cancel** to stop. A manual disconnect keeps the host offline.
+- If authentication fails, the host key changes or the server requests input, automatic retries stop. Verify any changed fingerprint with the server administrator. Use **Reconnect** to sign in manually and enter a fresh code if prompted.
+
+After reconnecting, the app resumes the terminal on the same page when the host, terminal address and creation time match the original session. If the session ended or was replaced, open **Workspaces** to choose an available terminal.
+
+### Privacy in Recents
+
+On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a neutral static privacy card with the app icon and screenshot protection. Tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
 
 ## If saved data won’t load
 
@@ -186,4 +205,4 @@ The APK includes [license files](../app/src/main/assets/vendor/) for JSch, Bounc
 
 [Workspaces](images/showcase/en/01-workspace.png) · [Alerts](images/showcase/en/02-alerts.png) · [Terminal](images/showcase/en/03-terminal.png) · [Pane picker](images/showcase/en/04-panes.png)
 
-The terminal screenshot shows a build-duration chart below the centered Build tab. All screenshots were taken in Chromium using synthetic data.
+The workspace and alert screenshots show the default bottom navigation. In the terminal, the first tab starts at the left edge and the build chart appears inline. All screenshots were taken in Chromium using synthetic data.
