@@ -10,20 +10,20 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.2.6 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.2.7 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.7/herdr-pocket-0.2.7.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.7/herdr-pocket-0.2.7.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.2.6.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.6.apk
+sha256sum -c herdr-pocket-0.2.7.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.7.apk
 ```
 
-Herdr Pocket v0.2.6 (build 44) · 8,843,594 bytes · SHA-256 `e9e2f9258867a2fb8cf718db9301b605b26fa21eb39eae25ea4e64f05651c15f`
+Herdr Pocket v0.2.7 (build 45) · 8,847,690 bytes · SHA-256 `7f4691c65b93e6b08e3ccd56af2492b05c844643a36b8c518a33f9faeb7a4acc`
 
-This APK is identical to `v0.2.6-preview.5`; if you already installed that preview, you do not need to reinstall.
+This APK is identical to `v0.2.7-preview.1`; if you already installed that preview, you do not need to reinstall.
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.6). Open the APK on your phone to install it.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.7). Open the APK on your phone to install it.
 
-Install v0.2.6 over v0.2.5 to keep your saved hosts and keys.
+Install v0.2.7 over v0.2.6 to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -185,7 +185,7 @@ After reconnecting, the app resumes the terminal on the same page when the host,
 
 ### Privacy in Recents
 
-When you leave the app or open Recents, Herdr Pocket covers the window with a theme-matched privacy cover showing the app mark, hides the keyboard, and obscures active dialogs. On Android 9–12, screenshot protection is applied only while covered so foreground screenshots still work. On Android 13 (API 33) and later, system Recents screenshot protection is also enabled. Depending on the Android version and launcher, Recents may show a plain solid color card or briefly display the system’s live transition frame. On some phones, dragging another app’s floating window can also trigger the privacy cover.
+When you enter Recents, Herdr Pocket immediately hides the window contents, hides the keyboard, and obscures active dialogs. After staying on a live Recents card for about 1.2 seconds, the app mark fades in. On Android 9–12, screenshot protection is applied only while covered so foreground screenshots still work. On Android 13 (API 33) and later, system Recents screenshot protection is also enabled. Android-managed static cards may show only the theme background color, and behavior can vary across Android versions, launchers, and devices.
 
 ## If saved data won’t load
 

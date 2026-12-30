@@ -10,20 +10,20 @@ Herdr Pocket 是独立开发的 Herdr Core Android 客户端。通过 SSH 连上
 
 Herdr Pocket 需要 Android 9 或更高版本及较新的 Android System WebView。若启动时提示版本过旧，请更新 WebView 后重新打开应用。部分 Android 9 设备使用 Chrome 提供 WebView，需要更新 Chrome。
 
-将 [v0.2.6 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
+将 [v0.2.7 安装包](https://github.com/xx025/herdr-pocket/releases/download/v0.2.7/herdr-pocket-0.2.7.apk)和 [SHA-256 校验文件](https://github.com/xx025/herdr-pocket/releases/download/v0.2.7/herdr-pocket-0.2.7.apk.sha256)下载到同一目录，在该目录执行以下命令。第二条命令需要 Android SDK Build Tools。
 
 ```sh
-sha256sum -c herdr-pocket-0.2.6.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.6.apk
+sha256sum -c herdr-pocket-0.2.7.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.7.apk
 ```
 
-Herdr Pocket v0.2.6（构建 44）· 8,843,594 字节 · SHA-256 `e9e2f9258867a2fb8cf718db9301b605b26fa21eb39eae25ea4e64f05651c15f`
+Herdr Pocket v0.2.7（构建 45）· 8,847,690 字节 · SHA-256 `7f4691c65b93e6b08e3ccd56af2492b05c844643a36b8c518a33f9faeb7a4acc`
 
-本安装包与 `v0.2.6-preview.5` 完全相同，已安装该预览版的用户无需重装。
+本安装包与 `v0.2.7-preview.1` 完全相同，已安装该预览版的用户无需重装。
 
-确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.6)中的证书指纹一致。在手机上打开 APK 安装。
+确认文件校验通过，并核对签名证书的 SHA-256 与[发布说明](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.7)中的证书指纹一致。在手机上打开 APK 安装。
 
-从 v0.2.5 升级时可直接覆盖安装，保留已保存的主机和密钥。
+从 v0.2.6 升级时可直接覆盖安装，保留已保存的主机和密钥。
 
 ## 选择语言
 
@@ -185,7 +185,7 @@ Herdr Pocket v0.2.6（构建 44）· 8,843,594 字节 · SHA-256 `e9e2f9258867a2
 
 ### 最近任务中的隐私保护
 
-离开应用或进入最近任务时，Herdr Pocket 会显示与当前主题匹配的静态隐私封面（居中显示应用标志），同时收起键盘并遮盖已打开的对话框。在 Android 9–12 上，仅在遮盖期间启用防截屏保护，以便前台正常截屏；在 Android 13（API 33）及以上系统中，同时启用最近任务防截屏保护。受 Android 版本或桌面启动器影响，最近任务卡片可能显示为纯色，或短暂显示系统的实时过渡画面。部分手机在拖动其他应用悬浮窗时也可能误触隐私封面。
+进入最近任务时，Herdr Pocket 会先遮住窗口内容，同时收起键盘并遮盖已打开的对话框；在实时卡片停留约 1.2 秒后，应用标志才淡入。在 Android 9–12 上，仅在遮盖期间启用防截屏保护，以便前台正常截屏；在 Android 13（API 33）及以上系统中，同时启用最近任务防截屏保护。由 Android 管理的静态卡片可能只显示主题底色，各版本、桌面启动器与机型的实际显示可能不同。
 
 ## 无法读取本机数据时
 

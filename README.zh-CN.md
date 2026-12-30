@@ -3,7 +3,7 @@
 <p align="center">Herdr Pocket 是一款独立的 Herdr Core 安卓客户端，可通过 SSH 查看 AI 智能体的进度、接手远程终端。</p>
 
 <p align="center">
-  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk"><strong>下载&nbsp;APK</strong></a> ·
+  <a href="https://github.com/xx025/herdr-pocket/releases/download/v0.2.7/herdr-pocket-0.2.7.apk"><strong>下载&nbsp;APK</strong></a> ·
   <a href="docs/README.zh-CN.md">指南</a> ·
   <a href="plugins/pocket/">插件</a> ·
   <a href="README.md">English</a>
