@@ -6,6 +6,7 @@ internal class ReconnectPolicy(
 ) {
     // All transitions belong to the activity's main thread, including host queue delivery.
     private val attempts = mutableMapOf<String, Int>()
+    private val opening = mutableSetOf<String>()
     private val waitingForNetwork = mutableSetOf<String>()
     private val exhausted = mutableSetOf<String>()
 
@@ -16,8 +17,7 @@ internal class ReconnectPolicy(
 
     fun recordManualDisconnect(hostId: String) {
         attempts.remove(hostId)
-        waitingForNetwork.remove(hostId)
-        exhausted.remove(hostId)
+        clearTransientState(hostId)
     }
 
     fun recordManualConnect(hostId: String) = recordManualDisconnect(hostId)
@@ -25,16 +25,18 @@ internal class ReconnectPolicy(
 
     /** Clears pending network/exhaustion flags for a manual retry while keeping auto eligibility. */
     fun clearTransientState(hostId: String) {
+        opening.remove(hostId)
         waitingForNetwork.remove(hostId)
         exhausted.remove(hostId)
     }
 
-    /** A saved profile may need a user prompt. Probe once per opening, then wait for user action. */
+    /** Each real app entry starts one bounded round per offline, unpaused host. */
     fun prepareOpen(saved: Set<String>, busy: Set<String>): List<String> {
         val targets = saved.filter { it.isNotEmpty() && it !in busy }
         for (id in targets) {
-            // Preserve the bounded resume budget after an outage, even on repeated app switches.
-            attempts[id] = if (exhausted.remove(id)) backoffMs.size else 0
+            opening.add(id)
+            attempts[id] = 0
+            exhausted.remove(id)
             waitingForNetwork.remove(id)
         }
         return targets
@@ -46,6 +48,21 @@ internal class ReconnectPolicy(
 
     fun isWaitingForNetwork(hostId: String): Boolean = hostId in waitingForNetwork
     fun isExhausted(hostId: String): Boolean = hostId in exhausted
+
+    // A network handoff can interrupt an active login before its failure callback arrives.
+    // Waiting for a network or for a timer has not started a new login yet.
+    fun exhaustedOnHandoff(hostId: String): Boolean =
+        hostId in opening && reserveRetry(hostId) == null
+
+    private fun reserveRetry(hostId: String): Long? {
+        val used = attempts.getValue(hostId)
+        if (used >= backoffMs.size || (hostId in opening && used >= MAX_OPEN_RETRIES)) {
+            exhausted.add(hostId)
+            return null
+        }
+        attempts[hostId] = used + 1
+        return backoffMs[used]
+    }
 
     fun drainWaitingForNetwork(): List<String> {
         val result = waitingForNetwork.filter { isEligible(it) }
@@ -60,10 +77,10 @@ internal class ReconnectPolicy(
         val excluded = excludedHostIds.toSet()
         val targets = (activeHostIds + waitingForNetwork + exhausted)
             .distinct()
-            .filter { it !in excluded && isEligible(it) }
+            .filter { it !in excluded && isEligible(it) && !(it in opening && it in exhausted) }
         waitingForNetwork.removeAll(targets.toSet())
         exhausted.removeAll(targets.toSet())
-        for (id in targets) attempts[id] = 0
+        for (id in targets) if (id !in opening) attempts[id] = 0
         return targets
     }
 
@@ -86,18 +103,14 @@ internal class ReconnectPolicy(
             return RetryDecision.Stop
         }
         if (!networkAvailable) {
+            if (hostId in opening && reserveRetry(hostId) == null) return RetryDecision.Stop
             waitingForNetwork.add(hostId)
             return RetryDecision.WaitForNetwork
         }
         waitingForNetwork.remove(hostId)
-        val used = attempts.getValue(hostId)
-        if (used >= backoffMs.size) {
-            exhausted.add(hostId)
-            return RetryDecision.Stop
-        }
-        attempts[hostId] = used + 1
+        val delay = reserveRetry(hostId) ?: return RetryDecision.Stop
         if (!allowReconnect) return RetryDecision.WaitForForeground
-        return RetryDecision.RetryAfter(backoffMs[used])
+        return RetryDecision.RetryAfter(delay)
     }
 
     fun nextDelayMs(
@@ -111,6 +124,9 @@ internal class ReconnectPolicy(
     fun isEligible(hostId: String): Boolean = hostId in attempts
 
     companion object {
+        // The initial login counts as attempt one. Established sessions keep their own backoff.
+        private const val MAX_OPEN_RETRIES = 2
+
         private val TRANSIENT_REASONS = setOf(
             "sshDisconnected", "coreTimeout", "sshWriteFailed", "loginTimeout", "sshUnreachable",
             "unknownHost", "coreHandshakeTimeout"

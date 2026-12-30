@@ -173,8 +173,11 @@ class PocketActivity : Activity() {
             val old = sessions.remove(id)
             if (old != null) {
                 closeWithBarrier(id, old)
+                val exhausted = reconnectPolicy.exhaustedOnHandoff(id)
                 deliver(hostEvent(id, json("type" to "disconnected", "reason" to "sshDisconnected",
-                    "willReconnect" to true)))
+                    "willReconnect" to !exhausted, "auto" to true, "resumeEligible" to exhausted,
+                    "canPauseStartup" to (id in startupHosts))))
+                if (exhausted) continue
             }
             queueRetry(id)
         }

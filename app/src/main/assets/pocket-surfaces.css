@@ -119,175 +119,71 @@
     background: var(--pocket-canvas);
 }
 
-.workspace-reconnect-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 6px var(--pocket-gutter) 2px;
-}
-.workspace-reconnect-list.is-multi {
-    gap: 6px;
-}
-.workspace-reconnect-card {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-    padding: 9px 12px;
-    border-radius: 16px;
-    border: 1px solid var(--pocket-outline);
-    background: var(--pocket-surface);
-    color: var(--pocket-ink);
-}
-.workspace-reconnect-list.is-multi .workspace-reconnect-card {
-    gap: 3px;
-    padding: 8px 11px;
-}
-.workspace-reconnect-card.is-failed {
-    border-color: color-mix(in srgb, var(--red) 40%, var(--pocket-outline));
-}
-.workspace-reconnect-card.is-verify,
-.workspace-reconnect-card.is-waiting,
-.workspace-reconnect-card.is-backoff {
-    border-color: color-mix(in srgb, var(--alert) 35%, var(--pocket-outline));
-}
-.workspace-reconnect-head {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-}
-.workspace-reconnect-head > .ico,
-.workspace-reconnect-head > .spin {
-    flex: none;
-    color: var(--pocket-accent);
-}
-.workspace-reconnect-card.is-failed .workspace-reconnect-head > .ico { color: var(--red); }
-.workspace-reconnect-card.is-verify .workspace-reconnect-head > .ico,
-.workspace-reconnect-card.is-waiting .workspace-reconnect-head > .ico,
-.workspace-reconnect-card.is-backoff .workspace-reconnect-head > .ico { color: var(--alert); }
-.workspace-reconnect-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 1px 6px;
-    min-width: 0;
-    flex: 1;
-}
-.workspace-reconnect-title strong {
-    font-size: var(--pocket-font-item);
-    line-height: 1.25;
-    min-width: 0;
-}
-.workspace-reconnect-title small {
-    font-size: var(--pocket-font-detail);
-    color: var(--pocket-secondary);
-    overflow-wrap: anywhere;
-    min-width: 0;
-}
-.workspace-reconnect-label {
-    margin: 0;
-    font-size: var(--pocket-font-item);
-    font-weight: 500;
-    color: var(--pocket-ink);
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-}
-.workspace-reconnect-card.is-failed .workspace-reconnect-label { color: var(--red); }
-.workspace-reconnect-card.is-verify .workspace-reconnect-label { color: var(--alert); }
-.workspace-reconnect-detail {
-    margin: 0;
-    font-size: var(--pocket-font-detail);
-    color: var(--pocket-secondary);
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-}
-.workspace-reconnect-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-top: 2px;
-}
-.workspace-reconnect-actions > button {
-    min-height: 44px;
-    padding: 6px 12px;
-    border-radius: var(--pocket-radius-control);
-    font-size: var(--pocket-font-detail);
-}
-.workspace-reconnect-actions > button:not(.primary) {
-    background: var(--pocket-control);
-    color: var(--pocket-ink);
-}
 .workspace-saved-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px var(--pocket-gutter) 4px;
+    padding: 10px var(--pocket-gutter) 12px;
+    color: var(--pocket-ink);
 }
 .workspace-saved-row {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-width: 0;
-    min-height: 48px;
-    padding: 4px 6px 4px 10px;
-    border-radius: 14px;
-    border: 1px solid var(--pocket-outline);
-    background: var(--pocket-surface);
-    color: var(--pocket-ink);
+    min-height: 60px;
+    padding: 3px 2px 3px 12px;
 }
-.workspace-saved-main {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1;
-    min-width: 0;
-    min-height: 44px;
-    padding: 4px 2px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    text-align: start;
+.workspace-saved-row + .workspace-saved-row {
+    border-top: 1px solid var(--pocket-outline);
 }
-.workspace-saved-main > .ico {
+.workspace-saved-row > .ico,
+.workspace-saved-row > .spin {
     flex: none;
     color: var(--pocket-secondary);
+    margin-inline-end: 10px;
 }
-.workspace-saved-row.is-online .workspace-saved-main > .ico,
-.workspace-saved-row.is-connecting .workspace-saved-main > .spin {
-    color: var(--pocket-accent);
-}
-.workspace-saved-main > .spin {
-    flex: none;
-}
+.workspace-saved-row.is-connecting > .spin { color: var(--pocket-accent); }
 .workspace-saved-info {
     display: flex;
     flex-direction: column;
     min-width: 0;
     flex: 1;
+    gap: 2px;
+    padding-block: 5px;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
 }
 .workspace-saved-info strong {
     font-size: var(--pocket-font-item);
-    line-height: 1.25;
+    font-weight: 500;
+    text-wrap: balance;
 }
 .workspace-saved-info small {
     font-size: var(--pocket-font-detail);
     color: var(--pocket-secondary);
-    line-height: 1.3;
-    overflow-wrap: anywhere;
 }
 .workspace-saved-row > .text-button {
-    flex: none;
     min-height: 44px;
-    padding: 6px 10px;
-    font-size: var(--pocket-font-detail);
+    min-width: 44px;
+    max-width: 42%;
+    padding: 6px 8px;
+    font-size: var(--pocket-font-item);
+    color: var(--pocket-accent);
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
+.workspace-saved-row > .text-button:last-child { margin-inline-end: 6px; }
+.workspace-saved-row > .icon-button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    color: var(--pocket-secondary);
+}
+.workspace-saved-row > .icon-button .ico { font-size: 20px; }
+.workspace-saved-row > button:active { background: var(--pocket-control); }
 @media (max-width: 359px) {
-    .workspace-reconnect-card { padding: 10px 12px; }
-    .workspace-reconnect-actions > button { padding: 8px 12px; }
-    .workspace-saved-row { flex-wrap: wrap; padding: 6px 8px; }
-    .workspace-saved-row > .text-button { margin-inline-start: auto; }
+    .workspace-saved-row { padding-inline-start: 10px; }
+    .workspace-saved-row > .ico, .workspace-saved-row > .spin { display: none; }
+    .workspace-saved-row > .text-button {
+        font-size: var(--pocket-font-detail);
+        padding-inline: 4px;
+    }
 }
 
 .home-hosts { color: var(--pocket-ink); }

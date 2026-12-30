@@ -767,23 +767,20 @@ button.terminal-title:active { background: var(--tab-pressed); }
     margin-right: 6px;
     white-space: nowrap;
 }
-.notice-filter-trigger,
-.notice-mark-all {
+.notice-filter-trigger {
     min-height: 44px;
     min-width: 44px;
     padding-inline: 8px;
     font-size: var(--pocket-font-item, var(--body));
     color: var(--pocket-accent, var(--primary));
     border-radius: var(--pocket-radius-control, 12px);
-}
-.notice-filter-trigger {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 4px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
 }
-.notice-mark-all { flex-shrink: 1; text-align: center; }
 .notice-filter-trigger .notice-bookmark { width: 17px; height: 17px; }
 .attention-tab {
     margin-inline: 12px;
@@ -856,6 +853,8 @@ button.terminal-title:active { background: var(--tab-pressed); }
     font: 600 15px/1 system-ui;
     background: color-mix(in srgb, currentColor 11%, transparent);
 }
+.attention-tab .status.is-muted { visibility: hidden; }
+.attention-tab .status.is-seen { color: var(--pocket-secondary, var(--sub)); }
 .attention-tab .status::before { display: none; }
 .attention-tab .row-main :is(.status.done, .status.working, .status.idle) { background: transparent; }
 .attention-tab .status:is(.done, .working, .idle)::before {
@@ -891,21 +890,20 @@ button.terminal-title:active { background: var(--tab-pressed); }
     border-radius: var(--pocket-radius-control, 12px);
     color: var(--pocket-secondary, var(--sub));
 }
-.attention-tab .session-row > .notice-read { color: var(--pocket-accent, var(--primary)); }
+.attention-tab .session-row > [data-bucket="later"] { color: var(--pocket-accent, var(--primary)); }
 .attention-tab .session-row > .icon-button:active {
     background-color: var(--pocket-selected, var(--selected));
     color: var(--pocket-selected-ink, var(--selected-ink));
 }
 @media (max-width: 399px) {
     .notice-results > .section-title { margin-inline: 12px 8px; gap: 2px; }
-    .notice-filter-trigger, .notice-mark-all {
+    .notice-filter-trigger {
         padding-inline: 4px;
         font-size: var(--pocket-font-detail, var(--caption));
     }
 }
 @media (max-width: 359px) {
     .notice-results > .section-title h2 { font-size: var(--pocket-font-item, var(--body)); }
-    .notice-later-label { display: none; }
     .attention-heading, .attention-tab .session-row > .row-main {
         padding-left: 8px;
         column-gap: 5px;

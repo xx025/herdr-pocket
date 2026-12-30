@@ -36,8 +36,7 @@
         connection(id) {
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
-                    spaces: [], writable: false, autoState: '', resumeEligible: false, canPauseStartup: false,
-                    manualRetry: false, canRetry: false, pinning: new Set(),
+                    spaces: [], writable: false, canPauseStartup: false, canRetry: false, pinning: new Set(),
                     lastPane: new Map(), identities: new Map(), terminalChecks: new Map(),
                     notices: loadMarkers('notices/' + id)});
             }
@@ -195,7 +194,7 @@
         undoBar.querySelector('button').remove();
         if (restoring) return; // Keep the scroll range until the restored rows are back.
         content.classList.remove('has-notice-undo');
-        if (focused && page.kind === 'attention') content.querySelector('.notice-filter-trigger')?.focus({preventScroll: true});
+        if (focused && page.kind === 'attention') firstAgentControl()?.focus({preventScroll: true});
     }
 
     function validNoticeUndo() {
@@ -236,7 +235,11 @@
         page.noticeTab = id;
         content.scrollTop = 0;
         refreshView({filterDirection: id === 'later' ? 1 : -1});
-        content.querySelector('.notice-filter-trigger')?.focus({preventScroll: true});
+        firstAgentControl()?.focus({preventScroll: true});
+    }
+
+    function firstAgentControl() {
+        return content.querySelector('.attention-page button') || content.querySelector('[data-act="attention"]');
     }
 
     // Update elapsed labels in place so a minute tick cannot replace a pressed row.
@@ -248,24 +251,19 @@
         }
     }, 60000);
 
-    function markNotices(bucket, label, button) {
-        if (page.kind !== 'attention' || !content.contains(button)) return;
-        const {id, address} = button.dataset;
-        const shown = button.closest('.session-row')?.querySelector('.row-main').dataset.notice;
+    function markNotices(bucket, label, target) {
+        if (page.kind !== 'attention' || !target) return;
         const pending = refreshPending;
         finishNoticeSlide();
-        // A deferred list can contain unseen new messages, especially for Mark all.
-        if (pending && shown === undefined) return;
+        if (target.all && (pending || page.noticeTab === 'later')) return;
         const changes = new Map();
-        const filter = page.noticeTab || 'unread';
         for (const {host, sessions} of attentionTabs(model)) {
-            if (id && host.id !== id) continue;
+            if (!target.all && host.id !== target.id) continue;
             const state = model.connection(host.id);
-            for (const session of sessions) {
-                const {info} = session;
-                if (session.bucket !== filter || (id ? info.address !== address : filter !== 'unread')) continue;
+            for (const {info, bucket: current} of sessions) {
+                if (current !== target.bucket || (!target.all && info.address !== target.address)) continue;
                 const token = noticeToken(info);
-                if (pending && token !== shown) return;
+                if (!target.all && token !== target.notice) return;
                 const before = state.notices.get(info.address);
                 const after = bucket === 'read' ? token : bucket === 'later' ? '+' + token : undefined;
                 if (!changes.has(host.id)) changes.set(host.id, {state, rows: []});
@@ -305,7 +303,7 @@
     function restoreNoticeFocus(changes, scroll) {
         content.classList.remove('has-notice-undo');
         content.scrollTop = scroll;
-        let target = content.querySelector('.notice-filter-trigger');
+        let target = firstAgentControl();
         const {top, bottom} = homeViewport();
         if (target && target.getBoundingClientRect().top < top) {
             let visible;
@@ -443,6 +441,7 @@
             post('cancelClose', {id: modal.id, request: modal.request});
         }
         const panes = modal.kind === 'panes';
+        const agent = modal.agent;
         if (modal.kind === 'workspaceTabs') clearDragVisuals();
         modal = null;
         const panel = layer.firstElementChild;
@@ -469,6 +468,7 @@
         content.removeAttribute('inert');
         screen.removeAttribute('inert');
         if (panes) focusPaneTitle();
+        if (agent) agentMenuButton(agent)?.focus({preventScroll: true});
         if (tabs.get(page.tab)?.resume) queueMicrotask(resumePage);
         else markVisible();
     }
@@ -856,7 +856,9 @@
     function animateNotices(before, headings, motion) {
         const list = content.querySelector('.attention-page');
         if (!list) return;
-        const removing = motion instanceof Map;
+        // Only the Later filter loses rows. Acknowledgements on the live board
+        // leave the agent in place or move it into a different status group.
+        const removing = motion instanceof Map && page.noticeTab === 'later';
         if (removing) exitNotices(before, motion);
         const options = {duration: 180, easing: ease, fill: 'backwards'};
         const empty = list.querySelector('.empty');
@@ -874,7 +876,7 @@
 
         // Keep live controls at their visible positions until the departing text is gone.
         const offsets = new Map();
-        // The first heading owns the persistent Later/Unread shortcut, even when
+        // The first heading owns the optional Later/Agents shortcut, even when
         // its title, count or actions change. Only move subsequent dividers.
         for (const heading of list.querySelectorAll('.section-title:not(:first-child)')) {
             const old = headings.get(heading.dataset.group);
@@ -925,27 +927,6 @@
         }
     }
 
-    // A single standalone row with a neighbour in the same section cannot
-    // reorder the other groups. Keep those nodes and their existing layout.
-    function removeNoticeCard(list, items, before, motion) {
-        if (!before || !(motion instanceof Map) || motion.size !== 1 || list.style.paddingBottom) return false;
-        const [id, {rows}] = motion.entries().next().value;
-        if (rows.length !== 1) return false;
-        const old = before.get(JSON.stringify([id, rows[0].address]));
-        const card = old?.row.closest('.attention-tab.is-single');
-        if (!card || !(card.previousElementSibling?.matches('.attention-tab') ||
-                card.nextElementSibling?.matches('.attention-tab'))) return false;
-        const heading = list.querySelector(`.section-title[data-group="${card.dataset.group}"]`);
-        card.remove();
-        const first = list.querySelector('.section-title');
-        if (heading && heading !== first) {
-            const count = heading.querySelector('.agent-count');
-            count.textContent = Number(count.textContent) - 1;
-        }
-        first.outerHTML = views.attentionPage(items, page, true);
-        return true;
-    }
-
     function refreshNotices(motion) {
         const animate = motion && !reducedMotion.matches;
         const before = animate && !motion.filterDirection ? sessionPositions() : null;
@@ -963,10 +944,10 @@
         const index = row ? Array.from(content.querySelectorAll('.attention-page .session-row')).indexOf(row) : -1;
         const list = motion && !refreshPending && content.querySelector('.attention-page');
         if (list) {
-            // Local actions change only the inbox and its unread group count.
+            // Local actions can change both the agent's group and the badge.
             content.querySelectorAll('.notice-exit').forEach(card => card.remove());
             const items = attentionTabs(model);
-            if (!removeNoticeCard(list, items, before, motion)) list.outerHTML = views.attentionPage(items, page);
+            list.outerHTML = views.attentionPage(items, page);
             if (!motion.filterDirection) {
                 const count = items.filter(item => item.alerting).length;
                 content.querySelector('.home-actions [data-act="attention"]').outerHTML =
@@ -992,10 +973,12 @@
             const target = title && oldToken !== title.dataset.notice ? title : same;
             return target.focus({preventScroll: true});
         }
-        // A read or saved row disappears. Continue on a title, never on another quick action.
+        // When an action goes away, follow the same agent even if it changed groups.
         const titles = content.querySelectorAll('.attention-page .session-row .row-main');
-        const next = titles[Math.min(index, titles.length - 1)];
-        (next || content.querySelector('.notice-filter-trigger'))?.focus();
+        const match = row && Array.from(titles).find(title => title.dataset.id === focused.dataset.id &&
+            title.dataset.address === focused.dataset.address);
+        const next = match || titles[Math.min(index, titles.length - 1)];
+        (next || firstAgentControl())?.focus({preventScroll: true});
     }
 
     function refreshView(motion) {
@@ -1041,14 +1024,12 @@
         navigate({kind: 'edit', draft: draft || {}}, true);
     }
 
-    function connect(id, immediate = false, fromAuto = false) {
+    function connect(id, immediate = false) {
         if (!model.host(id)) return;
         const state = model.connection(id);
         if (immediate ? !state.canRetry : state.phase !== 'offline') return;
-        const keepGuidance = immediate || fromAuto || state.autoState === 'failed';
         Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '',
-            canRetry: false, resumeEligible: false, canPauseStartup: false, loading: true,
-            manualRetry: keepGuidance, autoState: keepGuidance ? 'connecting' : state.autoState});
+            canRetry: false, canPauseStartup: false, loading: true});
         post('connect', {id});
         refreshView();
     }
@@ -1950,7 +1931,16 @@
         input.select();
     }
 
+    function agentMenuButton(target) {
+        return Array.from(content.querySelectorAll('.attention-page [data-act="agentMenu"]')).find(button =>
+            ['id', 'address', 'notice', 'bucket'].every(key => button.dataset[key] === target[key]));
+    }
+
     function refreshMenu() {
+        if (modal?.agent) {
+            if (!agentMenuButton(modal.agent)) dismiss(false);
+            return;
+        }
         const row = modal?.kind === 'hostMenu';
         if (!row && modal?.kind !== 'menu') return;
         const host = row && model.host(modal.id);
@@ -1969,7 +1959,8 @@
         if (act === 'smaller') return setFont(model.font - 1);
         if (act === 'resetFont') return setFont(defaultFont);
         const group = space && model.connection(id).workspace?.groups.get(space);
-        if (modal && ['menu', 'hostMenu', 'checkCreation'].includes(modal.kind)) dismiss();
+        const agent = modal?.agent;
+        if (modal && ['menu', 'hostMenu', 'agentMenu', 'checkCreation'].includes(modal.kind)) dismiss();
         switch (act) {
             case 'reloadProfiles':
                 button.disabled = true;
@@ -2013,14 +2004,13 @@
             case 'save': return saveHost(false);
             case 'host':
             case 'connect': return visitHost(id);
-            case 'workspaceConnect': return connect(id, false, true);
-            case 'retryNow': return connect(id, true, true);
+            case 'workspaceConnect': return connect(id);
+            case 'retryNow': return connect(id, true);
             case 'disconnect': {
                 const host = model.host(id);
                 if (!host) return;
                 host.startupPaused = true;
-                Object.assign(model.connection(id), {canRetry: false,
-                    autoState: '', resumeEligible: false, canPauseStartup: false, manualRetry: false});
+                Object.assign(model.connection(id), {canRetry: false, canPauseStartup: false});
                 for (const item of tabs.values()) {
                     if (item.host === id) item.resume = 0;
                 }
@@ -2079,10 +2069,20 @@
             case 'noticeTab':
                 if (page.kind === 'attention' && content.contains(button)) switchNotices(id);
                 return;
-            case 'markNoticeLater': return markNotices('later', ui.noticeSaved, button);
-            case 'markNoticeUnread': return markNotices('unread', ui.noticeRestored, button);
-            case 'markNoticeRead': return markNotices('read', ui.noticeRead, button);
-            case 'markAllRead': return markNotices('read', ui.noticesAllRead, button);
+            case 'agentMenu': {
+                const target = {...button.dataset};
+                if (page.kind !== 'attention' || agentMenuButton(target) !== button) return;
+                const title = button.closest('.session-row').querySelector('.agent-title strong').textContent;
+                const source = profileAddress(model.host(id)) + ' · ' + address;
+                sheet('agentMenu', title, views.agentMenu(target.bucket === 'later', source), id);
+                modal.agent = target;
+                layer.querySelector('.setting').focus({preventScroll: true});
+                return;
+            }
+            case 'markNoticeLater': return markNotices('later', ui.noticeSaved, agent);
+            case 'markNoticeUnread': return markNotices('unread', ui.noticeRestored, agent);
+            case 'markNoticeRead': return markNotices('read', ui.noticeRead, agent);
+            case 'markAllRead': return markNotices('read', ui.noticesAllRead, {all: true, bucket: 'unread'});
             case 'undoNotices': return undoNotices();
             case 'toggleAgentPin': {
                 const state = model.connection(id);
@@ -2197,9 +2197,9 @@
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
         '.home-page .row-main, .home-hosts .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
-        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting, .workspace-reconnect-card [data-act], .workspace-saved-row [data-act]';
-    const reconnectRetryActions = '.workspace-reconnect-card [data-act="retryNow"], [data-act="workspaceConnect"]';
-    const reconnectCancelAction = '.workspace-reconnect-card [data-act="disconnect"], .workspace-saved-row [data-act="disconnect"]';
+        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting, .workspace-saved-row [data-act]';
+    const reconnectRetryActions = '.workspace-saved-row [data-act="retryNow"], [data-act="workspaceConnect"]';
+    const reconnectCancelAction = '.workspace-saved-row [data-act="disconnect"]';
     let pressedAction = null;
     let tabPress;
     let suppressTap = false;
@@ -2221,7 +2221,7 @@
             !insideSwipeArea(x) || window.visualViewport?.scale > 1) return false;
         // Lists often fill the screen. Their titles can start a swipe, their tools cannot.
         const control = target.closest('button, input, textarea, select, a, .home-actions');
-        return !control || control.matches('.row-main, .workspace-toggle, .workspace-saved-main');
+        return !control || control.matches('.row-main, .workspace-toggle');
     }
 
     document.addEventListener('touchstart', event => {
@@ -2300,7 +2300,7 @@
         if (event.isPrimary) {
             pressedAction = event.target.closest(tabActions);
             const button = event.target.closest('button[data-act]:enabled');
-            if (button?.matches('.notice-later, .notice-filter-trigger') && !reducedMotion.matches) {
+            if (button?.matches('.notice-filter-trigger') && !reducedMotion.matches) {
                 button.animate({backgroundColor: ['var(--selected)', 'var(--touch)']}, 180);
             } else if (button && !reducedMotion.matches && !button.matches('.agent-pin, .tab-drag-handle')) {
                 const rect = button.getBoundingClientRect();
@@ -2555,7 +2555,7 @@
     });
 
     document.addEventListener('keydown', event => {
-        if (event.repeat && event.key === 'Enter' && event.target.closest('.attention-page, #notice-undo')) {
+        if (event.repeat && event.key === 'Enter' && (modal?.agent || event.target.closest('.attention-page, #notice-undo'))) {
             event.preventDefault();
             return;
         }
@@ -2667,7 +2667,7 @@
         const pending = event.request && modal?.id === id && modal.request === event.request;
         // Keep the pressed node and running transitions on identical snapshots.
         // Process the event normally so connection and terminal bookkeeping still runs.
-        const sameInbox = page.kind === 'attention' && !state.loading && !refreshPending &&
+        const sameAgents = page.kind === 'attention' && !state.loading && !refreshPending &&
             ((event.type === 'list' && state.terminals.length === event.terminals.length &&
                 JSON.stringify(state.terminals) === JSON.stringify(event.terminals)) ||
              (event.type === 'layout' && !state.layoutError && state.writable === event.writable &&
@@ -2679,19 +2679,12 @@
                 const retryInMs = Number(event.retryInMs) > 0 ? Number(event.retryInMs) : 0;
                 model.host(id).startupPaused = false;
                 state.canRetry = Boolean(event.auto && (retryInMs > 0 || event.reason === 'waitingForNetwork'));
+                state.canPauseStartup = false;
                 state.reason = retryInMs > 0 ? 'retryScheduled' : event.reason;
                 if (event.auto) {
                     state.phase = 'connecting';
-                    state.resumeEligible = false;
-                    state.canPauseStartup = false;
-                    state.autoState = retryInMs > 0 ? 'backoff' :
-                        event.reason === 'waitingForNetwork' ? 'waiting' : 'connecting';
                     const current = tabs.get(page.tab);
                     if (current?.host === id) current.touch?.cancelPaneSwipe();
-                } else {
-                    state.resumeEligible = false;
-                    state.canPauseStartup = false;
-                    state.autoState = state.manualRetry ? 'connecting' : '';
                 }
                 break;
             }
@@ -2704,7 +2697,7 @@
                 state.identities.clear();
                 state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
-                    autoState: '', resumeEligible: false, canPauseStartup: false, manualRetry: false,
+                    canPauseStartup: false,
                     canRetry: false, loading: true, canPin: event.canPin, canClose: event.canClose});
                 post('init');
                 break;
@@ -2854,17 +2847,13 @@
                 if (state.closing) toast(ui.closeUnknown);
                 if (typeof event.startupPaused === 'boolean') model.host(id).startupPaused = event.startupPaused;
                 const willReconnect = Boolean(event.willReconnect);
-                const autoFailed = !willReconnect && Boolean(event.auto || (state.manualRetry && event.reason));
-                const resumeEligible = autoFailed && Boolean(event.resumeEligible);
-                const canPauseStartup = autoFailed && Boolean(event.canPauseStartup);
+                const resumeEligible = !willReconnect && Boolean(event.resumeEligible);
+                const canPauseStartup = !willReconnect && Boolean(event.canPauseStartup || resumeEligible);
                 // Keep the previous strip read-only while the native retry is pending.
                 Object.assign(state, {phase: willReconnect ? 'connecting' : 'offline',
                     version: '', reason: willReconnect ? 'retryScheduled' : (event.reason || ''),
                     notice: '', loading: false, writable: false, canRetry: false,
-                    autoState: willReconnect ? 'backoff' : (autoFailed ? 'failed' : ''),
-                    resumeEligible,
                     canPauseStartup,
-                    manualRetry: false,
                     canPin: false, canClose: false, closing: null, layoutError: false});
                 if (!willReconnect) Object.assign(state, {terminals: [], spaces: [], workspace: null});
                 state.pinning.clear();
@@ -2887,7 +2876,7 @@
             }
         }
         if (modal?.kind === 'panes' || ['layout', 'layoutUnavailable', 'list'].includes(event.type)) refreshTabPicker(id);
-        if (sameInbox && (!noticeUndo || validNoticeUndo())) return refreshMenu();
+        if (sameAgents && (!noticeUndo || validNoticeUndo())) return refreshMenu();
         refreshView();
         if (before?.size) {
             for (const [key, item] of sessionPositions()) {

@@ -209,17 +209,19 @@ function attentionTabs(model) {
         const state = model.connection(host.id);
         if (state.phase !== 'online') continue;
         for (const info of state.terminals) {
-            const browse = info.status === 'working' || info.status === 'idle';
-            if (!browse && !attentionLevel(state, info)) continue;
-            const bucket = browse ? 'browse' : noticeBucket(state, info);
-            if (bucket === 'read') continue;
+            if (!['blocked', 'error', 'done', 'working', 'idle'].includes(info.status)) continue;
+            // Acknowledging a turn affects the badge, never the lifetime of the agent.
+            // Keep the raw Core status on the workspace and derive this view independently.
+            const bucket = attentionLevel(state, info) ? noticeBucket(state, info) : 'browse';
+            const seen = bucket === 'read' || bucket === 'browse';
+            const status = info.status === 'done' && seen ? 'idle' : info.status;
             const place = state.workspace?.location.get(info.address);
             // A split tab can appear in multiple sections but contributes at most one badge.
             const key = JSON.stringify([host.id, place?.group.id, place?.tab.id || info.address]);
             if (!items.has(key)) items.set(key, {host, place, alerting: false, sessions: []});
             const item = items.get(key);
             if (bucket === 'unread' && model.noticeAlerts[info.status]) item.alerting = true;
-            item.sessions.push({info, bucket});
+            item.sessions.push({info, bucket, status});
         }
     }
     return Array.from(items.values());

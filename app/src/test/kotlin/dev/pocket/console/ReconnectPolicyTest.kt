@@ -84,7 +84,42 @@ class ReconnectPolicyTest {
         assertFalse(ReconnectPolicy.isTransient(reason(Exception("unknown failure"))))
     }
 
-    @Test fun exhaustedHostKeepsIntentForOneBoundedResumeAndNetworkSwitch() {
+    @Test fun openingIsLimitedToThreeAttemptsEvenWithNetworkChanges() {
+        val policy = ReconnectPolicy()
+        val hosts = setOf("saved")
+        assertEquals(listOf("saved"), policy.prepareOpen(hosts, emptySet()))
+        assertEquals(2000L, policy.nextDelayMs("saved", "sshUnreachable", true))
+        assertTrue(policy.prepareOpen(hosts, hosts).isEmpty())
+        assertEquals(listOf("saved"), policy.prepareNetworkSwitch(hosts))
+        assertEquals(5000L, policy.nextDelayMs("saved", "unknownHost", true))
+        assertNull(policy.nextDelayMs("saved", "loginTimeout", true))
+        assertTrue(policy.isExhausted("saved"))
+        assertTrue(policy.prepareNetworkSwitch(emptySet()).isEmpty())
+
+        // Losing the network during an attempt spends it, waiting for a route does not.
+        assertEquals(listOf("saved"), policy.prepareOpen(hosts, emptySet()))
+        assertEquals(ReconnectPolicy.RetryDecision.WaitForNetwork,
+            policy.nextDecision("saved", "sshUnreachable", true, networkAvailable = false))
+        repeat(2) { assertEquals(listOf("saved"), policy.prepareNetworkSwitch(hosts)) }
+        assertFalse(policy.exhaustedOnHandoff("saved"))
+        assertTrue(policy.exhaustedOnHandoff("saved"))
+        assertTrue(policy.prepareNetworkSwitch(hosts).isEmpty())
+    }
+
+    @Test fun successfulOpeningRestoresTheEstablishedSessionBudget() {
+        val policy = ReconnectPolicy()
+        policy.prepareOpen(setOf("saved"), emptySet())
+        assertEquals(2000L, policy.nextDelayMs("saved", "sshUnreachable", true))
+        policy.recordConnected("saved", nonInteractiveKey = true)
+        assertFalse(policy.exhaustedOnHandoff("saved"))
+        for (delay in listOf(2000L, 5000L, 10000L)) {
+            assertEquals(delay, policy.nextDelayMs("saved", "sshDisconnected", true))
+        }
+        assertNull(policy.nextDelayMs("saved", "sshDisconnected", true))
+        assertEquals(listOf("saved"), policy.prepareNetworkSwitch(emptySet()))
+    }
+
+    @Test fun exhaustedHostKeepsIntentButNeedsAnotherOpeningToTryAgain() {
         val policy = ReconnectPolicy(longArrayOf(1000L, 2000L))
         policy.recordConnected("h1", nonInteractiveKey = true)
         assertEquals(1000L, policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true))
@@ -99,22 +134,17 @@ class ReconnectPolicyTest {
         assertTrue(policy.prepareOpen(saved, setOf("h1")).isEmpty())
         assertTrue(policy.isExhausted("h1"))
 
-        // Resume grants exactly one bounded retry opportunity (no loop)
+        // A real return grants a new finite round. Network callbacks cannot restart it.
         assertEquals(listOf("h1"), policy.prepareOpen(saved, emptySet()))
         assertFalse(policy.isExhausted("h1"))
+        assertEquals(1000L, policy.nextDelayMs("h1", "sshUnreachable", true))
+        assertEquals(2000L, policy.nextDelayMs("h1", "sshUnreachable", true))
         assertEquals(ReconnectPolicy.RetryDecision.Stop,
             policy.nextDecision("h1", "sshDisconnected", allowReconnect = true))
         assertTrue(policy.isExhausted("h1"))
-
-        // Network switch clears exhaustion and resets retry budget
-        assertEquals(listOf("h1"), policy.prepareNetworkSwitch(emptySet()))
-        assertFalse(policy.isExhausted("h1"))
-        assertEquals(0, policy.attemptsUsed("h1"))
+        assertTrue(policy.prepareNetworkSwitch(emptySet()).isEmpty())
 
         // Manual disconnect clears exhausted desired host completely
-        policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true)
-        policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true)
-        policy.nextDecision("h1", "sshDisconnected", allowReconnect = true)
         policy.recordManualDisconnect("h1")
         assertFalse(policy.isEligible("h1"))
         assertFalse(policy.isExhausted("h1"))
