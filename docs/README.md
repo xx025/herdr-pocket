@@ -34,6 +34,8 @@ In **Settings → Language**, select **English**, **简体中文**, or **System*
 
 Add or manage hosts in **My hosts**. Open **⋮** at the top right of the home screen for **SSH keys** or **Connection help**.
 
+On Linux or macOS, the optional [Herdr Pocket plugin](../plugins/pocket/) shows QR codes in the Herdr terminal interface. Scan one with your phone to open the stable release page or a connection guide in English or Chinese.
+
 ## Check alerts
 
 Swipe left or right on a list row or an empty area of the home screen to move between **Alerts**, **Workspaces** and **My hosts**. Before you choose a section, the first connection opens **Alerts** if there are updates, or **Workspaces** otherwise.

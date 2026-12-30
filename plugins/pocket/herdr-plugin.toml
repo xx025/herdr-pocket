@@ -1,0 +1,18 @@
+id = "herdr-pocket"
+name = "Herdr Pocket for Android"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Scan offline QR codes to install Herdr Pocket or open its English and Chinese SSH connection guides."
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "open"
+title = "Herdr Pocket: install on Android or connect to a host"
+contexts = ["workspace"]
+command = ["sh", "-c", 'exec "$HERDR_BIN_PATH" plugin pane open --plugin herdr-pocket --entrypoint guide']
+
+[[panes]]
+id = "guide"
+title = "Herdr Pocket · Android setup"
+placement = "overlay"
+command = ["bash", "pocket.sh"]
