@@ -3,9 +3,12 @@ package dev.pocket.console
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -88,11 +91,9 @@ class PocketActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var frame: InsetsFrame
     private lateinit var privacyCover: PrivacyCoverView
-    private var coverTopResumed = true
-    private var coverPaused = false
-    private var coverStopped = false
-    private var coverUserLeft = false
+    private val privacyState = PrivacyCoverState()
     private var coverActive = false
+    private var recentsReceiver: BroadcastReceiver? = null
     private var restoreKeyboardOnUncover = false
     private var restorePasteKeyboardFor: AlertDialog? = null
     private var fileLabel: String? = null
@@ -142,7 +143,36 @@ class PocketActivity : Activity() {
         web.webViewClient = LocalAssets()
         web.addJavascriptInterface(Bridge(), "Pocket")
         web.loadUrl(ORIGIN + "index.html")
+        privacyState.onMultiWindowChanged(Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode)
         registerNetworkCallback()
+        registerRecentsReceiver()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun registerRecentsReceiver() {
+        if (recentsReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (stopped) return
+                val reason = intent.getStringExtra("reason")
+                val before = privacyState.recentsRequested
+                privacyState.onCloseSystemDialogs(reason)
+                if (privacyState.recentsRequested && !before) updatePrivacyCover()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            recentsReceiver = receiver
+            privacyState.onRecentsSignalAvailable(true)
+        } catch (_: RuntimeException) {
+            // Fall back to covering on top-resumed loss outside multi-window plus blocked Recents snapshots.
+            privacyState.onRecentsSignalAvailable(false)
+        }
     }
 
     private fun registerNetworkCallback() {
@@ -268,10 +298,8 @@ class PocketActivity : Activity() {
 
     private fun updatePrivacyCover() {
         if (!::privacyCover.isInitialized) return
-        val multiWindow = Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode
-        val covered = PrivacyCoverPolicy.shouldShow(
-            coverTopResumed, coverPaused, coverStopped, coverUserLeft, multiWindow
-        )
+        val covered = privacyState.isCovered
+        val allowMark = privacyState.canShowMark
         val changed = covered != coverActive
         coverActive = covered
         if (Build.VERSION.SDK_INT < 33) {
@@ -279,7 +307,7 @@ class PocketActivity : Activity() {
             if (covered) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        privacyCover.setCovered(covered)
+        privacyCover.setCovered(covered, allowMark)
         if (::dialogs.isInitialized) dialogs.setCovered(covered)
         if (mediaInitialized) media.setCovered(covered)
         updatePasteDialogCover(covered, changed)
@@ -358,17 +386,14 @@ class PocketActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        coverStopped = false
+        privacyState.onStart()
         updatePrivacyCover()
     }
 
     override fun onResume() {
         super.onResume()
         appForeground = true
-        coverStopped = false
-        coverPaused = false
-        coverUserLeft = false
-        if (Build.VERSION.SDK_INT < 29 || !isInMultiWindowMode) coverTopResumed = true
+        privacyState.onResume()
         updatePrivacyCover()
         connectivity?.let { manager ->
             try {
@@ -389,23 +414,36 @@ class PocketActivity : Activity() {
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
-        coverTopResumed = isTopResumedActivity
+        privacyState.onTopResumedChanged(isTopResumedActivity)
         updatePrivacyCover()
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        coverUserLeft = true
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        privacyState.onWindowFocusChanged(hasFocus)
         updatePrivacyCover()
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        privacyState.onMultiWindowChanged(isInMultiWindowMode)
+        updatePrivacyCover()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        // Clears a pending, inactive Recents signal while still foregrounded without touching cover visibility.
+        privacyState.onUserInteraction()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        privacyState.onUserLeaveHint()
         updatePrivacyCover()
     }
 
     override fun onPause() {
-        coverPaused = true
+        privacyState.onPause()
         updatePrivacyCover()
         appForeground = false
         mediaForegroundEpoch++
@@ -416,7 +454,7 @@ class PocketActivity : Activity() {
     }
 
     override fun onStop() {
-        coverStopped = true
+        privacyState.onStop()
         updatePrivacyCover()
         super.onStop()
     }
@@ -437,6 +475,11 @@ class PocketActivity : Activity() {
 
     override fun onDestroy() {
         stopped = true
+        if (::privacyCover.isInitialized) privacyCover.cancelMark()
+        recentsReceiver?.let { receiver ->
+            try { unregisterReceiver(receiver) } catch (_: RuntimeException) {}
+        }
+        recentsReceiver = null
         media.cancel()
         main.removeCallbacks(networkSwitchTask)
         networkCallback?.let { cb ->
