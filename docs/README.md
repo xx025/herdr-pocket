@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [简体中文](README.zh-CN.md)
 
-[Install and verify](#install-and-verify) · [Connect to a host](#connect-to-a-host) · [Check alerts](#check-alerts) · [Terminal](#read-and-copy-terminal-output) · [Build from source](#build-from-source)
+[Install and verify](#install-and-verify) · [Connect to a host](#connect-to-a-host) · [Agents](#check-agents) · [Terminal](#read-and-copy-terminal-output) · [Build from source](#build-from-source)
 
 Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH to check on your AI agents, pin a session, and switch between tabs in a remote workspace.
 
@@ -10,19 +10,20 @@ Herdr Pocket is an independent Android client for Herdr Core. Connect over SSH t
 
 Herdr Pocket requires Android 9 or later and a recent Android System WebView. If prompted, update WebView and reopen the app. Some Android 9 devices use Chrome as the WebView provider and require a Chrome update.
 
-Download the [v0.2.5 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.5/herdr-pocket-0.2.5.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.5/herdr-pocket-0.2.5.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
+Download the [v0.2.6 APK](https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk) and its [SHA-256 checksum](https://github.com/xx025/herdr-pocket/releases/download/v0.2.6/herdr-pocket-0.2.6.apk.sha256) to the same directory. Run these commands there. The second command uses Android SDK Build Tools.
 
 ```sh
-sha256sum -c herdr-pocket-0.2.5.apk.sha256
-apksigner verify --print-certs herdr-pocket-0.2.5.apk
+sha256sum -c herdr-pocket-0.2.6.apk.sha256
+apksigner verify --print-certs herdr-pocket-0.2.6.apk
 ```
 
-The v0.2.5 APK (build 39) is 8,823,114 bytes. Its SHA-256 is `50dfa198949f4e4f3631afdecbae55c2d97c0400e63c0f028df34cd3ca424e97`.
+Herdr Pocket v0.2.6 (build 44) · 8,843,594 bytes · SHA-256 `e9e2f9258867a2fb8cf718db9301b605b26fa21eb39eae25ea4e64f05651c15f`
 
-Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.5). Open the APK on your phone to install it.
+This APK is identical to `v0.2.6-preview.5`; if you already installed that preview, you do not need to reinstall.
 
-- **Upgrading from v0.2.4 or v0.2.5 Preview 1 or 2?** Install the APK over your existing app to keep your saved hosts and keys.
-- **Already using v0.2.5 Preview 3 (build 39)?** The stable release uses the same APK. You can skip installation.
+Check that the checksum passes and the signing certificate’s SHA-256 matches the fingerprint in the [release notes](https://github.com/xx025/herdr-pocket/releases/tag/v0.2.6). Open the APK on your phone to install it.
+
+Install v0.2.6 over v0.2.5 to keep your saved hosts and keys.
 
 ## Choose a language
 
@@ -31,36 +32,38 @@ In **Settings → Language**, select **English**, **简体中文**, or **System*
 ## Connect to a host
 
 1. Make sure your phone can reach the SSH server and your account can run `herdr-core connect` or `hc connect`. If SSH can’t find the executable, enter its absolute path under **Advanced → Herdr Core path**.
-2. Open **My hosts → Add host** and enter the hostname or IP address, port and username. You can also tap the search icon on the home screen and enter `user@host:22` to find a saved connection or add a new one. Choose **Password**, **Key**, or **Interactive** for SSH keyboard-interactive authentication. You can import a private key or generate an Ed25519 key on the device.
+2. On the home screen, open **⋮ → My hosts → Add host** and enter the hostname or IP address, port and username. You can also tap the search icon on the home screen and enter `user@host:22` to find a saved connection or add a new one. Choose **Password**, **Key**, or **Interactive** for SSH keyboard-interactive authentication. You can import a private key or generate an Ed25519 key on the device.
 3. Tap **Save and connect**. On first connection, check the host key fingerprint with the server administrator before accepting it. Herdr Pocket saves the fingerprint and blocks connections if it changes.
 4. If the server requires a second factor, follow its prompts to enter a one-time code or approve a push request. Select an existing session or tap **New terminal**.
 
-Add or manage hosts in **My hosts**. Open **⋮** at the top right of the home screen for **SSH keys** or **Connection help**.
+When no hosts are saved, the home screen shows **Add host**. When all saved hosts are offline, **Agents** shows a **My hosts** shortcut, while **Workspaces** lists your saved hosts directly with their status and actions. The **⋮** menu also contains **SSH keys** and **Connection help**.
 
 On Linux or macOS, the optional [Herdr Pocket plugin](../plugins/pocket/) shows QR codes in the Herdr terminal interface. Scan one with your phone to open the stable release page or a connection guide in English or Chinese.
 
-## Check alerts
+## Check agents
 
-The home navigation bar defaults to the bottom on a fresh install or an upgrade with no saved preference. To move it above the list, open **⋮ → Settings** on the home screen and select **Top** under **Home navigation position** in the **Appearance** section. Tap **Alerts**, **Workspaces** or **My hosts**, or swipe left or right across the list to switch sections.
+The home screen has two equal tabs, **Agents** and **Workspaces**. Tap a tab or swipe between the two pages. Swiping stops at either end. Each cold start opens **Workspaces**; returning to the app keeps the current page and each list’s scroll position. The tabs are at the bottom by default. To move them, open **⋮ → Settings** and choose **Top** under **Home navigation position** in the **Appearance** section.
 
-On the home screen, open **⋮ → Settings → Alert indicators** to choose which Herdr Core states should get your attention. **Needs input**, **Error** and **Done** are all on by default. Turning a state off hides its icon in Alerts. The entries and their status text stay visible.
+**Agents** groups tasks live by their current Herdr Core state. Each heading shows a count. Empty groups are hidden.
 
-The bell counts each tab with an unread alert for an enabled state once, even if several panes qualify. **Later** items do not count. If you haven’t picked a section yet, the first connection opens **Alerts** when this count is positive and **Workspaces** otherwise.
+- **Needs you** lists errors and requests for approval, an answer or verification. Requests and errors stay here until resolved.
+- **Done** shows new completions. Once seen (marked as read), they move to **Idle** until work resumes or a new update arrives.
+- **Working** shows running tasks and progress when the agent reports it.
+- **Idle** lists agents waiting for work.
 
-**Needs you** groups input requests and errors above new completions under **Done**. If saved hosts share a name, check the SSH account and address on the alert.
+Tap a task to open its terminal. Check the host and session details to distinguish tasks with the same name. A duration appears when the time of the last status change is available. Working and idle rows open directly and have no read or save actions.
 
-**Alerts** has two views, **Unread** and **Later**. Each compact row shows the task name above its status and message preview, if available. Multiple alerts from the same tab share a heading. Tap the name or preview to open that pane. TalkBack reads the full host and terminal details.
+### Handle task alerts
 
-In **Unread**, the left of the two row actions is a bookmark. Tap it to save the alert for **Later**. In **Later**, the left action is a return arrow that moves the alert back to **Unread**. The ✓ on the far right marks the alert as read in both lists.
+Unread alerts from the same terminal tab share a heading. Tap **⋮** on a row (or the bookmark icon on a saved row) to **Mark as read**, **Save for later**, or **Move back to unread**. The **Later** shortcut appears when there is at least one saved alert or while you are viewing **Later**. Inside **Later**, tap **← Agents** or press Back to return to the main list.
 
-When you tap the bookmark to save an alert for **Later**, the list starts moving sooner. The list closes the gap immediately so you can process several alerts in a row. Once the next alert moves under your finger, tapping again acts on that alert.
+**Mark all read** is in the top-right **⋮** menu on **Agents** and applies only to unread alerts in the main list. Saved alerts stay in **Later**. A read alert moves out of the unread count (and a completion moves to **Idle**); a saved alert stays in **Later** until the task sends a new update. **Undo** normally appears for six seconds and reverses the last action while keeping your scroll position. Focusing it pauses the timer. Switching lists, opening a menu or receiving a new update for that task can dismiss it.
 
-**Undo** normally appears for six seconds and reverses only the most recent action. If you’ve scrolled to another part of a long list, tapping **Undo** restores the alert and keeps your current reading position.
+### Choose which states count
 
-- Tap the bookmark beside the first group heading to see **Later**. Its count shows how many alerts you saved. Tap **Unread** beside the heading or press Back to return to the unread list.
-- **Mark all read** applies to the **Unread** list. Saved alerts stay in **Later**.
+In **⋮ → Settings → Task alerts**, **Needs input**, **Error** and **Done** are on by default. Turning off a state hides its icon, keeps the task and status text visible, and stops it from counting toward the badge. These controls affect task indicators in the app. Android notification permissions are managed separately under [Background SSH](#keep-ssh-connected-while-switching-apps).
 
-A new status or message brings the alert back to **Unread**. Switching lists dismisses the undo bar. Focusing the bar pauses the timer. Leaving Alerts, opening a menu, losing the connection or receiving an update to an affected alert can dismiss it sooner.
+The number beside **Agents** counts tabs with at least one unread alert for an enabled state. Multiple panes in a tab count once. Saved alerts, working or idle agents and shells without an agent status do not count. Each cold start opens **Workspaces** regardless of the badge count; returning to the app keeps your current page.
 
 ## Browse workspaces and pin an agent
 
@@ -81,9 +84,9 @@ When Herdr Core provides details, **Needs input** can show **Needs approval**, *
 
 On the home screen and in the terminal, drag sideways to bring the next view into sight. Lift your finger to switch. A short drag or a swipe past either end springs back. If the next pane hasn’t loaded yet, you may see its name at the edge as you drag.
 
-Tapping a home section or another terminal tab also slides the view sideways. Tap an alert to open its pane from the right. Use **Back** to bring the previous screen back into view. Menus expand in place and bottom sheets slide up.
+Tapping a home section or another terminal tab also slides the view sideways. Tap a task in **Agents** to open its pane from the right. Use **Back** to bring the previous screen back into view. Menus expand in place and bottom sheets slide up.
 
-When Android requests reduced motion, the view stays still while you drag. A successful swipe switches views immediately on release. Taps, alert updates and menus also skip their transitions.
+When Android requests reduced motion, the view stays still while you drag. A successful swipe switches views immediately on release. Taps, agent list updates and menus also skip their transitions.
 
 **Swipe along the top bar** to browse terminal tabs in order. The first tab sits flush left. Tap another tab to bring it into view. The bar centers it when space allows, even for the last tab. With reduced motion enabled in Android, the tab moves into place immediately.
 
@@ -105,7 +108,7 @@ Tap the pin next to an agent to keep it in **Pinned**. Other clients connected t
 
 ## Find a saved host
 
-Open **My hosts** to choose a saved connection. To search from the list of open tabs, tap the tab count on the home screen, then **Open tab**. Search for a host or session, or enter an SSH address.
+Open **⋮ → My hosts** on the home screen to search, add or manage connections. Select a saved host to connect. Use **Back** to return to the section you came from. To search from the list of open tabs, tap the tab count on the home screen, then **Open tab**. Search for a host or session, or enter an SSH address.
 
 When you enter a full address such as `dev@host:22` and press **Enter**, the username, host and port must match a saved connection exactly. One match opens that host. If several match, choose one from the list. If none match, you get a prefilled form. For example, entering `:22` won’t connect you to `:2222`.
 
@@ -164,11 +167,15 @@ On your first connection, allow notifications if Android asks. **Background SSH*
 
 One notification shows the SSH connection count. Tap **Return** to reopen Herdr Pocket or **Disconnect all** to close all SSH connections.
 
-If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **Notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
+If you turn off **Background SSH** or deny notifications, the app remembers your choice. You can still use SSH with the app open. To enable it later, go to **Settings → Background SSH**. If prompted, open **System notification settings**, allow notifications for Herdr Pocket and its **SSH connections** channel, then return and turn on **Background SSH**.
 
-### Resume after a network interruption
+### Startup connections and resume after a network interruption
 
-Herdr Pocket can reconnect automatically after a temporary disconnect if you signed in successfully with an SSH key without an interactive prompt for a password, key passphrase or verification code. Background retries require an already running **Background SSH** service. Otherwise, return to the app to resume.
+When you open the app, it tries each offline, unpaused saved host up to three consecutive times (including the initial attempt). Returning to the app or switching networks does not reset those opening attempts. If authentication fails, the host key changes, or the server requires interactive verification (such as a password, key passphrase, or one-time code), automatic attempts stop immediately.
+
+For initial verification, interrupted sign-in, or retries, tap **Reconnect** beside a host. If the host key has changed, the row shows only **Host options**—verify the new fingerprint with the server administrator before taking action. For other offline hosts, tap **⋮** on the row for error details or **Cancel auto-reconnect**. Disconnecting manually also pauses automatic connections; tap **Reconnect** to resume.
+
+After you have signed in successfully with an SSH key without an interactive prompt, Herdr Pocket can also reconnect automatically after a temporary disconnect. Background retries require an already running **Background SSH** service. Otherwise, return to the app to resume.
 
 - **Waiting for network…** means the phone has no active network. When the network returns or changes, the app tries to reach the same host. On the same network, the app waits 2, 5 and then 10 seconds before up to three retries.
 - During **Waiting for network…** or **Waiting to retry…**, tap **Retry now** on the host page or in the terminal to try immediately. Tap **Cancel** to stop. A manual disconnect keeps the host offline.
@@ -178,7 +185,7 @@ After reconnecting, the app resumes the terminal on the same page when the host,
 
 ### Privacy in Recents
 
-On Android 13 (API 33) and later, after pressing Home and opening Recents, Herdr Pocket shows a neutral static privacy card with the app icon and screenshot protection. Tap it to resume. Entering Overview directly from inside the app may briefly show the system’s live transition, which is not hidden by this card.
+When you leave the app or open Recents, Herdr Pocket covers the window with a theme-matched privacy cover showing the app mark, hides the keyboard, and obscures active dialogs. On Android 9–12, screenshot protection is applied only while covered so foreground screenshots still work. On Android 13 (API 33) and later, system Recents screenshot protection is also enabled. Depending on the Android version and launcher, Recents may show a plain solid color card or briefly display the system’s live transition frame. On some phones, dragging another app’s floating window can also trigger the privacy cover.
 
 ## If saved data won’t load
 
@@ -203,6 +210,6 @@ The APK includes [license files](../app/src/main/assets/vendor/) for JSch, Bounc
 
 ## Screenshots
 
-[Workspaces](images/showcase/en/01-workspace.png) · [Alerts](images/showcase/en/02-alerts.png) · [Terminal](images/showcase/en/03-terminal.png) · [Pane picker](images/showcase/en/04-panes.png)
+[Workspaces](images/showcase/en/01-workspace.png) · [Agents](images/showcase/en/02-alerts.png) · [Terminal](images/showcase/en/03-terminal.png) · [Pane picker](images/showcase/en/04-panes.png)
 
-The workspace and alert screenshots show the default bottom navigation. In the terminal, the first tab starts at the left edge and the build chart appears inline. All screenshots were taken in Chromium using synthetic data.
+The Workspaces and Agents screenshots show the default bottom navigation, with Workspaces as the default start page and Agents grouped by live state. In the terminal, the first tab starts at the left edge and the build chart appears inline. All screenshots were taken in Chromium using synthetic data.
