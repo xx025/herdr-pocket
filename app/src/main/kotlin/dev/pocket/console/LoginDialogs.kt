@@ -38,6 +38,32 @@ internal class LoginDialogs(
     private val queue = ArrayDeque<Question>()
     private var visible: Dialog? = null
     private var stopped = false
+    private var covered = false
+    private var restoreKeyboardFor: Dialog? = null
+
+    fun setCovered(covered: Boolean) {
+        if (this.covered == covered) return
+        this.covered = covered
+        val dialog = visible ?: run {
+            restoreKeyboardFor = null
+            return
+        }
+        val window = dialog.window ?: return
+        if (covered) {
+            restoreKeyboardFor = if (PrivacyIme.isVisible(window)) dialog else null
+            PrivacyIme.hide(window)
+            window.decorView.visibility = View.INVISIBLE
+        } else {
+            window.decorView.visibility = View.VISIBLE
+            val shouldRestore = restoreKeyboardFor === dialog
+            restoreKeyboardFor = null
+            if (shouldRestore) {
+                window.decorView.post {
+                    if (!this.covered && !stopped && visible === dialog) PrivacyIme.show(window)
+                }
+            }
+        }
+    }
 
     fun ask(owner: String, host: Host, challenge: Challenge, current: () -> Boolean): Array<String>? {
         val question = Question(owner, host, challenge)
@@ -75,6 +101,7 @@ internal class LoginDialogs(
         queue.clear()
         visible?.dismiss()
         visible = null
+        restoreKeyboardFor = null
     }
 
     private fun remove(question: Question) {
@@ -83,6 +110,7 @@ internal class LoginDialogs(
         if (showing) {
             visible?.dismiss()
             visible = null
+            restoreKeyboardFor = null
         }
         advance()
     }
@@ -144,9 +172,11 @@ internal class LoginDialogs(
         val window = requireNotNull(dialog.window)
         window.setBackgroundDrawable(shape(surface, 28))
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val keyboard = if (challenge.prompts.isEmpty()) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        if (covered) window.decorView.visibility = View.INVISIBLE
+        val keyboard = if (challenge.prompts.isEmpty() || covered) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or keyboard)
+        restoreKeyboardFor = if (covered && challenge.prompts.isNotEmpty()) dialog else null
 
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL

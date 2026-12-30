@@ -8,8 +8,11 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
@@ -41,6 +44,17 @@ internal class TerminalMediaUi(
     }
 
     private var review: Review? = null
+    private var covered = false
+
+    fun setCovered(covered: Boolean) {
+        this.covered = covered
+        val window = review?.dialog?.window ?: return
+        if (Build.VERSION.SDK_INT < 33) {
+            if (covered) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        window.decorView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
+    }
     private val checkCurrent = object : Runnable {
         override fun run() {
             val active = review ?: return
@@ -228,6 +242,10 @@ internal class TerminalMediaUi(
 
     private fun show(active: Review, dialog: Dialog) {
         active.dialog = dialog
+        if (covered) {
+            if (Build.VERSION.SDK_INT < 33) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            dialog.window?.decorView?.visibility = View.INVISIBLE
+        }
         dialog.setOnDismissListener { if (review === active && active.dialog === dialog) cancel() }
         dialog.show()
     }

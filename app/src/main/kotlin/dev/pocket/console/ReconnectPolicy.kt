@@ -1,18 +1,24 @@
 package dev.pocket.console
 
-/** Retry state for one opening of the app and for established unattended SSH sessions. */
+/** Per-launch foreground failure budget and recovery state for established unattended SSH sessions. */
 internal class ReconnectPolicy(
     private val backoffMs: LongArray = longArrayOf(2_000L, 5_000L, 10_000L)
 ) {
     // All transitions belong to the activity's main thread, including host queue delivery.
     private val attempts = mutableMapOf<String, Int>()
     private val opening = mutableSetOf<String>()
+    private val openAttempted = mutableSetOf<String>()
     private val waitingForNetwork = mutableSetOf<String>()
     private val exhausted = mutableSetOf<String>()
 
     fun recordConnected(hostId: String, nonInteractiveKey: Boolean) {
         recordManualDisconnect(hostId)
-        if (nonInteractiveKey) attempts[hostId] = 0
+        if (nonInteractiveKey) {
+            openAttempted.remove(hostId)
+            attempts[hostId] = 0
+        } else {
+            openAttempted.add(hostId)
+        }
     }
 
     fun recordManualDisconnect(hostId: String) {
@@ -21,19 +27,26 @@ internal class ReconnectPolicy(
     }
 
     fun recordManualConnect(hostId: String) = recordManualDisconnect(hostId)
-    fun recordInteractiveOrAuthStop(hostId: String) = recordManualDisconnect(hostId)
+    fun recordInteractiveOrAuthStop(hostId: String) {
+        openAttempted.add(hostId)
+        recordManualDisconnect(hostId)
+    }
 
-    /** Clears pending network/exhaustion flags for a manual retry while keeping auto eligibility. */
+    /** Clears pending network/exhaustion flags for a manual retry while keeping established eligibility. */
     fun clearTransientState(hostId: String) {
+        if (hostId in opening) attempts.remove(hostId)
         opening.remove(hostId)
         waitingForNetwork.remove(hostId)
         exhausted.remove(hostId)
     }
 
-    /** Each real app entry starts one bounded round per offline, unpaused host. */
+    /** Each cold launch allows at most one bounded failure round per offline, unpaused host. */
     fun prepareOpen(saved: Set<String>, busy: Set<String>): List<String> {
-        val targets = saved.filter { it.isNotEmpty() && it !in busy }
+        val targets = saved.filter {
+            it.isNotEmpty() && it !in busy && it !in openAttempted && it !in attempts
+        }
         for (id in targets) {
+            openAttempted.add(id)
             opening.add(id)
             attempts[id] = 0
             exhausted.remove(id)

@@ -47,11 +47,13 @@ class PocketActivity : Activity() {
     private val network = Executors.newCachedThreadPool()
     private val mediaFocus = TerminalMediaFocus()
     @Volatile private var mediaForegroundEpoch = 0L
+    private var mediaInitialized = false
     private val media by lazy {
+        mediaInitialized = true
         TerminalMediaUi(this, network) { resource ->
             val configuration = Configuration().apply { setLocale(language.current.locale) }
             createConfigurationContext(configuration).getString(resource)
-        }
+        }.also { it.setCovered(coverActive) }
     }
     private class Active(val owner: String, val connection: Connection, val auto: Boolean) {
         var online = false
@@ -85,6 +87,14 @@ class PocketActivity : Activity() {
     private lateinit var vault: Vault
     private lateinit var web: WebView
     private lateinit var frame: InsetsFrame
+    private lateinit var privacyCover: PrivacyCoverView
+    private var coverTopResumed = true
+    private var coverPaused = false
+    private var coverStopped = false
+    private var coverUserLeft = false
+    private var coverActive = false
+    private var restoreKeyboardOnUncover = false
+    private var restorePasteKeyboardFor: AlertDialog? = null
     private var fileLabel: String? = null
     private var pasteDialog: AlertDialog? = null
     @Volatile private var stopped = false
@@ -100,12 +110,17 @@ class PocketActivity : Activity() {
         dialogs = LoginDialogs(this, language) { dark }
         background = BackgroundSsh(this, language, ::deliver, ::wakeRetries, ::disconnectAll)
         frame = InsetsFrame(this, ::keyboardChanged)
+        privacyCover = PrivacyCoverView(this)
+        val root = FrameLayout(this).apply {
+            addView(frame, FrameLayout.LayoutParams(-1, -1))
+            addView(privacyCover, FrameLayout.LayoutParams(-1, -1))
+        }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
         web = WebView(this)
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
-        setContentView(frame)
+        setContentView(root)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         setBars(isNight())
         web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -201,9 +216,9 @@ class PocketActivity : Activity() {
     }
 
     private fun keyboardChanged(visible: Boolean) {
-        if (keyboardVisible && !visible) {
+        if (keyboardVisible && !visible && !coverActive) {
             main.post {
-                if (!keyboardVisible && web.hasWindowFocus()) deliver(json("type" to "keyboardHidden"))
+                if (!keyboardVisible && !coverActive && web.hasWindowFocus()) deliver(json("type" to "keyboardHidden"))
             }
         }
         keyboardVisible = visible
@@ -247,7 +262,66 @@ class PocketActivity : Activity() {
         frame.update(color, colors)
         web.setBackgroundColor(color)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(color))
+        if (::privacyCover.isInitialized) privacyCover.updateTheme(night)
         updateTaskDescription(night)
+    }
+
+    private fun updatePrivacyCover() {
+        if (!::privacyCover.isInitialized) return
+        val multiWindow = Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode
+        val covered = PrivacyCoverPolicy.shouldShow(
+            coverTopResumed, coverPaused, coverStopped, coverUserLeft, multiWindow
+        )
+        val changed = covered != coverActive
+        coverActive = covered
+        if (Build.VERSION.SDK_INT < 33) {
+            // Android 9–12 lack setRecentsScreenshotEnabled(false); protect only while covered so foreground screenshots stay enabled.
+            if (covered) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        privacyCover.setCovered(covered)
+        if (::dialogs.isInitialized) dialogs.setCovered(covered)
+        if (mediaInitialized) media.setCovered(covered)
+        updatePasteDialogCover(covered, changed)
+        if (!changed) return
+        if (covered) {
+            val imeVisible = keyboardVisible || PrivacyIme.isVisible(window)
+            restoreKeyboardOnUncover = imeVisible
+            if (imeVisible) PrivacyIme.hide(window)
+        } else if (restoreKeyboardOnUncover) {
+            restoreKeyboardOnUncover = false
+            main.post {
+                if (!stopped && !coverActive && appForeground && pasteDialog?.isShowing != true) {
+                    PrivacyIme.show(window, currentFocus ?: web)
+                }
+            }
+        }
+    }
+
+    private fun updatePasteDialogCover(covered: Boolean, changed: Boolean) {
+        val dialog = pasteDialog ?: run {
+            restorePasteKeyboardFor = null
+            return
+        }
+        val dialogWindow = dialog.window ?: return
+        if (covered) {
+            if (changed) {
+                restorePasteKeyboardFor = if (PrivacyIme.isVisible(dialogWindow)) dialog else null
+                PrivacyIme.hide(dialogWindow)
+            }
+            dialogWindow.decorView.visibility = View.INVISIBLE
+        } else {
+            dialogWindow.decorView.visibility = View.VISIBLE
+            val shouldRestore = changed && restorePasteKeyboardFor === dialog
+            if (changed) restorePasteKeyboardFor = null
+            if (shouldRestore) {
+                dialogWindow.decorView.post {
+                    if (!stopped && !coverActive && pasteDialog === dialog) {
+                        PrivacyIme.show(dialogWindow, dialogWindow.currentFocus)
+                    }
+                }
+            }
+        }
     }
 
     private fun updateTaskDescription(night: Boolean) {
@@ -282,9 +356,20 @@ class PocketActivity : Activity() {
         returningToApp = true
     }
 
+    override fun onStart() {
+        super.onStart()
+        coverStopped = false
+        updatePrivacyCover()
+    }
+
     override fun onResume() {
         super.onResume()
         appForeground = true
+        coverStopped = false
+        coverPaused = false
+        coverUserLeft = false
+        if (Build.VERSION.SDK_INT < 29 || !isInMultiWindowMode) coverTopResumed = true
+        updatePrivacyCover()
         connectivity?.let { manager ->
             try {
                 networkChanged(networkPolicy.snapshot(manager.activeNetwork?.networkHandle))
@@ -302,13 +387,38 @@ class PocketActivity : Activity() {
         }
     }
 
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        coverTopResumed = isTopResumedActivity
+        updatePrivacyCover()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        coverUserLeft = true
+        updatePrivacyCover()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        updatePrivacyCover()
+    }
+
     override fun onPause() {
+        coverPaused = true
+        updatePrivacyCover()
         appForeground = false
         mediaForegroundEpoch++
         media.cancel()
         send(json("type" to "pause"))
         background.pause()
         super.onPause()
+    }
+
+    override fun onStop() {
+        coverStopped = true
+        updatePrivacyCover()
+        super.onStop()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
@@ -953,8 +1063,14 @@ class PocketActivity : Activity() {
             }.create()
         pasteDialog = dialog
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (coverActive) {
+            dialog.window?.decorView?.visibility = View.INVISIBLE
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            restorePasteKeyboardFor = dialog
+        }
         dialog.setOnDismissListener {
             input.text.clear()
+            if (restorePasteKeyboardFor === dialog) restorePasteKeyboardFor = null
             pasteDialog = null
             if (!submitted) send(json("type" to "keyCancelled"))
         }
