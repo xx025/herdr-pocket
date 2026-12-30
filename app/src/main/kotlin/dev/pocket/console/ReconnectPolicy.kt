@@ -1,6 +1,6 @@
 package dev.pocket.console
 
-/** Pure retry policy: only hosts that completed non-interactive key login may auto-reconnect. */
+/** Retry state for one opening of the app and for established unattended SSH sessions. */
 internal class ReconnectPolicy(
     private val backoffMs: LongArray = longArrayOf(2_000L, 5_000L, 10_000L)
 ) {
@@ -29,17 +29,15 @@ internal class ReconnectPolicy(
         exhausted.remove(hostId)
     }
 
-    /** Restores previously verified non-interactive hosts without overwriting newer state. */
-    fun restoreDesired(hostIds: Collection<String>): List<String> {
-        val restored = mutableListOf<String>()
-        for (id in hostIds) {
-            if (id.isEmpty() || id in attempts) continue
-            attempts[id] = 0
-            exhausted.remove(id)
+    /** A saved profile may need a user prompt. Probe once per opening, then wait for user action. */
+    fun prepareOpen(saved: Set<String>, busy: Set<String>): List<String> {
+        val targets = saved.filter { it.isNotEmpty() && it !in busy }
+        for (id in targets) {
+            // Preserve the bounded resume budget after an outage, even on repeated app switches.
+            attempts[id] = if (exhausted.remove(id)) backoffMs.size else 0
             waitingForNetwork.remove(id)
-            restored.add(id)
         }
-        return restored
+        return targets
     }
 
     fun markWaitingForNetwork(hostId: String) {
@@ -48,23 +46,11 @@ internal class ReconnectPolicy(
 
     fun isWaitingForNetwork(hostId: String): Boolean = hostId in waitingForNetwork
     fun isExhausted(hostId: String): Boolean = hostId in exhausted
-    fun exhaustedIds(): Set<String> = exhausted.toSet()
 
     fun drainWaitingForNetwork(): List<String> {
         val result = waitingForNetwork.filter { isEligible(it) }
         waitingForNetwork.clear()
         return result
-    }
-
-    /** Gives exhausted desired hosts one bounded retry opportunity when returning to foreground. */
-    fun prepareResumeRetry(activeOrPendingHostIds: Collection<String>): List<String> {
-        val targets = exhausted.filter { it !in activeOrPendingHostIds && isEligible(it) }
-        val lastAttempt = (backoffMs.size - 1).coerceAtLeast(0)
-        for (id in targets) {
-            exhausted.remove(id)
-            attempts[id] = lastAttempt
-        }
-        return targets
     }
 
     fun prepareNetworkSwitch(

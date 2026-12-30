@@ -27,9 +27,9 @@ internal class Connection(
     private val interaction = object : SshAuth.Interaction by login {
         override fun request(challenge: Challenge): Array<String>? {
             if (autoAttempt) {
-                // Auto-reconnect silently rejects ANY prompt (host key, password, OTP, passphrase, interactive).
+                // Keep unattended attempts out of the modal login flow. Trust is always explicit.
                 interactiveAuthUsed.set(true)
-                fail("authInterrupted")
+                fail(if (challenge.kind == Challenge.Kind.HOST_KEY) "autoHostKeyRequired" else "authInterrupted")
                 return null
             }
             if (challenge.kind != Challenge.Kind.HOST_KEY) {
@@ -206,8 +206,11 @@ internal class Connection(
         }
     }
 
-    private fun explain(e: Exception): String =
-        explainConnectionFailure(e, autoAttempt && !interactiveAuthUsed.get(), signedIn, ready, transport.exitCode)
+    private fun explain(e: Exception): String {
+        val reason = explainConnectionFailure(e, autoAttempt && !interactiveAuthUsed.get(), signedIn, ready, transport.exitCode)
+        // Password and keyboard-interactive profiles have no credentials for an unattended login.
+        return if (autoAttempt && host.mode != "key" && reason == "authFailed") "authInterrupted" else reason
+    }
 
     val isClosed get() = closed.get()
 

@@ -756,16 +756,18 @@ function createViews(model, terminals) {
         const items = model.hosts.map(host => ({host, state: model.connection(host.id)}))
             .filter(({state}) => Boolean(state.autoState));
         if (!items.length) return '';
+        const multi = items.length > 1;
         const cards = items.map(({host, state}) => {
             const name = hostTitle(host);
             const endpoint = profileAddress(host);
-            const duplicate = model.hosts.some(other => other.id !== host.id && hostTitle(other) === name);
-            const detailLine = duplicate || endpoint !== name ? endpoint : '';
+            const detailLine = endpoint !== name ? endpoint : '';
             const failed = state.autoState === 'failed';
+            const verify = failed && ['autoHostKeyRequired', 'authInterrupted'].includes(state.reason);
             const waiting = state.autoState === 'waiting' || state.autoState === 'backoff';
-            const lead = failed ? icon('error', 18) :
-                waiting ? icon(state.autoState === 'waiting' ? 'wifi_off' : 'refresh', 18) :
-                    `<span class="spin">${icon('sync', 18)}</span>`;
+            const canPause = state.resumeEligible || state.canPauseStartup;
+            const lead = failed ? icon(state.reason === 'autoHostKeyRequired' ? 'verified_user' : 'error', 17) :
+                waiting ? icon(state.autoState === 'waiting' ? 'wifi_off' : 'refresh', 17) :
+                    `<span class="spin">${icon('sync', 17)}</span>`;
             const headline = failed ? ui.autoReconnectFailed :
                 safeReasonText(state.reason, ui.connectingSsh);
             const messageKey = state.reason === 'authInterrupted' ? 'autoAuthInterrupted' : state.reason;
@@ -774,12 +776,12 @@ function createViews(model, terminals) {
             if (failed) {
                 if (state.reason === 'hostKeyChanged') {
                     actions.push(button('hostMenu', ui.hostOptions, host.id, 'primary', 'verified_user'));
-                    actions.push(state.resumeEligible
+                    actions.push(canPause
                         ? button('disconnect', ui.cancelAutoReconnect, host.id)
                         : button('workspaceConnect', ui.reconnect, host.id));
                 } else {
                     actions.push(button('workspaceConnect', ui.reconnect, host.id, 'primary', 'refresh'));
-                    if (state.resumeEligible) {
+                    if (canPause) {
                         actions.push(button('disconnect', ui.cancelAutoReconnect, host.id));
                     } else if (['authFailed', 'invalidPrivateKey', 'loginSettingsUnavailable',
                         'coreNotFound', 'coreUnavailable', 'sshUnreachable', 'unknownHost', 'sshIncompatible'].includes(state.reason)) {
@@ -791,19 +793,58 @@ function createViews(model, terminals) {
                 actions.push(button('disconnect', ui.cancel, host.id));
             }
             const role = failed ? 'alert' : 'status';
-            return `<article class="workspace-reconnect-card is-${esc(state.autoState)}" data-id="${esc(host.id)}" data-state="${esc(state.autoState)}" role="${role}">
+            const stateClass = verify ? `is-${state.autoState} is-verify` : `is-${state.autoState}`;
+            const labelText = multi && failed ? '' : `<p class="workspace-reconnect-label">${esc(headline)}</p>`;
+            return `<article class="workspace-reconnect-card ${esc(stateClass)}" data-id="${esc(host.id)}" data-state="${esc(state.autoState)}" role="${role}"${multi && failed ? ` aria-label="${esc(name + ' · ' + headline)}"` : ''}>
                 <div class="workspace-reconnect-head">${lead}
                     <div class="workspace-reconnect-title">
                         <strong class="cut">${esc(name)}</strong>
                         ${detailLine ? `<small>${esc(detailLine)}</small>` : ''}
                     </div>
                 </div>
-                <p class="workspace-reconnect-label">${esc(headline)}</p>
+                ${labelText}
                 ${message ? `<p class="workspace-reconnect-detail">${esc(message)}</p>` : ''}
                 <div class="workspace-reconnect-actions">${actions.join('')}</div>
             </article>`;
         }).join('');
-        return `<section class="workspace-reconnect-list" aria-label="${esc(ui.autoReconnectStatus)}">${cards}</section>`;
+        return `<section class="workspace-reconnect-list${multi ? ' is-multi' : ''}" aria-label="${esc(ui.autoReconnectStatus)}">${cards}</section>`;
+    }
+
+    function workspaceSavedHosts(hosts) {
+        const rows = hosts.map(host => {
+            const state = model.connection(host.id);
+            const name = hostTitle(host);
+            const endpoint = profileAddress(host);
+            const detailLine = endpoint !== name ? endpoint : '';
+            let statusText, act, lead;
+            if (state.phase === 'connecting') {
+                statusText = safeReasonText(state.reason, ui.connectingSsh);
+                act = button('disconnect', ui.cancel, host.id, 'text-button');
+                lead = `<span class="spin">${icon('sync', 17)}</span>`;
+            } else if (state.phase === 'online') {
+                statusText = state.loading ? ui.loadingSessions : ui.noSessions;
+                act = state.writable && !state.loading
+                    ? button('newWorkspace', ui.newWorkspace, host.id, 'text-button', 'add') : '';
+                lead = icon('computer', 17);
+            } else {
+                statusText = host.startupPaused ? ui.autoReconnectPaused : ui.offline;
+                act = button('workspaceConnect', ui.reconnect, host.id, 'text-button');
+                lead = icon('wifi_off', 17);
+            }
+            const meta = [detailLine, statusText].filter(Boolean).join(' · ');
+            return `<div class="workspace-saved-row is-${esc(state.phase)}" data-id="${esc(host.id)}">
+                <button ${action('host', host.id)} class="workspace-saved-main" aria-label="${esc(name + ' · ' + meta)}">
+                    ${lead}
+                    <span class="workspace-saved-info">
+                        <strong class="cut">${esc(name)}</strong>
+                        <small>${esc(meta)}</small>
+                    </span>
+                </button>
+                ${act}
+            </div>`;
+        });
+        if (!rows.length) return '';
+        return `<section class="workspace-saved-list" aria-label="${esc(ui.myHosts)}">${rows.join('')}</section>`;
     }
 
     function homePage(page) {
@@ -811,26 +852,34 @@ function createViews(model, terminals) {
         const unreadCount = items.filter(item => item.alerting).length;
         const nav = (name, label) => homeNavButton(page, name, label, unreadCount);
         const online = model.hosts.filter(host => model.connection(host.id).phase === 'online');
-        const autoNotice = page.kind === 'workspacePage' ? workspaceAutoReconnect() : '';
         let body;
         if (!model.hosts.length) {
             body = firstHost();
-        } else if (!online.length) {
-            body = autoNotice
-                ? `${autoNotice}<div class="workspace-reconnect-hosts">${button('myHosts', ui.myHosts, '', 'text-button', 'computer')}</div>`
-                : empty('wifi_off', ui.noConnectedHosts, ui.chooseHostHint,
-                    button('myHosts', ui.myHosts, '', 'primary', 'computer'));
-        } else if (online.every(host => model.connection(host.id).loading)) {
-            body = autoNotice + `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
         } else if (page.kind === 'attention') {
-            body = attentionPage(items, page);
-        } else if (workspaceGroups(model).length || allTerminals().length || online.some(host => model.connection(host.id).layoutError)) {
-            body = autoNotice + workspaceList(page);
+            if (!online.length) {
+                body = empty('wifi_off', ui.noConnectedHosts, ui.chooseHostHint,
+                    button('myHosts', ui.myHosts, '', 'primary', 'computer'));
+            } else if (online.every(host => model.connection(host.id).loading)) {
+                body = `<p class="info-line">${esc(ui.loadingSessions)}</p>`;
+            } else {
+                body = attentionPage(items, page);
+            }
         } else {
-            const writable = online.filter(host => model.connection(host.id).writable);
-            const add = writable.length ? button('newWorkspace', ui.newWorkspace,
-                writable.length === 1 ? writable[0].id : '', 'primary', 'add') : '';
-            body = autoNotice + empty('terminal', ui.noSessions, writable.length ? ui.emptyWorkspaceHint : '', add);
+            const saved = [];
+            let showList = false;
+            for (const host of model.hosts) {
+                const state = model.connection(host.id);
+                if (state.autoState) continue;
+                if (state.phase === 'online' && !state.loading) {
+                    if (state.layoutError) showList = true;
+                    if (state.terminals.length || state.workspace?.groups.size) {
+                        showList = true;
+                        continue;
+                    }
+                }
+                saved.push(host);
+            }
+            body = workspaceAutoReconnect() + (showList ? workspaceList(page) : '') + workspaceSavedHosts(saved);
         }
         return `<div class="home-page"><nav class="home-actions" aria-label="${esc(ui.home)}">
             ${nav('attention', ui.attention)}${nav('workspacePage', ui.workspaces)}

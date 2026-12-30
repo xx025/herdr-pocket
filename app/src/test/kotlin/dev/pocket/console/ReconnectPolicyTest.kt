@@ -1,5 +1,6 @@
 package dev.pocket.console
 
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -92,16 +93,15 @@ class ReconnectPolicyTest {
             policy.nextDecision("h1", "sshUnreachable", allowReconnect = true))
         assertTrue(policy.isEligible("h1"))
         assertTrue(policy.isExhausted("h1"))
-        assertEquals(setOf("h1"), policy.exhaustedIds())
 
         // Busy/active host must not be duplicated on resume
-        assertTrue(policy.prepareResumeRetry(setOf("h1")).isEmpty())
+        val saved = setOf("h1")
+        assertTrue(policy.prepareOpen(saved, setOf("h1")).isEmpty())
         assertTrue(policy.isExhausted("h1"))
 
         // Resume grants exactly one bounded retry opportunity (no loop)
-        assertEquals(listOf("h1"), policy.prepareResumeRetry(emptySet()))
+        assertEquals(listOf("h1"), policy.prepareOpen(saved, emptySet()))
         assertFalse(policy.isExhausted("h1"))
-        assertEquals(2000L, policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true))
         assertEquals(ReconnectPolicy.RetryDecision.Stop,
             policy.nextDecision("h1", "sshDisconnected", allowReconnect = true))
         assertTrue(policy.isExhausted("h1"))
@@ -118,29 +118,47 @@ class ReconnectPolicyTest {
         policy.recordManualDisconnect("h1")
         assertFalse(policy.isEligible("h1"))
         assertFalse(policy.isExhausted("h1"))
-        assertTrue(policy.prepareResumeRetry(emptySet()).isEmpty())
+        assertTrue(policy.prepareOpen(emptySet(), emptySet()).isEmpty())
         assertTrue(policy.prepareNetworkSwitch(emptySet()).isEmpty())
     }
 
-    @Test fun restoreDesiredAndCodecPreserveOnlySavedIdsWithoutOverwriting() {
+    @Test fun openingChecksAllSavedModesButSkipsBusyHostsAndStopsAtChallenges() {
         val policy = ReconnectPolicy(longArrayOf(1000L, 2000L))
         policy.recordConnected("h1", nonInteractiveKey = true)
         policy.nextDelayMs("h1", "sshDisconnected", allowReconnect = true)
-        assertEquals(listOf("h2", "h3"), policy.restoreDesired(listOf("h1", "h2", "", "h3")))
+        val saved = linkedSetOf("h1", "h2", "h3", "online", "editing")
+        val busy = setOf("h1", "online", "editing")
+        assertEquals(listOf("h2", "h3"), policy.prepareOpen(saved, busy))
         assertEquals(1, policy.attemptsUsed("h1"))
         assertEquals(0, policy.attemptsUsed("h2"))
         assertEquals(0, policy.attemptsUsed("h3"))
 
-        // Non-transient error revokes restored host
         assertEquals(ReconnectPolicy.RetryDecision.Stop,
             policy.nextDecision("h2", "authFailed", allowReconnect = true))
         assertFalse(policy.isEligible("h2"))
+        assertEquals(ReconnectPolicy.RetryDecision.Stop,
+            policy.nextDecision("h3", "autoHostKeyRequired", allowReconnect = true))
+        assertFalse(policy.isEligible("h3"))
+        assertTrue(policy.prepareNetworkSwitch(listOf("h2", "h3")).isEmpty())
+        assertEquals(listOf("h2", "h3"), policy.prepareOpen(saved, busy))
+    }
 
-        // Protected JSON codec round-trips sorted unique IDs and fails closed on bad JSON
-        val encoded = ReconnectIntents.encode(setOf("b", "a", "a"))
-        assertEquals(setOf("a", "b"), ReconnectIntents.decodeOrNull(encoded))
-        assertNull(ReconnectIntents.decodeOrNull("not-json"))
-        assertEquals(emptySet<String>(), ReconnectIntents.decodeOrNull("[\"\", \"  \"]"))
+    @Test fun legacyProfilesDefaultToConnectAndExplicitPausesSurviveColdLaunch() {
+        val profiles = JSONArray()
+        for (mode in listOf("key", "password", "interactive")) {
+            profiles.put(json("id" to mode, "mode" to mode, "address" to "same.example"))
+        }
+        val all = setOf("key", "password", "interactive")
+        assertEquals(all, profiles.startupHostIds())
+        assertTrue(profiles.setStartupPaused(setOf("key"), true))
+        assertFalse(profiles.setStartupPaused(setOf("key", "missing"), true))
+        val reopened = JSONArray(profiles.toString())
+        assertEquals(setOf("password", "interactive"), reopened.startupHostIds())
+        assertTrue(reopened.setStartupPaused(all, true))
+        assertTrue(JSONArray(reopened.toString()).startupHostIds().isEmpty())
+        assertTrue(reopened.setStartupPaused(setOf("key"), false))
+        assertEquals(setOf("key"), JSONArray(reopened.toString()).startupHostIds())
+        assertEquals(3, reopened.length())
     }
 
     @Test fun manualRetryIsProtectedFromNetworkSwitchWhileKeepingAutoEligibility() {

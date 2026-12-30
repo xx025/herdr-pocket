@@ -36,7 +36,7 @@
         connection(id) {
             if (!connections.has(id)) {
                 connections.set(id, {phase: 'offline', reason: '', notice: '', version: '', terminals: [],
-                    spaces: [], writable: false, autoState: '', resumeEligible: false,
+                    spaces: [], writable: false, autoState: '', resumeEligible: false, canPauseStartup: false,
                     manualRetry: false, canRetry: false, pinning: new Set(),
                     lastPane: new Map(), identities: new Map(), terminalChecks: new Map(),
                     notices: loadMarkers('notices/' + id)});
@@ -45,8 +45,8 @@
         }
     };
     const roots = {attention: {kind: 'attention'}, workspacePage: {kind: 'workspacePage'}};
-    let page = roots.workspacePage;
-    let selectedRoot = null;
+    let selectedRoot = roots.workspacePage;
+    let page = selectedRoot;
     let foreground = true;
     let order = 0;
     const history = [];
@@ -570,7 +570,7 @@
         refreshPending = false;
         if (!committingSlide) sliding?.clear();
         hideFontHint();
-        if (!valid(page)) page = startPage();
+        if (!valid(page)) page = selectedRoot;
         if (noticeUndo && !validNoticeUndo()) clearNoticeUndo();
         const hasTerminal = page.kind === 'terminal';
         const grid = page.kind === 'tabs';
@@ -778,27 +778,14 @@
         renderRoute(previous, false, target.direction || 1);
     }
 
-    function startPage() {
-        if (selectedRoot) return selectedRoot;
-        // The offline landing page is provisional until the first session list.
-        if (model.hosts.some(host => {
-            const state = model.connection(host.id);
-            return state.phase === 'online' && !state.loading;
-        })) {
-            selectedRoot = attentionTabs(model).some(item => item.alerting) ? roots.attention : roots.workspacePage;
-        }
-        return selectedRoot || roots.workspacePage;
-    }
-
     function home(kind) {
         if (roots[page.kind]) page.scroll = content.scrollTop;
         if (kind) selectedRoot = roots[kind];
-        const target = startPage();
-        if (page === target) return;
+        if (page === selectedRoot) return;
         const previous = page;
         dismiss(false);
         history.length = 0;
-        page = target;
+        page = selectedRoot;
         model.selectedTab = '';
         renderRoute(previous, true, -1);
     }
@@ -819,9 +806,8 @@
         if (!history.length && roots[page.kind]) return false;
         const previous = page;
         do {
-            page = history.pop() || startPage();
+            page = history.pop() || selectedRoot;
         } while (!valid(page));
-        if (roots[page.kind] && !selectedRoot) page = startPage();
         model.selectedTab = page.tab || '';
         renderRoute(previous, true, -1);
         if (page.kind === 'tabs' && previous.kind === 'myHosts') {
@@ -1061,7 +1047,7 @@
         if (immediate ? !state.canRetry : state.phase !== 'offline') return;
         const keepGuidance = immediate || fromAuto || state.autoState === 'failed';
         Object.assign(state, {phase: 'connecting', reason: 'connectingSsh', notice: '', version: '',
-            canRetry: false, resumeEligible: false, loading: true,
+            canRetry: false, resumeEligible: false, canPauseStartup: false, loading: true,
             manualRetry: keepGuidance, autoState: keepGuidance ? 'connecting' : state.autoState});
         post('connect', {id});
         refreshView();
@@ -2030,9 +2016,11 @@
             case 'workspaceConnect': return connect(id, false, true);
             case 'retryNow': return connect(id, true, true);
             case 'disconnect': {
-                if (!model.host(id)) return;
+                const host = model.host(id);
+                if (!host) return;
+                host.startupPaused = true;
                 Object.assign(model.connection(id), {canRetry: false,
-                    autoState: '', resumeEligible: false, manualRetry: false});
+                    autoState: '', resumeEligible: false, canPauseStartup: false, manualRetry: false});
                 for (const item of tabs.values()) {
                     if (item.host === id) item.resume = 0;
                 }
@@ -2209,9 +2197,9 @@
         '[data-act="terminalDetails"], .pane-list [data-act="dismiss"], ' +
         '.home-page .row-main, .home-hosts .row-main, .home-page .workspace-toggle, .attention-page [data-act], #notice-undo button, ' +
         '[data-act="renameTab"], [data-act="tabPanes"], [data-act="workspaceTabs"], [data-act="toggleAgentPin"], ' +
-        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting, .workspace-reconnect-card [data-act]';
-    const reconnectRetryActions = '.workspace-reconnect-card [data-act="retryNow"], .workspace-reconnect-card [data-act="workspaceConnect"]';
-    const reconnectCancelAction = '.workspace-reconnect-card [data-act="disconnect"]';
+        '[data-act="switch"], .close-terminal-sheet [data-act], #layer .setting, .workspace-reconnect-card [data-act], .workspace-saved-row [data-act]';
+    const reconnectRetryActions = '.workspace-reconnect-card [data-act="retryNow"], [data-act="workspaceConnect"]';
+    const reconnectCancelAction = '.workspace-reconnect-card [data-act="disconnect"], .workspace-saved-row [data-act="disconnect"]';
     let pressedAction = null;
     let tabPress;
     let suppressTap = false;
@@ -2233,7 +2221,7 @@
             !insideSwipeArea(x) || window.visualViewport?.scale > 1) return false;
         // Lists often fill the screen. Their titles can start a swipe, their tools cannot.
         const control = target.closest('button, input, textarea, select, a, .home-actions');
-        return !control || control.matches('.row-main, .workspace-toggle');
+        return !control || control.matches('.row-main, .workspace-toggle, .workspace-saved-main');
     }
 
     document.addEventListener('touchstart', event => {
@@ -2609,8 +2597,11 @@
             const current = data.hosts.find(host => host.id === old.id);
             if (!current || identity.some(key => (old[key] ?? '') !== (current[key] ?? ''))) invalidateHost(old.id);
         }
+        const oldPaused = new Map(model.hosts.map(host => [host.id, Boolean(host.startupPaused)]));
         if (!ready) migrateNotices(data.hosts);
         model.hosts = data.hosts;
+        const pausedChanged = data.hosts.some(host =>
+            oldPaused.has(host.id) && oldPaused.get(host.id) !== Boolean(host.startupPaused));
         model.keys = data.keys;
         night = systemNight;
         if (!ready) {
@@ -2619,7 +2610,9 @@
             render();
         }
         switch (action) {
-            case 'init': return refreshMenu();
+            case 'init':
+                if (pausedChanged && page.kind === 'workspacePage') return refreshView();
+                return refreshMenu();
             case 'save':
             case 'saveConnect': {
                 saving = false;
@@ -2684,17 +2677,20 @@
         switch (event.type) {
             case 'phase': {
                 const retryInMs = Number(event.retryInMs) > 0 ? Number(event.retryInMs) : 0;
+                model.host(id).startupPaused = false;
                 state.canRetry = Boolean(event.auto && (retryInMs > 0 || event.reason === 'waitingForNetwork'));
                 state.reason = retryInMs > 0 ? 'retryScheduled' : event.reason;
                 if (event.auto) {
                     state.phase = 'connecting';
                     state.resumeEligible = false;
+                    state.canPauseStartup = false;
                     state.autoState = retryInMs > 0 ? 'backoff' :
                         event.reason === 'waitingForNetwork' ? 'waiting' : 'connecting';
                     const current = tabs.get(page.tab);
                     if (current?.host === id) current.touch?.cancelPaneSwipe();
                 } else {
                     state.resumeEligible = false;
+                    state.canPauseStartup = false;
                     state.autoState = state.manualRetry ? 'connecting' : '';
                 }
                 break;
@@ -2704,10 +2700,11 @@
                 break;
             case 'connected':
                 if (noticeUndo?.has(id)) clearNoticeUndo();
+                model.host(id).startupPaused = false;
                 state.identities.clear();
                 state.terminalChecks.clear();
                 Object.assign(state, {phase: 'online', version: event.version, reason: '', notice: '',
-                    autoState: '', resumeEligible: false, manualRetry: false,
+                    autoState: '', resumeEligible: false, canPauseStartup: false, manualRetry: false,
                     canRetry: false, loading: true, canPin: event.canPin, canClose: event.canClose});
                 post('init');
                 break;
@@ -2770,10 +2767,6 @@
                         item.checking = true;
                         checkTerminal(id, state, item.info.address, item);
                     }
-                }
-                // Resolve the default once. A live update must never redirect a chosen page.
-                if (!selectedRoot && roots[page.kind] && !modal && !sliding) {
-                    page = startPage();
                 }
                 break;
             }
@@ -2859,15 +2852,18 @@
                 break;
             case 'disconnected': {
                 if (state.closing) toast(ui.closeUnknown);
+                if (typeof event.startupPaused === 'boolean') model.host(id).startupPaused = event.startupPaused;
                 const willReconnect = Boolean(event.willReconnect);
                 const autoFailed = !willReconnect && Boolean(event.auto || (state.manualRetry && event.reason));
                 const resumeEligible = autoFailed && Boolean(event.resumeEligible);
+                const canPauseStartup = autoFailed && Boolean(event.canPauseStartup);
                 // Keep the previous strip read-only while the native retry is pending.
                 Object.assign(state, {phase: willReconnect ? 'connecting' : 'offline',
                     version: '', reason: willReconnect ? 'retryScheduled' : (event.reason || ''),
                     notice: '', loading: false, writable: false, canRetry: false,
                     autoState: willReconnect ? 'backoff' : (autoFailed ? 'failed' : ''),
                     resumeEligible,
+                    canPauseStartup,
                     manualRetry: false,
                     canPin: false, canClose: false, closing: null, layoutError: false});
                 if (!willReconnect) Object.assign(state, {terminals: [], spaces: [], workspace: null});

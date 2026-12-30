@@ -135,7 +135,7 @@ internal class BackgroundSsh(
             }
             val current = service
             when {
-                !enabled || firstRequest || (online == 0 && (!recovering || current == null)) -> stop()
+                !enabled || firstRequest || (online == 0 && !recovering) -> stop()
                 current == null && visible -> {
                     val client = Client(online, language.current)
                     val notice = SshSessionService.notification(activity, online, client.strings)
