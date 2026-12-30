@@ -575,14 +575,15 @@
         return rect.left + rect.width / 2 - bounds.left - bounds.width / 2;
     }
 
-    // The two scroll limits coincide with the first and last tab centers.
-    function allowCenteredTabs(strip) {
-        const first = strip.firstElementChild;
+    function tabScrollTarget(strip, item) {
+        return Math.max(0, strip.scrollLeft + centerOffset(strip, item));
+    }
+
+    // Only add space at the end so the last tab can reach the center.
+    function setTabEndSpace(strip) {
         const last = strip.lastElementChild;
-        if (!first) return;
-        const left = first.getBoundingClientRect().width / 2;
+        if (!last) return;
         const right = last.getBoundingClientRect().width / 2;
-        first.style.marginLeft = 'calc(50% - ' + left + 'px)';
         last.style.marginRight = 'calc(50% - ' + right + 'px)';
     }
 
@@ -590,12 +591,11 @@
         const strip = bar.querySelector('.workspace-tabs');
         const item = strip?.querySelector('.workspace-tab-item.is-current');
         if (!item || item.dataset.tab !== id) return;
-        allowCenteredTabs(strip);
-        const target = strip.scrollLeft + centerOffset(strip, item);
+        const center = strip.scrollLeft + centerOffset(strip, item);
         // Selection can change the preceding label width and add a pane number.
         // Start the native scroll at the previous on-screen center of the tap.
-        if (!reducedMotion.matches) strip.scrollLeft = target - offset;
-        strip.scrollTo({left: target, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
+        if (!reducedMotion.matches) strip.scrollLeft = center - offset;
+        strip.scrollTo({left: Math.max(0, center), behavior: reducedMotion.matches ? 'auto' : 'smooth'});
         updateStripFade(strip);
     }
 
@@ -648,9 +648,8 @@
             return;
         }
         const position = sameGroup ? strip.scrollLeft : 0;
-        const gutters = sameGroup && strip.firstElementChild?.style.marginLeft;
-        const centered = gutters && sameTab && Math.abs(centerOffset(strip, selected)) <= 1;
-        const atEnd = !gutters && position > 0 && strip.scrollWidth - strip.clientWidth - position <= 1;
+        // A tab pinned at the start is also aligned. Re-evaluate it after a rename.
+        const aligned = !sameGroup || (sameTab && Math.abs(tabScrollTarget(strip, selected) - position) <= 1);
         // If a label before the visible range changes width, keep the first visible tab in place.
         const anchor = sameTab && position > 0 && Array.from(strip.children)
             .find(item => item.getBoundingClientRect().right > strip.getBoundingClientRect().left);
@@ -660,15 +659,14 @@
         bar.innerHTML = markup;
         const next = bar.querySelector('.workspace-tabs');
         if (!next) return;
-        if (gutters) allowCenteredTabs(next);
+        setTabEndSpace(next);
         const find = id => Array.from(next.children).find(item => item.dataset.tab === id);
         if (sameGroup && focused) find(focused)?.querySelector('.workspace-tab-button')?.focus({preventScroll: true});
         const item = anchor ? find(anchor.dataset.tab) : null;
-        if (centered) next.scrollLeft += centerOffset(next, next.querySelector('.is-current'));
-        else if (sameTab && atEnd) next.scrollLeft = next.scrollWidth;
+        if (aligned) next.scrollLeft = tabScrollTarget(next, next.querySelector('.is-current'));
         else if (item) next.scrollLeft = item.getBoundingClientRect().left - offset;
         else next.scrollLeft = position;
-        if (!samePane && !centered) revealTab(!!sameGroup);
+        if (!samePane && !aligned) revealTab(!!sameGroup);
         updateStripFade(next);
     }
     let layoutWidth = window.innerWidth;
@@ -680,11 +678,11 @@
             tabs.get(page.tab)?.touch?.cancelPaneSwipe();
             sliding?.clear();
             const strip = bar.querySelector('.workspace-tabs');
-            if (strip?.firstElementChild?.style.marginLeft) {
-                allowCenteredTabs(strip);
+            if (strip) {
+                setTabEndSpace(strip);
                 const current = strip.querySelector('.is-current');
-                if (current) strip.scrollLeft += centerOffset(strip, current);
-            } else revealTab();
+                if (current) strip.scrollLeft = tabScrollTarget(strip, current);
+            }
         }
         updateStripFade();
     });
