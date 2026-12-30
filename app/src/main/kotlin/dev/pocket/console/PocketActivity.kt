@@ -93,6 +93,7 @@ class PocketActivity : Activity() {
     private lateinit var privacyCover: PrivacyCoverView
     private val privacyState = PrivacyCoverState()
     private var coverActive = false
+    private var sensitiveCoverActive = false
     private var recentsReceiver: BroadcastReceiver? = null
     private var restoreKeyboardOnUncover = false
     private var restorePasteKeyboardFor: AlertDialog? = null
@@ -110,6 +111,9 @@ class PocketActivity : Activity() {
         language = AppLanguage(this)
         dialogs = LoginDialogs(this, language) { dark }
         background = BackgroundSsh(this, language, ::deliver, ::wakeRetries, ::disconnectAll)
+        val initialCoverEnabled = getSharedPreferences("display", Context.MODE_PRIVATE)
+            .getBoolean("privacyCover", true)
+        privacyState.setEnabled(initialCoverEnabled)
         frame = InsetsFrame(this, ::keyboardChanged)
         privacyCover = PrivacyCoverView(this)
         val root = FrameLayout(this).apply {
@@ -122,7 +126,7 @@ class PocketActivity : Activity() {
         web = WebView(this)
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!privacyState.enabled)
         setBars(isNight())
         web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         web.overScrollMode = View.OVER_SCROLL_NEVER
@@ -146,6 +150,16 @@ class PocketActivity : Activity() {
         privacyState.onMultiWindowChanged(Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode)
         registerNetworkCallback()
         registerRecentsReceiver()
+    }
+
+    private fun applyPrivacyCoverEnabled(enabled: Boolean) {
+        if (stopped) return
+        getSharedPreferences("display", Context.MODE_PRIVATE)
+            .edit().putBoolean("privacyCover", enabled).apply()
+        privacyState.setEnabled(enabled)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!enabled)
+        updatePrivacyCover()
+        deliver(json("type" to "privacyCover", "enabled" to enabled))
     }
 
     @Suppress("DEPRECATION")
@@ -298,19 +312,22 @@ class PocketActivity : Activity() {
 
     private fun updatePrivacyCover() {
         if (!::privacyCover.isInitialized) return
+        val sensitiveCovered = privacyState.isBackgroundOrRecents
         val covered = privacyState.isCovered
         val allowMark = privacyState.canShowMark
         val changed = covered != coverActive
+        val sensitiveChanged = sensitiveCovered != sensitiveCoverActive
         coverActive = covered
+        sensitiveCoverActive = sensitiveCovered
         if (Build.VERSION.SDK_INT < 33) {
             // Android 9–12 lack setRecentsScreenshotEnabled(false); protect only while covered so foreground screenshots stay enabled.
             if (covered) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         privacyCover.setCovered(covered, allowMark)
-        if (::dialogs.isInitialized) dialogs.setCovered(covered)
+        if (::dialogs.isInitialized) dialogs.setCovered(sensitiveCovered)
         if (mediaInitialized) media.setCovered(covered)
-        updatePasteDialogCover(covered, changed)
+        updatePasteDialogCover(sensitiveCovered, sensitiveChanged)
         if (!changed) return
         if (covered) {
             val imeVisible = keyboardVisible || PrivacyIme.isVisible(window)
@@ -344,7 +361,7 @@ class PocketActivity : Activity() {
             if (changed) restorePasteKeyboardFor = null
             if (shouldRestore) {
                 dialogWindow.decorView.post {
-                    if (!stopped && !coverActive && pasteDialog === dialog) {
+                    if (!stopped && !sensitiveCoverActive && pasteDialog === dialog) {
                         PrivacyIme.show(dialogWindow, dialogWindow.currentFocus)
                     }
                 }
@@ -631,6 +648,7 @@ class PocketActivity : Activity() {
             "data" to data, "night" to isNight())
         main.post {
             if (stopped) return@post
+            if (action == "init") event.put("privacyCover", privacyState.enabled)
             // Connected/disconnected events also request an init snapshot. Those refresh the UI
             // only, otherwise an authentication failure would immediately start another login.
             val hosts = data.getJSONArray("hosts")
@@ -703,6 +721,7 @@ class PocketActivity : Activity() {
                 main.post { background.refresh() }
             }
             "background" -> main.post { background.select(data.optBoolean("enabled")) }
+            "privacyCover" -> main.post { applyPrivacyCoverEnabled(data.optBoolean("enabled", true)) }
             "notificationSettings" -> main.post { background.notificationSettings() }
             "theme" -> main.post { if (!stopped) setBars(data.optBoolean("dark"), data.optJSONObject("colors")) }
             "save" -> {
@@ -1106,7 +1125,7 @@ class PocketActivity : Activity() {
             }.create()
         pasteDialog = dialog
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (coverActive) {
+        if (sensitiveCoverActive) {
             dialog.window?.decorView?.visibility = View.INVISIBLE
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             restorePasteKeyboardFor = dialog

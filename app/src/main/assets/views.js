@@ -1081,6 +1081,14 @@ function createViews(model, terminals) {
             </button>
             ${model.backgroundIssue === 'backgroundBlocked'
                 ? `<div class="inset">${button('notificationSettings', ui.notificationSettings)}</div>` : ''}
+            ${divider}<h3 class="subheading" id="privacy-label">${esc(ui.privacy)}</h3>
+            <button ${action('privacyCover')} class="setting" role="switch" aria-checked="${model.privacyCover}"
+                aria-labelledby="privacy-cover-label" aria-describedby="privacy-cover-hint">
+                ${icon('lock')}<span class="row-info">
+                    <strong id="privacy-cover-label">${esc(ui.privacyCover)}</strong>
+                    <small id="privacy-cover-hint">${esc(ui.privacyCoverHint)}</small>
+                </span><span class="toggle" aria-hidden="true"></span>
+            </button>
             ${divider}<p class="info-line">${esc(formatText(ui.about, {version: locale.version}))}</p>`;
     }
 

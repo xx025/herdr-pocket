@@ -148,4 +148,56 @@ class PrivacyCoverPolicyTest {
         state.onPause()
         assertTrue(state.isCovered)
     }
+
+    @Test fun disabledCoverNeverObscuresOrArmsAndClearsStaleSignalOnToggleOff() {
+        val state = foregroundState()
+        assertTrue(state.enabled)
+        state.onCloseSystemDialogs("recentapps")
+        assertTrue(state.recentsRequested)
+
+        state.setEnabled(false)
+        assertFalse(state.enabled)
+        assertFalse(state.recentsRequested)
+        assertFalse(state.isCovered)
+        assertFalse(state.canShowMark)
+
+        // While disabled, normal pages never cover, while sensitive dialogs still hide on real leave/Recents.
+        state.onRecentsSignalAvailable(false)
+        state.onCloseSystemDialogs("recentapps")
+        assertTrue(state.recentsRequested)
+        assertFalse(state.isBackgroundOrRecents)
+        state.onTopResumedChanged(false)
+        assertFalse(state.isCovered)
+        assertTrue(state.isBackgroundOrRecents)
+
+        // Re-enabling during active Recents preserves protection without briefly exposing content.
+        state.setEnabled(true)
+        assertTrue(state.recentsRequested)
+        assertTrue(state.isCovered)
+        assertTrue(state.isBackgroundOrRecents)
+
+        // Toggling off again while still in Recents keeps sensitive dialogs hidden.
+        state.setEnabled(false)
+        assertTrue(state.recentsRequested)
+        assertFalse(state.isCovered)
+        assertTrue(state.isBackgroundOrRecents)
+
+        state.onWindowFocusChanged(false)
+        state.onUserLeaveHint()
+        state.onPause()
+        state.onStop()
+        assertFalse(state.isCovered)
+        assertFalse(state.canShowMark)
+        assertTrue(state.isBackgroundOrRecents)
+
+        // Re-enabling while stopped restores full cover immediately.
+        state.setEnabled(true)
+        assertTrue(state.isCovered)
+        assertTrue(state.isBackgroundOrRecents)
+        state.onStart()
+        state.onResume()
+        state.onTopResumedChanged(true)
+        assertFalse(state.isCovered)
+        assertFalse(state.recentsRequested)
+    }
 }

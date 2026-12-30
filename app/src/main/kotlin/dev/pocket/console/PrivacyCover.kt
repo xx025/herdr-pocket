@@ -15,6 +15,8 @@ import android.widget.ImageView
 
 /** Pure lifecycle state machine deciding when to cover the window and when the mark may fade in. */
 internal class PrivacyCoverState {
+    var enabled: Boolean = true
+        private set
     var topResumed: Boolean = true
         private set
     var hasFocus: Boolean = false
@@ -31,6 +33,14 @@ internal class PrivacyCoverState {
         private set
     var recentsRequested: Boolean = false
         private set
+
+    fun setEnabled(value: Boolean) {
+        enabled = value
+        // Only clear a stale pending signal while foregrounded; preserve active Recents transitions.
+        if (topResumed && hasFocus && !paused && !stopped && !userLeft) {
+            recentsRequested = false
+        }
+    }
 
     fun onStart() {
         stopped = false
@@ -86,10 +96,14 @@ internal class PrivacyCoverState {
         }
     }
 
-    val isCovered: Boolean
+    /** True on real leave, pause, stop, or armed Recents transition regardless of the user toggle. */
+    val isBackgroundOrRecents: Boolean
         get() = stopped || paused || userLeft ||
             (recentsRequested && (!topResumed || !hasFocus)) ||
             (!recentsSignalAvailable && !topResumed && !inMultiWindow)
+
+    val isCovered: Boolean
+        get() = enabled && isBackgroundOrRecents
 
     /** True only while resting on a live Recents card before pause/stop/leave; never on background paths. */
     val canShowMark: Boolean

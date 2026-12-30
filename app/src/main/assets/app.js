@@ -26,6 +26,7 @@
     const model = {
         hosts: [], keys: [], selectedTab: '',
         background: false, backgroundIssue: '',
+        privacyCover: true,
         homeNavPosition: localStorage.getItem('homeNavPosition') === 'top' ? 'top' : 'bottom',
         noticeAlerts: Object.fromEntries(['blocked', 'error', 'done'].map(status =>
             [status, localStorage.getItem('noticeAlert/' + status) !== '0'])),
@@ -594,7 +595,7 @@
             updateTerminal();
         } else {
             const focus = page.kind === 'settings' && document.activeElement.dataset;
-            const restoreSetting = focus && ['homeNavPosition', 'noticeAlert'].includes(focus.act);
+            const restoreSetting = focus && ['homeNavPosition', 'noticeAlert', 'privacyCover'].includes(focus.act);
             const scroll = restoreSetting ? content.scrollTop : page.scroll;
             content.innerHTML = `<div class="page">${views.pageBody(page)}</div>`;
             content.scrollTop = restore ? (scroll || 0) : 0;
@@ -2165,6 +2166,7 @@
                 return;
             }
             case 'background': return post('background', {enabled: !model.background});
+            case 'privacyCover': return post('privacyCover', {enabled: !model.privacyCover});
             case 'notificationSettings': return post('notificationSettings');
             case 'language':
                 return post('language', {id});
@@ -2590,7 +2592,7 @@
         }
     }
 
-    function snapshot({action, id, data, night: systemNight}) {
+    function snapshot({action, id, data, night: systemNight, privacyCover}) {
         // A profile's UUID survives edits, but terminal addresses are scoped to a Core.
         const identity = ['address', 'port', 'user', 'session', 'executable'];
         for (const old of model.hosts) {
@@ -2598,6 +2600,8 @@
             if (!current || identity.some(key => (old[key] ?? '') !== (current[key] ?? ''))) invalidateHost(old.id);
         }
         const oldPaused = new Map(model.hosts.map(host => [host.id, Boolean(host.startupPaused)]));
+        const coverChanged = action === 'init' && typeof privacyCover === 'boolean' && privacyCover !== model.privacyCover;
+        if (coverChanged) model.privacyCover = privacyCover;
         if (!ready) migrateNotices(data.hosts);
         model.hosts = data.hosts;
         const pausedChanged = data.hosts.some(host =>
@@ -2612,6 +2616,10 @@
         switch (action) {
             case 'init':
                 if (pausedChanged && page.kind === 'workspacePage') return refreshView();
+                if (coverChanged && page.kind === 'settings') {
+                    page.scroll = content.scrollTop;
+                    render(true);
+                }
                 return refreshMenu();
             case 'save':
             case 'saveConnect': {
@@ -2891,6 +2899,15 @@
 
     window.pocketEvent = event => {
         switch (event.type) {
+            case 'privacyCover': {
+                if (typeof event.enabled !== 'boolean' || model.privacyCover === event.enabled) return;
+                model.privacyCover = event.enabled;
+                if (page.kind === 'settings') {
+                    page.scroll = content.scrollTop;
+                    render(true);
+                }
+                return;
+            }
             case 'background': {
                 if (model.background === event.enabled && model.backgroundIssue === event.issue) return;
                 const wasEnabled = model.background;
